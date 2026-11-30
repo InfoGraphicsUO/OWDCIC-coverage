@@ -1,4 +1,5 @@
 import { openModal } from './modal.js';
+import { viewshedDiagram } from './viewshed-diagram.js';
 
 const SUMMARY = 'The Fire Camera Coverage Map shows where wildfire detection cameras in Oregon and Washington can see, so partners can review combined coverage across camera networks, find gaps, and plan new sites without conflicts.';
 
@@ -19,6 +20,24 @@ const MISSION = 'The OWDCIC\'s mission is to build relationships, increase inter
 const GOAL = 'The OWDCIC\'s goal is to define and establish true interoperability between camera systems regarding technological products and data products – the work proposed here is targeted to advance this goal.';
 
 const CLOSING = 'Through the work of the OWDCIC and a commitment to collaboration on technology, policy funding opportunities and strengthening relationships between the partners utilizing detection camera platforms in Oregon.';
+
+// draft copy for the data process tab until Leland's final text is ready
+const DATA_PROCESS = Object.freeze([
+  Object.freeze({
+    title: 'What is a viewshed?',
+    text: 'A viewshed is the area of ground a camera can see from where it sits. Each shaded area on the map is the terrain we estimate is in a camera\'s line of sight, out to 12 miles.',
+  }),
+  Object.freeze({
+    title: 'Why they matter',
+    text: 'Viewsheds show which ground each camera has a direct view of, where several cameras see the same ground, and where no camera can see the ground at all. This helps spot gaps in coverage and plan where new cameras would add the most.',
+  }),
+  Object.freeze({
+    title: 'How they are made',
+    text: 'Each camera provider shares where their cameras are and how high they are mounted. We place each camera on a detailed elevation map of the ground and look out in every direction from that height. Any land hidden behind a hill or ridge is left out, and what remains is the camera\'s viewshed.',
+  }),
+]);
+
+const DATA_PROCESS_CAVEAT = 'These viewsheds are a conservative estimate based on the data provided by camera providers. They only account for bare terrain, not trees, buildings, smoke, or weather, so what a camera can actually see may differ.';
 
 // each organization is its full name, an optional acronym shown after it,
 // and optionally its own groups (like UO's labs) listed under it
@@ -73,9 +92,22 @@ const ABOUT_TABS = Object.freeze([
     label: 'Mission',
     build: () => [
       element('p', '', MISSION),
-      goalCallout(),
+      callout(GOAL),
       element('p', 'about-modal__closing', CLOSING),
     ],
+  }),
+  Object.freeze({
+    id: 'data-process',
+    label: 'Data Process',
+    // two columns: what and why on top, then how paired with the diagram
+    build: () => {
+      const grid = element('div', 'about-modal__data');
+      grid.append(
+        ...DATA_PROCESS.map(({ title, text }) => section(title, element('p', '', text))),
+        viewshedDiagram(),
+      );
+      return [grid, callout(DATA_PROCESS_CAVEAT)];
+    },
   }),
   Object.freeze({
     id: 'partners',
@@ -177,10 +209,10 @@ function timeline() {
   return list;
 }
 
-function goalCallout() {
-  const callout = element('blockquote', 'about-modal__goal');
-  callout.append(element('p', '', GOAL));
-  return callout;
+function callout(text) {
+  const node = element('blockquote', 'about-modal__goal');
+  node.append(element('p', '', text));
+  return node;
 }
 
 // the full InfoGraphics Lab logo, faded into the bottom-left of the partners tab and linked to the lab's site
