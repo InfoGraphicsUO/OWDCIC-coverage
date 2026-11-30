@@ -98,7 +98,6 @@ const SELECTION_CASING_COLOR = '#1a1a1a';
 const SELECTION_CASING_OPACITY = 0.7;
 // a wide, faint band just inside each outline shows which side of the line is in the area
 const BOUNDARY_INNER_BAND_OPACITY = Object.freeze({ outdoors: 0.24, simple: 0.2, satellite: 0.3 });
-const SELECTED_INNER_BAND_OPACITY = 0.45;
 // hover fill flashes up to the peak when the pointer enters an area, then fades to the rest
 // level so a lingering pointer doesn't keep tinting the layers beneath
 const HOVER_FILL_REST_OPACITY = 0.08;
@@ -338,8 +337,6 @@ const DIVISION_TYPES = Object.freeze(FILTER_TYPES
       selectedCasingLayerId: `${prefix}-selected-casing`,
       hoverLineLayerId: `${prefix}-hover-line`,
       innerBandLayerId: `${prefix}-inner-band`,
-      // a yellow band would read as measured land on types with a measured fill, so they skip it
-      ...(!outlineUrl && { selectedInnerBandLayerId: `${prefix}-selected-inner-band` }),
       dataUrl: `data/live/map-divisions/${value}.geojson`,
       // only types with whole-area outlines get these; see DIVISION_OUTLINE_URLS
       ...(outlineUrl && {
@@ -1049,9 +1046,9 @@ function addBoundaryLayers(map) {
           'interpolate',
           ['linear'],
           ['zoom'],
-          5, 1.75,
-          9, 2.5,
-          13, 3.5,
+          5, 1.3,
+          9, 1.9,
+          13, 2.6,
         ],
         'line-emissive-strength': 1,
       },
@@ -1135,19 +1132,6 @@ function addBoundaryLayers(map) {
       });
     }
 
-    if (division.selectedInnerBandLayerId) map.addLayer({
-      id: division.selectedInnerBandLayerId,
-      type: 'line',
-      source: outlineSource,
-      filter: divisionFilterExpression(NO_DIVISION_SELECTED),
-      layout: { visibility: 'none', 'line-join': 'round' },
-      paint: {
-        'line-color': SELECTED_BOUNDARY_COLOR,
-        'line-opacity': SELECTED_INNER_BAND_OPACITY,
-        ...innerBandPaint([[5, 8], [9, 12], [13, 16]]),
-      },
-    });
-
     // the casing sits under the selected outline to separate it from light ground
     map.addLayer({
       id: division.selectedCasingLayerId,
@@ -1162,9 +1146,9 @@ function addBoundaryLayers(map) {
           'interpolate',
           ['linear'],
           ['zoom'],
-          5, 5.5,
-          9, 7.5,
-          13, 9.5,
+          5, 4.7,
+          9, 6.3,
+          13, 7.9,
         ],
       },
     });
@@ -1183,9 +1167,9 @@ function addBoundaryLayers(map) {
           'interpolate',
           ['linear'],
           ['zoom'],
-          5, 3,
-          9, 4.5,
-          13, 6,
+          5, 2.2,
+          9, 3.3,
+          13, 4.4,
         ],
         'line-emissive-strength': 1,
       },
@@ -1750,7 +1734,7 @@ function setLayerVisible(map, layerId, visible) {
 
 function setDivisionLayerFilter(map, division, divisionId) {
   for (const layerId of [division.selectedLayerId, division.selectedCasingLayerId,
-    division.selectedInnerBandLayerId, division.selectedFillLayerId]) {
+    division.selectedFillLayerId]) {
     if (layerId && map.getLayer(layerId)) {
       map.setFilter(layerId, divisionFilterExpression(divisionId));
     }
@@ -1778,11 +1762,10 @@ function divisionLayerIds(division) {
     division.layerId,
     division.innerBandLayerId,
     division.labelLayerId,
-    division.selectedInnerBandLayerId,
     division.selectedCasingLayerId,
     division.selectedLayerId,
     division.selectedFillLayerId,
-  // the measured fill and the selection band only exist on some types
+  // the measured fill only exists on some types
   ].filter(Boolean);
 }
 
@@ -1886,7 +1869,6 @@ function orderDivisionLayers(map) {
       division.hoverLayerId,
       division.selectedFillLayerId,
       division.innerBandLayerId,
-      division.selectedInnerBandLayerId,
       division.layerId,
       division.labelLayerId,
       division.hoverLineLayerId,
