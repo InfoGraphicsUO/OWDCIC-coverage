@@ -189,6 +189,19 @@
 //     //   'Wheeler County Fire and Rescue',
 //     // ],
 //
+//   'WA DNR region': 'all',
+//     // Washington Department of Natural Resources regions; 'All WA DNR regions' is every region together
+//     // or pick from:
+//     // [
+//     //   'All WA DNR regions',
+//     //   'Northeast Region',
+//     //   'Northwest Region',
+//     //   'Olympic Region',
+//     //   'Pacific Cascade Region',
+//     //   'South Puget Sound Region',
+//     //   'Southeast Region',
+//     // ],
+//
 //   'Camera': 'all',
 //     // cameras come from the live provider feeds, so this group is 'all' or 'none'
 //
@@ -218,6 +231,7 @@ export const VISIBLE_FILTERS = {
   'Utility provider': 'all',
   'ODF protection district': 'all',
   'RFPA': 'all',
+  'WA DNR region': 'all',
   'Camera': 'all',
   'Other': {
     'Legislative': {

@@ -202,6 +202,7 @@ export const FILTER_TYPES = Object.freeze([
   ['tribal-land', 'Tribal land'],
   ['odf-protection-district', 'ODF protection district'],
   ['rfpa', 'RFPA'],
+  ['wa-dnr-region', 'WA DNR region'],
   ['wildland-fire-unit', 'US Wildland Fire Service'],
   ['camera', 'Camera'],
 ]);

@@ -79,6 +79,13 @@ const rfpas = anchorOptionSlugs([
 assert.equal(rfpas.get('rfpa:burnt-river'), 'burnt-river');
 assert.equal(rfpas.get('rfpa:all'), 'all-rfpas');
 
+const dnrRegions = anchorOptionSlugs([
+  { value: 'wa-dnr-region:pacific-cascade', label: 'Pacific Cascade Region', state: 'WA' },
+  { value: 'wa-dnr-region:all', label: 'All WA DNR regions', state: 'WA' },
+]);
+assert.equal(dnrRegions.get('wa-dnr-region:pacific-cascade'), 'pacific-cascade');
+assert.equal(dnrRegions.get('wa-dnr-region:all'), 'all-wa-dnr-regions');
+
 const parks = anchorOptionSlugs([
   { value: 'park:1', label: 'Deschutes National Forest' },
   { value: 'park:2', label: 'Oregon Caves National Monument and Preserve' },

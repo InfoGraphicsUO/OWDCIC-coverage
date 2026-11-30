@@ -49,12 +49,13 @@ HYDRO_URL = 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Hydro
 ENVELOPE = '-124.8,41.8,-116.3,49.1'
 TYPES = ('state', 'county', 'house', 'us-house', 'senate', 'utility',
          'national-forest', 'national-park', 'federal-land', 'tribal-land',
-         'odf-protection-district', 'rfpa', 'wildland-fire-unit')
+         'odf-protection-district', 'rfpa', 'wa-dnr-region',
+         'wildland-fire-unit')
 EXPECTED_COUNTS = {
     'state': 2, 'county': 75, 'house': 109, 'us-house': 16, 'senate': 79,
     'utility': 5, 'national-forest': 26, 'national-park': 14,
     'federal-land': 8, 'tribal-land': 66, 'odf-protection-district': 13,
-    'rfpa': 29, 'wildland-fire-unit': 9,
+    'rfpa': 29, 'wa-dnr-region': 7, 'wildland-fire-unit': 9,
 }
 # names shown in the viewshed runner while each metric builds
 LABELS = {
@@ -64,6 +65,7 @@ LABELS = {
     'national-park': 'national parks', 'federal-land': 'federal land',
     'tribal-land': 'tribal land', 'odf-protection-district': 'ODF protection districts',
     'rfpa': 'rangeland fire protection associations',
+    'wa-dnr-region': 'WA DNR regions',
     'wildland-fire-unit': 'US Wildland Fire Service units',
 }
 CAMERA_LABEL = 'camera viewsheds'
