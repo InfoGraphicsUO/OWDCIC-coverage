@@ -155,8 +155,7 @@ const VIEWSHED_SLOT = 'middle';
 
 const LOOKOUT_COLOR = '#8154BD';
 const NATIONAL_FOREST_COLOR = '#3b7d4f';
-// a deeper gold than the old BLM tiles so the outline reads on the outdoors basemap
-const DOI_LAND_COLOR = '#d4a915';
+const DOI_LAND_COLOR = '#f6d94a';
 const DOI_LANDS_URL = 'data/live/map-divisions/federal-land.geojson';
 const DOI_LANDS_DIVISION_ID = 'federal-land:DOI';
 // the land mix's "State land" blue, so the layer and the export's land chart agree
@@ -821,17 +820,7 @@ function addContextLayers(map) {
     layout: { visibility: 'none' },
     paint: {
       'fill-color': DOI_LAND_COLOR,
-      'fill-opacity': 0.28,
-    },
-  }, beforeId);
-  map.addLayer({
-    id: LAYER_IDS.doiLandsLine,
-    type: 'line',
-    source: LAYER_IDS.doiLandsSource,
-    layout: { visibility: 'none' },
-    paint: {
-      'line-color': DOI_LAND_COLOR,
-      'line-width': 1.25,
+      'fill-opacity': 0.68,
     },
   }, beforeId);
 
@@ -2576,7 +2565,6 @@ function underLabelLayerIds() {
   return [
     LAYER_IDS.burnProbability,
     LAYER_IDS.doiLandsFill,
-    LAYER_IDS.doiLandsLine,
     LAYER_IDS.nationalForestsFill,
     LAYER_IDS.nationalForestsLine,
     LAYER_IDS.stateLandsFill,
@@ -3110,12 +3098,10 @@ function legendItems() {
     {
       label: LEGEND_LAYERS.doiLands,
       swatchColor: DOI_LAND_COLOR,
+      swatchBorder: false,
       visible: false,
       infoText: 'Bureau of Land Management, U.S. Fish and Wildlife Service, and National Park Service land from PAD-US federal fee ownership, the land DOI coverage is measured on',
-      layerIds: [
-        LAYER_IDS.doiLandsFill,
-        LAYER_IDS.doiLandsLine,
-      ],
+      layerIds: [LAYER_IDS.doiLandsFill],
     },
     {
       label: LEGEND_LAYERS.stateLands,

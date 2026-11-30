@@ -950,7 +950,7 @@ const EXPORT_LEGEND_VISUALS = Object.freeze({
   'EnviroVision camera viewsheds': { type: 'swatch', style: 'fill', color: '#0d8f7f' },
   'Standing lookouts': { type: 'swatch', style: 'circle', color: '#8154BD' },
   'National forests': { type: 'swatch', style: 'outline', color: '#3b7d4f' },
-  'DOI lands': { type: 'swatch', style: 'outline', color: '#d4a915' },
+  'DOI lands': { type: 'swatch', style: 'fill', color: '#f6d94a' },
   'State lands': { type: 'swatch', style: 'outline', color: '#348bb0' },
   'OR Burn probability (QWRA)': { type: 'swatch', style: 'burn-probability' },
   'Transmission lines': { type: 'swatch', style: 'line', color: '#c2188f' },

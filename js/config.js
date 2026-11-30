@@ -93,7 +93,6 @@ export const LAYER_IDS = Object.freeze({
   nationalForestsLine: 'national-forests-line',
   doiLandsSource: 'doi-lands-source',
   doiLandsFill: 'doi-lands-fill',
-  doiLandsLine: 'doi-lands-line',
   stateLandsSource: 'state-lands-source',
   stateLandsFill: 'state-lands-fill',
   stateLandsLine: 'state-lands-line',
