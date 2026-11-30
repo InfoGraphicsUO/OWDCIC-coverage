@@ -48,8 +48,6 @@ export const DATA_URLS = Object.freeze({
     'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_BasicOwnership_02/MapServer/0',
   // PAD-US fee parcels; the state land layer keeps only state-owned parcels, matching the land mix's "State land"
   padusFee: 'https://services.arcgis.com/v01gqwM5QqNysAAi/arcgis/rest/services/Fee_Managers_PADUS/FeatureServer/0',
-  blmLandTiles:
-    'https://gis.blm.gov/arcgis/rest/services/lands/BLM_Natl_SMA_Cached_BLM_Only/MapServer/tile/{z}/{y}/{x}',
   burnProbabilityTiles:
     'https://tiles.arcgis.com/tiles/CD5mKowwN6nIaqd8/arcgis/rest/services/project_wre_bp_tile_package/MapServer/tile/{z}/{y}/{x}',
 });
@@ -93,8 +91,9 @@ export const LAYER_IDS = Object.freeze({
   nationalForestsSource: 'national-forests-source',
   nationalForestsFill: 'national-forests-fill',
   nationalForestsLine: 'national-forests-line',
-  blmLandsSource: 'blm-lands-source',
-  blmLands: 'blm-lands',
+  doiLandsSource: 'doi-lands-source',
+  doiLandsFill: 'doi-lands-fill',
+  doiLandsLine: 'doi-lands-line',
   stateLandsSource: 'state-lands-source',
   stateLandsFill: 'state-lands-fill',
   stateLandsLine: 'state-lands-line',
@@ -173,7 +172,7 @@ export const LEGEND_LAYERS = Object.freeze({
   enviroVisionViewsheds: 'EnviroVision camera viewsheds',
   lookouts: 'Standing lookouts',
   nationalForests: 'National forests',
-  blmLands: 'BLM lands',
+  doiLands: 'DOI lands',
   stateLands: 'State lands',
   burnProbability: 'OR Burn probability (QWRA)',
   transmissionLines: 'Transmission lines',
@@ -213,7 +212,7 @@ export const FILTER_TYPES = Object.freeze([
 export const FILTER_LAYER_PRESETS = Object.freeze({
   utility: Object.freeze({ layersOn: Object.freeze([LEGEND_LAYERS.transmissionLines]) }),
   'national-forest': Object.freeze({ layersOn: Object.freeze([LEGEND_LAYERS.nationalForests]) }),
-  'federal-land': Object.freeze({ layersOn: Object.freeze([LEGEND_LAYERS.blmLands]) }),
+  'federal-land': Object.freeze({ layersOn: Object.freeze([LEGEND_LAYERS.doiLands]) }),
 });
 
 // filter type -> whole-area outlines for a type whose shapes cover only part of each area
