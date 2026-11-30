@@ -23,6 +23,7 @@ assert.deepEqual(shippedPaths, [
   'Utility provider',
   'ODF protection district',
   'RFPA',
+  'WA DNR region',
   'Camera',
   'Other > Legislative > State House',
   'Other > Legislative > US House',
