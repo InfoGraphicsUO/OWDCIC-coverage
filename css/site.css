@@ -256,6 +256,67 @@ textarea {
     text-decoration: none;
 }
 
+/* data process tab: what and why on top, then how beside the viewshed diagram */
+.about-modal__data {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 26px 32px;
+    align-items: start;
+}
+
+/* the grid gap spaces the sections here */
+.about-modal__data .about-modal__section + .about-modal__section {
+    margin-top: 0;
+}
+
+.about-modal__diagram {
+    align-self: center;
+    margin: 0;
+}
+
+.about-modal__diagram svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.about-modal__diagram-legend {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px 18px;
+    margin: 10px 0 0;
+    padding: 0;
+    list-style: none;
+    color: #c8c8c8;
+    font-size: 13px;
+}
+
+.about-modal__diagram-legend li {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.about-modal__swatch {
+    width: 18px;
+    height: 10px;
+    border-radius: 2px;
+}
+
+.about-modal__swatch--visible {
+    background: #F28D05;
+}
+
+.about-modal__swatch--hidden {
+    background: repeating-linear-gradient(45deg, #8a8a8a 0 1.5px, transparent 1.5px 4px);
+    outline: 1px solid #666;
+}
+
+.about-modal__data + .about-modal__goal {
+    margin-top: 26px;
+}
+
 .about-modal__panel > .about-modal__lead {
     margin: 0 0 20px;
     padding-bottom: 18px;
@@ -415,7 +476,8 @@ textarea {
 }
 
 @media (max-width: 760px) {
-    .about-modal__partners {
+    .about-modal__partners,
+    .about-modal__data {
         grid-template-columns: 1fr;
         gap: 26px;
     }

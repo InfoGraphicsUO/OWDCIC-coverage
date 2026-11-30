@@ -1,4 +1,5 @@
 import { openModal } from './modal.js';
+import { viewshedDiagram } from './viewshed-diagram.js';
 
 const SUMMARY = 'The Fire Camera Coverage Map shows where wildfire detection cameras in Oregon and Washington can see, so partners can review combined coverage across camera networks, find gaps, and plan new sites without conflicts.';
 
@@ -98,10 +99,15 @@ const ABOUT_TABS = Object.freeze([
   Object.freeze({
     id: 'data-process',
     label: 'Data Process',
-    build: () => [
-      ...DATA_PROCESS.map(({ title, text }) => section(title, element('p', '', text))),
-      callout(DATA_PROCESS_CAVEAT),
-    ],
+    // two columns: what and why on top, then how paired with the diagram
+    build: () => {
+      const grid = element('div', 'about-modal__data');
+      grid.append(
+        ...DATA_PROCESS.map(({ title, text }) => section(title, element('p', '', text))),
+        viewshedDiagram(),
+      );
+      return [grid, callout(DATA_PROCESS_CAVEAT)];
+    },
   }),
   Object.freeze({
     id: 'partners',
