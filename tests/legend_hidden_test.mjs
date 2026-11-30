@@ -91,7 +91,7 @@ assert.equal(legend.children.some((child) => child.className === 'legend-group')
 // sections: one with a layer on starts open, whatever its place in the list
 const sectioned = initLegend([
   { label: 'National forests', section: 'Land management', visible: false, layerIds: [] },
-  { label: 'BLM lands', section: 'Land management', visible: false, layerIds: [] },
+  { label: 'DOI lands', section: 'Land management', visible: false, layerIds: [] },
   { label: 'Cameras', section: 'Camera data', layerIds: [] },
 ]);
 const [, landSection, cameraSection] = legend.children;
@@ -101,7 +101,7 @@ assert.equal(sectionItems(landSection).hidden, true, 'a section with every layer
 
 // a layer switched on by code opens its section
 sectioned.setVisible('National forests', true);
-sectioned.setVisible('BLM lands', true);
+sectioned.setVisible('DOI lands', true);
 assert.equal(sectionItems(landSection).hidden, false);
 
 // switching one off keeps the section open while another layer in it is on
@@ -109,7 +109,7 @@ sectioned.setVisible('National forests', false);
 assert.equal(sectionItems(landSection).hidden, false);
 
 // switching the last one off closes it again
-sectioned.setVisible('BLM lands', false);
+sectioned.setVisible('DOI lands', false);
 assert.equal(sectionItems(landSection).hidden, true);
 
 // a section the user opened stays open when code switches its layer back off

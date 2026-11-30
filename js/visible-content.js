@@ -214,7 +214,7 @@
 //   'Camera viewsheds',
 //   'Standing lookouts',
 //   'National forests',
-//   'BLM lands',
+//   'DOI lands',
 //   'State lands',
 //   'OR Burn probability (QWRA)',
 //   'Transmission lines',
@@ -256,7 +256,7 @@ export const VISIBLE_LAYERS = {
   ],
   'Land management': [
     'National forests',
-    'BLM lands',
+    'DOI lands',
     'State lands',
   ],
   'Infrastructure': [

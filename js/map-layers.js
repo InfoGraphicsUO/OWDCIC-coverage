@@ -155,7 +155,9 @@ const VIEWSHED_SLOT = 'middle';
 
 const LOOKOUT_COLOR = '#8154BD';
 const NATIONAL_FOREST_COLOR = '#3b7d4f';
-const BLM_LAND_COLOR = '#f6d94a';
+const DOI_LAND_COLOR = '#f6d94a';
+const DOI_LANDS_URL = 'data/live/map-divisions/federal-land.geojson';
+const DOI_LANDS_DIVISION_ID = 'federal-land:DOI';
 // the land mix's "State land" blue, so the layer and the export's land chart agree
 const STATE_LAND_COLOR = '#348bb0';
 const BURN_PROBABILITY_COLOR = '#d7191c';
@@ -809,18 +811,17 @@ function addContextLayers(map) {
     paint: burnProbabilityPaint(),
   }, beforeId);
 
-  map.addSource(LAYER_IDS.blmLandsSource, {
-    type: 'raster',
-    tiles: [DATA_URLS.blmLandTiles],
-    tileSize: 256,
-    maxzoom: 14,
-  });
+  // the same BLM, USFWS, and NPS land the DOI coverage numbers are measured on
+  addGeoJSONSource(map, LAYER_IDS.doiLandsSource);
   map.addLayer({
-    id: LAYER_IDS.blmLands,
-    type: 'raster',
-    source: LAYER_IDS.blmLandsSource,
+    id: LAYER_IDS.doiLandsFill,
+    type: 'fill',
+    source: LAYER_IDS.doiLandsSource,
     layout: { visibility: 'none' },
-    paint: { 'raster-opacity': 0.68 },
+    paint: {
+      'fill-color': DOI_LAND_COLOR,
+      'fill-opacity': 0.68,
+    },
   }, beforeId);
 
   addGeoJSONSource(map, LAYER_IDS.nationalForestsSource);
@@ -948,6 +949,19 @@ function loadDeferredLayers(map, { preload = false } = {}) {
       maxAllowableOffset: '0.005',
     })
   );
+  // the federal land filter's file holds the DOI feature, so the layer and the coverage numbers share one shape
+  loadLayerWhenChecked(map, LEGEND_LAYERS.doiLands, LAYER_IDS.doiLandsSource, {}, loadDoiLands);
+}
+
+async function loadDoiLands() {
+  const data = await fetchJson(DOI_LANDS_URL, LEGEND_LAYERS.doiLands);
+  const feature = data?.features?.find(({ id, properties }) =>
+    (properties?.divisionId ?? id) === DOI_LANDS_DIVISION_ID);
+  if (!feature) throw new Error(`${DOI_LANDS_DIVISION_ID} is missing from ${DOI_LANDS_URL}`);
+  return {
+    type: 'FeatureCollection',
+    features: [{ type: 'Feature', properties: {}, geometry: feature.geometry }],
+  };
 }
 
 function loadLayerWhenChecked(map, label, sourceId, { preload = false }, loader) {
@@ -2550,7 +2564,7 @@ function applyViewshedSymbology(map, basemap) {
 function underLabelLayerIds() {
   return [
     LAYER_IDS.burnProbability,
-    LAYER_IDS.blmLands,
+    LAYER_IDS.doiLandsFill,
     LAYER_IDS.nationalForestsFill,
     LAYER_IDS.nationalForestsLine,
     LAYER_IDS.stateLandsFill,
@@ -3082,11 +3096,12 @@ function legendItems() {
       ],
     },
     {
-      label: LEGEND_LAYERS.blmLands,
-      swatchColor: BLM_LAND_COLOR,
+      label: LEGEND_LAYERS.doiLands,
+      swatchColor: DOI_LAND_COLOR,
       swatchBorder: false,
       visible: false,
-      layerIds: [LAYER_IDS.blmLands],
+      infoText: 'Bureau of Land Management, U.S. Fish and Wildlife Service, and National Park Service land from PAD-US federal fee ownership, the land DOI coverage is measured on',
+      layerIds: [LAYER_IDS.doiLandsFill],
     },
     {
       label: LEGEND_LAYERS.stateLands,
