@@ -28,7 +28,7 @@ const DATA_PROCESS = Object.freeze([
   }),
   Object.freeze({
     title: 'Why they matter',
-    text: 'A camera can only spot smoke it has a clear view of. Viewsheds show where the cameras can watch for new fires, where several cameras overlap, and where no camera can see at all.',
+    text: 'Viewsheds show which ground each camera has a direct view of, where several cameras see the same ground, and where no camera can see the ground at all. This helps spot gaps in coverage and plan where new cameras would add the most.',
   }),
   Object.freeze({
     title: 'How they are made',
@@ -36,7 +36,7 @@ const DATA_PROCESS = Object.freeze([
   }),
 ]);
 
-const DATA_PROCESS_CAVEAT = 'These viewsheds are a conservative estimate based on the data provided by camera providers. They only account for bare terrain, not trees, buildings, smoke, weather, or camera zoom, so what a camera can actually see will differ. They are meant for visualization only and should not be used for analysis.';
+const DATA_PROCESS_CAVEAT = 'These viewsheds are a conservative estimate based on the data provided by camera providers. They only account for bare terrain, not trees, buildings, smoke, or weather, so what a camera can actually see may differ.';
 
 // each organization is its full name, an optional acronym shown after it,
 // and optionally its own groups (like UO's labs) listed under it
