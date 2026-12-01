@@ -15,6 +15,9 @@ export const DATA_URLS = Object.freeze({
   cameraViewshedsSourceLayer: 'camera_viewsheds',
   cameraViewshedsCoverageSourceLayer: 'camera_viewshed_coverage',
   viewshedManifest: 'data/live/alertwest-viewshed-manifest.json',
+  // the other providers' manifests, read for the about citation's last updated date
+  panoViewshedManifest: 'data/live/pano-viewshed-manifest.json',
+  enviroVisionViewshedManifest: 'data/live/envirovision-viewshed-manifest.json',
   // per-camera coverage and land status for the camera results
   cameraCoverage: 'data/live/camera-coverage.json',
   // latest Pano AI camera viewshed tileset https://console.mapbox.com/studio/tilesets/infographics.3eiwtk/
