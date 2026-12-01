@@ -15,7 +15,12 @@ const TIMELINE = Object.freeze([
   }),
 ]);
 
-const MISSION = 'The OWDCIC\'s mission is to build relationships, increase interoperability and resilience, ensure cross governmental and cross jurisdictional communications and cooperation, and to identify and implement best practices to achieve interoperable fire tools that support response agencies at a statewide scale. The first group of its kind in the nation, the OWDCIC is now serving as a model for new regional and state interoperability workgroups in the Pacific Northwest. Committee work has resulted in opportunities and accomplishments such as development of a statewide combined detection map GIS layer, annual efficacy reporting and elimination of conflicts in siting and permitting between agencies.';
+// placeholder citation until Leland's final version is ready
+// follows gium's order: authors, year, title, publisher, link, last updated
+const CITATION_UPDATED = '9 November 2026';
+const CITATION = `University of Oregon InfoGraphics Lab and Oregon Hazards Lab. 2026. Fire Camera Coverage Map: Oregon and Washington. Oregon Wildfire Detection Camera Interoperability Committee. https://infographics.uoregon.edu/fire-camera-coverage-orwa/ Last updated: ${CITATION_UPDATED}.`;
+
+const MISSION ='The OWDCIC\'s mission is to build relationships, increase interoperability and resilience, ensure cross governmental and cross jurisdictional communications and cooperation, and to identify and implement best practices to achieve interoperable fire tools that support response agencies at a statewide scale. The first group of its kind in the nation, the OWDCIC is now serving as a model for new regional and state interoperability workgroups in the Pacific Northwest. Committee work has resulted in opportunities and accomplishments such as development of a statewide combined detection map GIS layer, annual efficacy reporting and elimination of conflicts in siting and permitting between agencies.';
 
 const GOAL = 'The OWDCIC\'s goal is to define and establish true interoperability between camera systems regarding technological products and data products – the work proposed here is targeted to advance this goal.';
 
@@ -85,6 +90,7 @@ const ABOUT_TABS = Object.freeze([
     build: () => [
       element('p', 'about-modal__lead', SUMMARY),
       section('How it started', timeline()),
+      section('Recommended citation', element('p', '', CITATION)),
     ],
   }),
   Object.freeze({
