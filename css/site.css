@@ -256,6 +256,71 @@ textarea {
     text-decoration: none;
 }
 
+/* data sources tab: sized out of the shared grid cell so its long list scrolls
+   inside the height the other tabs set, instead of stretching every tab.
+   citations follow GIUM and Western Migrations: headed groups, hanging indent */
+.about-modal__panel:has(> .about-modal__source-group) {
+    contain: size;
+    overflow-y: auto;
+    margin-right: -12px;
+    padding-right: 12px;
+}
+
+.about-modal__source-group + .about-modal__source-group {
+    margin-top: 22px;
+}
+
+.about-modal__source-heading {
+    margin: 0 0 8px;
+    color: #fff;
+    font-size: 18px;
+    font-weight: 700;
+    text-decoration: underline var(--ohaz-yellow) 2px;
+    text-underline-offset: 5px;
+}
+
+.about-modal__citations {
+    margin: 0;
+    padding: 0 0 0 1em;
+    list-style: none;
+}
+
+.about-modal__citation {
+    padding-bottom: 0.6em;
+    color: #d8d8d8;
+    font-size: 15px;
+    line-height: 1.5;
+    text-indent: -1em;
+    overflow-wrap: anywhere;
+}
+
+.about-modal__citation a {
+    color: #fff;
+    text-decoration: underline rgba(248, 225, 9, 0.6) 1px;
+    text-underline-offset: 3px;
+}
+
+.about-modal__citation a:hover,
+.about-modal__citation a:focus-visible {
+    color: var(--ohaz-yellow);
+    text-decoration-color: currentColor;
+}
+
+.about-modal__citation a:focus-visible,
+.about-modal__references summary:focus-visible {
+    outline: 2px solid var(--ohaz-yellow);
+    outline-offset: 2px;
+    border-radius: 2px;
+}
+
+.about-modal__references summary {
+    width: fit-content;
+    margin: 0 0 8px 1em;
+    color: #fff;
+    font-size: 15px;
+    cursor: pointer;
+}
+
 /* data process tab: what and why on top, then how beside the viewshed diagram */
 .about-modal__data {
     display: grid;

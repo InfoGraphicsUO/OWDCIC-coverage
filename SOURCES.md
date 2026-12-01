@@ -4,6 +4,8 @@ This will function as a source repository so I can keep track of what sources I'
 
 ## Camera and lookout records
 
+The About page's Data Sources tab (`DATA_SOURCE_GROUPS` in [js/about.js](js/about.js)) lists the public version of these sources; update it when a map layer's source changes.
+
 - **October 2026 site additions:** [camera-site-supplements.json](data/source/camera-site-supplements.json) resolves digitized ids first, then archived ALERTWest API and PGE camera points from the OHAZ network folder. The converter applies this supplement to the canonical sheet and builds provider-specific GDAL queues. [Sites still without viewsheds and how to add them](cameras-without-viewsheds.md). Tower-height candidates are retained separately from confirmed camera heights; existing PGE viewshed polygons have not been imported.
 
 - **November 2026 site sheet update:** the November 9, 2026 sheet adds ALERTWest sites Table Mountain (Jackson) and Stukel Mountain. Table Mountain (Jackson) is placed on the digitized lookout through [camera-site-supplements.json](data/source/camera-site-supplements.json); see the [location notes](cameras-without-viewsheds.md#location-notes-for-modeled-sites).
@@ -91,5 +93,5 @@ The DEM tile lists were filtered once from National Map CSV exports to the newes
 - **Mapbox terrain elevation tiles:** `mapbox://mapbox.mapbox-terrain-dem-v1`.
 - **Annual burn probability:** [Pacific Northwest QWRA burn-probability tiles](https://tiles.arcgis.com/tiles/CD5mKowwN6nIaqd8/arcgis/rest/services/project_wre_bp_tile_package/MapServer/tile/{z}/{y}/{x})
 - **QGIS project basemap:** [OpenStreetMap raster tiles](https://tile.openstreetmap.org/{z}/{x}/{y}.png)
-- **Browser libraries and fonts:** [Mapbox GL JS/CSS 3.28.1](https://api.mapbox.com/mapbox-gl-js/v3.28.1/mapbox-gl.js), [Plotly 2.35.2](https://cdn.plot.ly/plotly-2.35.2.min.js) (loaded the first time a land status chart shows), [Font Awesome kit](https://kit.fontawesome.com/be4ea184d4.js), and [Google Fonts — Clarity City and Roboto Condensed](https://fonts.googleapis.com/css2?family=Clarity+City:wght@400;500;600;700&family=Roboto+Condensed:wght@400;600&display=swap).
+- **Browser libraries and fonts:** [Mapbox GL JS/CSS 3.28.1](https://api.mapbox.com/mapbox-gl-js/v3.28.1/mapbox-gl.js), [Mapbox Search JS 1.5.0](https://api.mapbox.com/search-js/v1.5.0/web.js) (the place search, through the Mapbox Search Box API), [Plotly 2.35.2](https://cdn.plot.ly/plotly-2.35.2.min.js) (loaded the first time a land status chart shows), [Font Awesome kit](https://kit.fontawesome.com/be4ea184d4.js), and [Google Fonts — Clarity City and Roboto Condensed](https://fonts.googleapis.com/css2?family=Clarity+City:wght@400;500;600;700&family=Roboto+Condensed:wght@400;600&display=swap).
 
