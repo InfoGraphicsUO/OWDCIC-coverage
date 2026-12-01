@@ -71,6 +71,7 @@ from camera_providers import PROVIDER_LABELS, output_dir, sites_path
 from qgis_runtime import default_jobs, default_qgis_root, find_tippecanoe, physical_memory_bytes, qgis_runtime
 import run_errors
 import setup_checks
+import update_steps
 
 
 def qt_enum(owner, scope: str, member: str):
@@ -82,6 +83,7 @@ def qt_enum(owner, scope: str, member: str):
 
 PROCESS_MERGED_CHANNELS = qt_enum(QProcess, "ProcessChannelMode", "MergedChannels")
 PROCESS_NOT_RUNNING = qt_enum(QProcess, "ProcessState", "NotRunning")
+PROCESS_NORMAL_EXIT = qt_enum(QProcess, "ExitStatus", "NormalExit")
 MESSAGE_YES = qt_enum(QMessageBox, "StandardButton", "Yes")
 PROCESS_FAILED_TO_START = qt_enum(QProcess, "ProcessError", "FailedToStart")
 MESSAGE_CANCEL = qt_enum(QMessageBox, "StandardButton", "Cancel")
@@ -93,6 +95,7 @@ RUNNER = PROJECT_ROOT / "scripts/gdal-camera-viewsheds.py"
 QGIS_PROJECT_BUILDER = PROJECT_ROOT / "scripts/build-qgis-viewshed-project.py"
 RELEASE_BUILDER = PROJECT_ROOT / "scripts/build-data-release.py"
 DEM_FETCHER = PROJECT_ROOT / "scripts/fetch-dems.py"
+CHECKS_RUNNER = PROJECT_ROOT / "scripts/run-checks.py"
 RELEASE_OUTPUT = PROJECT_ROOT / "outputs/data_release"
 # every run's log is saved here, so a failed run can be sent to someone
 LOG_DIR = PROJECT_ROOT / "outputs/logs"
@@ -622,6 +625,11 @@ class ViewshedWindow(QMainWindow):
         self.planner.finished.connect(self.plan_finished)
         self.output_buffer = ""
         self.started = 0.0
+        # wall-clock start, to tell which tilesets a run rebuilt
+        self.started_at = 0.0
+        # the status a publishing run finished with, kept while its checks run
+        self.run_status = ""
+        self.sites_published = False
         self.keep_awake = KeepAwake(self)
         self.qgis_builder = None
         # the last setup checks, or None while they run
@@ -1618,12 +1626,18 @@ class ViewshedWindow(QMainWindow):
         self.task = task
         self.output_buffer = ""
 
-        # the queue's later providers carry on the first one's log, log file, bar and clock
+        # the queue's later providers and the checks carry on the run's log, log file, bar and clock
         if not keep_log:
             self.log.clear()
             self.save_log(task, arguments)
             self.started = time.monotonic()
+            self.started_at = time.time()
             self.overall.setValue(0)
+        elif self.log_path and not self.log_file:
+            try:
+                self.log_file = self.log_path.open("a", encoding="utf-8")
+            except OSError:
+                pass
 
         self.status.setText(self.queue_prefix() + starting)
         self.set_idle(False)
@@ -1740,6 +1754,11 @@ class ViewshedWindow(QMainWindow):
 
         self.close_log()
 
+        if self.task == "checks":
+            # a cancelled check has no exit code worth reading
+            self.checks_finished(exit_code if _status == PROCESS_NORMAL_EXIT else -1)
+            return
+
         if self.task == "run" and self.queue_provider:
             self.finish_queue(exit_code)
             return
@@ -1759,6 +1778,11 @@ class ViewshedWindow(QMainWindow):
             self.notify_if_long()
             self.refresh_setup()
             return
+
+        # a run that changed the map's data is checked before it counts as done
+        published = exit_code == 0 and (
+            self.task == "metrics" or (self.task == "run" and self.publish_sites.isChecked() and not self.products.currentData())
+        )
 
         if self.task == "release" and exit_code == 0:
             self.overall.setValue(1000)
@@ -1798,8 +1822,50 @@ class ViewshedWindow(QMainWindow):
         else:
             self.status.setText(self.failure_text(f"Run stopped with exit code {exit_code}"))
 
+        self.wrap_up(published, sites=self.task == "run")
+
+    def wrap_up(self, published: bool, sites: bool) -> None:
+        """runs the checks after a run that changed the map's data, or finishes now"""
+        if not published:
+            self.set_idle(True)
+            self.notify_if_long()
+            return
+
+        self.run_status = self.status.text()
+        self.sites_published = sites
+        self.launch("checks", [str(CHECKS_RUNNER)], "Checking the updated data…", keep_log=True)
+        self.add_log("--- Checks ---")
+
+    def checks_finished(self, exit_code: int) -> None:
+        """reports the checks, then lists the steps still done by hand"""
+        self.elapsed_timer.stop()
+        done = self.run_status.split(" — ")[0]
+
+        if exit_code == 0:
+            self.status.setText(f"{done} — checks passed; finish the steps listed to complete the update")
+        elif exit_code == 1:
+            saved = f" The full log is saved at {self.log_path}." if self.log_path else ""
+            self.status.setText(f"{done}, but some checks failed — see the end of the run log before publishing.{saved}")
+        else:
+            self.status.setText(f"{done} — the checks were stopped before they finished")
+
         self.set_idle(True)
         self.notify_if_long()
+
+        if exit_code == 0:
+            self.show_manual_steps()
+
+    def show_manual_steps(self) -> None:
+        steps = update_steps.manual_steps(self.sites_published, self.started_at)
+
+        if not steps:
+            return
+
+        box = QMessageBox(self)
+        box.setWindowTitle("Finish the update")
+        box.setText("The checks passed. These steps are still done by hand:")
+        box.setInformativeText("\n\n".join(f"{index}. {step}" for index, step in enumerate(steps, start=1)))
+        box.exec()
 
     def notify_if_long(self) -> None:
         if time.monotonic() - self.started > NOTIFY_AFTER_SECONDS:
@@ -1833,8 +1899,7 @@ class ViewshedWindow(QMainWindow):
 
         self.queue = []
         self.queue_provider = None
-        self.set_idle(True)
-        self.notify_if_long()
+        self.wrap_up(exit_code == 0 and self.publish_sites.isChecked(), sites=True)
 
     def cancel_run(self) -> None:
         if self.planner.state() != PROCESS_NOT_RUNNING:

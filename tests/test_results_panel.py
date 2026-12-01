@@ -1,5 +1,6 @@
 """source checks for the results panel contract (donuts, copy, export)"""
 import re
+import shutil
 import subprocess
 import unittest
 from pathlib import Path
@@ -105,6 +106,7 @@ class ResultsPanelContractTests(unittest.TestCase):
         self.assertIn(':focus-visible', CSS)
         self.assertIn('prefers-reduced-motion', CSS)
 
+    @unittest.skipUnless(shutil.which('node'), 'needs Node.js')
     def test_dom_contract_for_donuts_unavailable_copy_and_png(self):
         result = subprocess.run(
             ['node', str(ROOT / 'tests' / 'results_panel_dom_test.mjs')],
