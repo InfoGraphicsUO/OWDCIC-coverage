@@ -19,7 +19,10 @@ EXTERNAL_PROVIDERS = tuple(provider for provider, record in PROVIDERS.items() if
 STATUS_DOC = Path(__file__).resolve().parent.parent / 'cameras-without-viewsheds.md'
 
 
-def supplement_sites(by_provider, text, converter):
+def supplement_sites(by_provider, text, converter, write=True):
+    """applies the reviewed supplements to the sheet's sites, then queues the sites that need
+    viewsheds; without write, nothing is saved and the queue comes back as
+    ({provider: [ready names]}, [blocked sites]) for a preview"""
     data = Path(__file__).resolve().parent.parent / "data"
     live, source = data / "live", data / "source"
     rows = {r[0].strip(): r for r in csv.reader(text.splitlines()) if r and r[0].strip()}
@@ -179,16 +182,22 @@ def supplement_sites(by_provider, text, converter):
                 # sourceId keeps the site's position in the full file when the queue is merged
                 ready.append({**feature, 'properties': {**props, 'sourceId': source_id}})
 
-        converter.write_geojson(source / f'{provider}-sites-needing-viewsheds.geojson', {'type': 'FeatureCollection', 'features': ready})
-        queued[provider] = len(ready)
+        queued[provider] = [feature['properties']['name'] for feature in ready]
+
+        if write:
+            converter.write_geojson(source / f'{provider}-sites-needing-viewsheds.geojson', {'type': 'FeatureCollection', 'features': ready})
+
+    # sheet rows with no usable location never become features, so list them here
+    blocked += [{'provider': r['provider'], 'name': r['sheetName'], 'reason': r['reason']} for r in supplements.get('unmapped', [])]
+
+    if not write:
+        return queued, blocked
 
     for provider, collection in external.items():
         converter.write_geojson(live / f'{provider}-sites.geojson', collection)
 
-    # sheet rows with no usable location never become features, so list them here
-    blocked += [{'provider': r['provider'], 'name': r['sheetName'], 'reason': r['reason']} for r in supplements.get('unmapped', [])]
     (source / 'camera-viewsheds-blocked.json').write_text(json.dumps(blocked, indent=2) + '\n', encoding='utf-8')
-    update_status_doc(published, queued, len(blocked), max(published_dates, default=None))
+    update_status_doc(published, {provider: len(names) for provider, names in queued.items()}, len(blocked), max(published_dates, default=None))
 
 
 def update_status_doc(published, queued, blocked_count, published_utc):
