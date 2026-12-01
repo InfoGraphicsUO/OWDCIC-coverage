@@ -30,6 +30,11 @@ const TIMELINE = Object.freeze([
   }),
 ]);
 
+// placeholder citation until Leland's final version is ready
+// follows gium's order: authors, year, title, publisher, link, last updated
+const CITATION_UPDATED = '9 November 2026';
+const CITATION = `University of Oregon InfoGraphics Lab and Oregon Hazards Lab. 2026. Fire Camera Coverage Map: Oregon and Washington. Oregon Wildfire Detection Camera Interoperability Committee. https://infographics.uoregon.edu/fire-camera-coverage-orwa/ Last updated: ${CITATION_UPDATED}.`;
+
 const MISSION = 'As the nation\'s first group of its kind, OWDCIC brings together fire agencies, emergency managers, and utility partners to build a strong, interoperable detection network. Its work is guided by a clear set of priorities and outcomes:';
 
 const PRIORITIES = Object.freeze([
@@ -214,6 +219,7 @@ const ABOUT_TABS = Object.freeze([
       section('Purpose', element('p', '', PURPOSE)),
       section('How this map helps', pointList(MAP_USES), element('p', '', MAP_USES_CLOSING)),
       section('Timeline', timeline()),
+      section('Recommended citation', element('p', '', CITATION)),
     ],
   }),
   Object.freeze({
