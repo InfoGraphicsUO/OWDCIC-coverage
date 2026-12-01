@@ -15,7 +15,32 @@ const TIMELINE = Object.freeze([
   }),
 ]);
 
-const MISSION = 'The OWDCIC\'s mission is to build relationships, increase interoperability and resilience, ensure cross governmental and cross jurisdictional communications and cooperation, and to identify and implement best practices to achieve interoperable fire tools that support response agencies at a statewide scale. The first group of its kind in the nation, the OWDCIC is now serving as a model for new regional and state interoperability workgroups in the Pacific Northwest. Committee work has resulted in opportunities and accomplishments such as development of a statewide combined detection map GIS layer, annual efficacy reporting and elimination of conflicts in siting and permitting between agencies.';
+// recent changes to the map, newest first, like GIUM's "What's new?" list;
+// dates are ISO so they can later come from the viewshed manifests' generated_utc
+const WHATS_NEW = Object.freeze([
+  Object.freeze({
+    date: '2026-11-09',
+    text: 'ALERTWest camera viewsheds added: 90 sites now show their coverage on the map.',
+  }),
+  Object.freeze({
+    date: '2026-10-27',
+    text: 'EnviroVision camera viewsheds added: 88 sites now show their coverage on the map.',
+  }),
+  Object.freeze({
+    date: '2026-10-26',
+    text: 'Pano AI camera viewsheds added: 106 sites now show their coverage on the map.',
+  }),
+]);
+
+// "9 November 2026"; UTC so the date doesn't shift a day in US time zones
+const NEWS_DATE_FORMAT = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+
+const MISSION ='The OWDCIC\'s mission is to build relationships, increase interoperability and resilience, ensure cross governmental and cross jurisdictional communications and cooperation, and to identify and implement best practices to achieve interoperable fire tools that support response agencies at a statewide scale. The first group of its kind in the nation, the OWDCIC is now serving as a model for new regional and state interoperability workgroups in the Pacific Northwest. Committee work has resulted in opportunities and accomplishments such as development of a statewide combined detection map GIS layer, annual efficacy reporting and elimination of conflicts in siting and permitting between agencies.';
 
 const GOAL = 'The OWDCIC\'s goal is to define and establish true interoperability between camera systems regarding technological products and data products – the work proposed here is targeted to advance this goal.';
 
@@ -85,6 +110,7 @@ const ABOUT_TABS = Object.freeze([
     build: () => [
       element('p', 'about-modal__lead', SUMMARY),
       section('How it started', timeline()),
+      section('What\'s new?', whatsNew()),
     ],
   }),
   Object.freeze({
@@ -204,6 +230,19 @@ function timeline() {
   for (const { date, text } of TIMELINE) {
     const item = element('li', 'about-modal__milestone');
     item.append(element('span', 'about-modal__date', date), element('p', '', text));
+    list.append(item);
+  }
+  return list;
+}
+
+// GIUM-style list: a bold date on its own line with the update under it
+function whatsNew() {
+  const list = element('ol', 'about-modal__news');
+  for (const { date, text } of WHATS_NEW) {
+    const item = element('li', 'about-modal__news-item');
+    const time = element('time', 'about-modal__news-date', NEWS_DATE_FORMAT.format(new Date(date)));
+    time.dateTime = date;
+    item.append(time, element('p', '', text));
     list.append(item);
   }
   return list;
