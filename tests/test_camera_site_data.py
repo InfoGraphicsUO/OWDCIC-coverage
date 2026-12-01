@@ -3,11 +3,14 @@
 the first class holds rules every data update must keep, with counts taken from the
 data itself; the rest pin facts about particular sites that past updates fixed
 """
+import contextlib
 import csv
 import importlib.util
+import io
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -208,6 +211,82 @@ class CameraProviderRegistryTests(unittest.TestCase):
 
         for provider in PROVIDERS:
             self.assertTrue((ROOT / f'data/live/{provider}-viewshed-manifest.json').is_file(), provider)
+
+
+class SheetPreviewTests(unittest.TestCase):
+    """the GUI shows a downloaded sheet's changes before importing it"""
+
+    SHEET = ROOT / 'data/source/Site Installation Dates(Site, Coordinates, & Elevation).csv'
+
+    def preview(self, text):
+        converter = load_converter()
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'sheet.csv'
+            path.write_text(text, encoding='utf-8')
+            output = io.StringIO()
+
+            with contextlib.redirect_stdout(output):
+                code = converter.preview_sheet(path)
+
+        return code, output.getvalue().strip().splitlines()[-1]
+
+    def written_files(self):
+        paths = [*(ROOT / 'data/live').glob('*-sites.geojson'), *(ROOT / 'data/source').glob('*-sites-needing-viewsheds.geojson'),
+                 ROOT / 'data/source/camera-viewsheds-blocked.json', ROOT / 'cameras-without-viewsheds.md']
+        return {path: path.read_bytes() for path in paths}
+
+    def test_the_current_sheet_changes_nothing_and_writes_nothing(self):
+        before = self.written_files()
+        code, line = self.preview(self.SHEET.read_text(encoding='utf-8-sig'))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(self.written_files(), before)
+
+        for provider, change in json.loads(line).items():
+            with self.subTest(provider=provider):
+                self.assertEqual(change['sites'], len(sites(provider)))
+                self.assertEqual([change[key] for key in ('added', 'removed', 'moved', 'height', 'ready')], [[]] * 5)
+
+    def test_new_and_changed_sites_are_listed(self):
+        rows = list(csv.reader(self.SHEET.read_text(encoding='utf-8-sig').splitlines()))
+        column = load_converter().sites_column_index(rows[0])
+
+        def row(name, latitude, longitude, height):
+            values = [''] * len(rows[0])
+            values[column['name']], values[column['latitude']], values[column['longitude']] = name, latitude, longitude
+            values[column['height']] = height
+            return values
+
+        # the first site in the heights table gets 10 ft taller, and two sites follow it
+        index, first = next((i, r) for i, r in enumerate(rows) if i and r[column['height']].strip().replace('.', '').isdigit())
+        old_height = float(first[column['height']])
+        first[column['height']] = f'{old_height + 10:g}'
+        rows[index + 1:index + 1] = [row('Example Butte', '44.6', '-122.5', '150'), row('Example Knob', '44.7', '-122.4', '')]
+        text = io.StringIO()
+        csv.writer(text, lineterminator='\n').writerows(rows)
+
+        code, line = self.preview(text.getvalue())
+        alertwest = json.loads(line)['alertwest']
+
+        self.assertEqual(code, 0)
+        self.assertEqual(alertwest['added'], ['Example Butte', 'Example Knob'])
+        self.assertEqual(alertwest['height'], [{'name': first[0], 'before': old_height, 'after': old_height + 10}])
+        self.assertEqual(alertwest['ready'], sorted(['Example Butte', first[0]]))
+        self.assertIn({'provider': 'alertwest', 'name': 'Example Knob', 'reason': 'Missing camera observer height'}, alertwest['blocked'])
+
+    def test_a_file_that_is_not_the_sheet_is_refused(self):
+        code, line = self.preview('name,latitude,longitude\nExample,45,-121\n')
+
+        self.assertEqual(code, 1)
+        self.assertTrue(line.startswith('ERROR: sheet.csv does not look like the site installation sheet'))
+
+    def test_an_unlisted_pano_owner_is_refused(self):
+        text = self.SHEET.read_text(encoding='utf-8-sig').replace('PORTLAND GENERAL ELECTRIC - PANO.AI SITES', 'EXAMPLE ELECTRIC - PANO.AI SITES')
+        code, line = self.preview(text)
+
+        self.assertEqual(code, 1)
+        self.assertIn('EXAMPLE ELECTRIC - PANO.AI SITES', line)
 
 
 if __name__ == '__main__':
