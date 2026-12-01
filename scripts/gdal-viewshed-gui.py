@@ -1505,7 +1505,9 @@ class ViewshedWindow(QMainWindow):
         self.overall = QProgressBar()
         self.overall.setRange(0, 1000)
         self.overall.setValue(0)
-        self.overall.setFormat("Overall: %p%")
+        self.overall.setFormat("%p%")
+        # screen readers still hear what the percentage measures
+        self.overall.setAccessibleName("Overall progress")
         self.elapsed = QLabel("Elapsed: 0s")
         self.elapsed.setObjectName("elapsed")
         self.awake_note = QLabel("The computer stays awake until this finishes.")
