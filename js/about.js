@@ -1,6 +1,7 @@
 import { openModal } from './modal.js';
 import { viewshedDiagram } from './viewshed-diagram.js';
 import { partnersNetwork } from './partners-network.js';
+import { DATA_URLS } from './config.js';
 
 // the map's name leads the summary in bold
 const SUMMARY_NAME = 'The Fire Camera Coverage Map';
@@ -32,8 +33,25 @@ const TIMELINE = Object.freeze([
 
 // placeholder citation until Leland's final version is ready
 // follows gium's order: authors, year, title, publisher, link, last updated
-const CITATION_UPDATED = '9 November 2026';
-const CITATION = `University of Oregon InfoGraphics Lab and Oregon Hazards Lab. 2026. Fire Camera Coverage Map: Oregon and Washington. Oregon Wildfire Detection Camera Interoperability Committee. https://infographics.uoregon.edu/fire-camera-coverage-orwa/ Last updated: ${CITATION_UPDATED}.`;
+const CITATION = 'University of Oregon InfoGraphics Lab and Oregon Hazards Lab. 2026. Fire Camera Coverage Map: Oregon and Washington. Oregon Wildfire Detection Camera Interoperability Committee. https://infographics.uoregon.edu/fire-camera-coverage-orwa/ Last updated: ';
+
+// last updated is the newest viewshed rebuild across the providers,
+// this date only shows if none of the manifests load
+const CITATION_FALLBACK_DATE = '9 November 2026';
+
+const VIEWSHED_MANIFESTS = Object.freeze([
+  DATA_URLS.viewshedManifest,
+  DATA_URLS.panoViewshedManifest,
+  DATA_URLS.enviroVisionViewshedManifest,
+]);
+
+// reads as "9 November 2026", in UTC so it doesn't land a day early here
+const CITATION_DATE_FORMAT = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
 
 const MISSION = 'As the nation\'s first group of its kind, OWDCIC brings together fire agencies, emergency managers, and utility partners to build a strong, interoperable detection network. Its work is guided by a clear set of priorities and outcomes:';
 
@@ -219,7 +237,7 @@ const ABOUT_TABS = Object.freeze([
       section('Purpose', element('p', '', PURPOSE)),
       section('How this map helps', pointList(MAP_USES), element('p', '', MAP_USES_CLOSING)),
       section('Timeline', timeline()),
-      section('Recommended citation', element('p', '', CITATION)),
+      section('Recommended citation', citation()),
     ],
   }),
   Object.freeze({
@@ -427,6 +445,27 @@ function pointList(points, modifier) {
     list.append(item);
   }
   return list;
+}
+
+// the date starts as the fallback and swaps to the newest manifest date once they load
+function citation() {
+  const date = element('span', '', CITATION_FALLBACK_DATE);
+  const node = element('p', '', CITATION);
+  node.append(date, '.');
+
+  latestViewshedDate().then((latest) => {
+    if (latest) date.textContent = CITATION_DATE_FORMAT.format(latest);
+  });
+  return node;
+}
+
+// a manifest that fails to load is skipped so the others still count
+async function latestViewshedDate() {
+  const manifests = await Promise.all(VIEWSHED_MANIFESTS.map((url) =>
+    fetch(url).then((response) => (response.ok ? response.json() : null)).catch(() => null),
+  ));
+  const times = manifests.map((manifest) => Date.parse(manifest?.generated_utc)).filter(Number.isFinite);
+  return times.length ? new Date(Math.max(...times)) : null;
 }
 
 function callout(text) {
