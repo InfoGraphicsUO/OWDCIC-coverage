@@ -39,6 +39,105 @@ const DATA_PROCESS = Object.freeze([
 
 const DATA_PROCESS_CAVEAT = 'These viewsheds are a conservative estimate based on the data provided by camera providers. They only account for bare terrain, not trees, buildings, smoke, or weather, so what a camera can actually see may differ.';
 
+// data sources tab, laid out like the Data Sources tabs in GIUM and Western Migrations:
+// headed groups of citations, "Publisher (Year). Title. Note. Available at: links."
+// each citation is [text, ...links] with links as [label, url]; SOURCES.md has the
+// full record, including files kept outside the repo
+const SERVICE = 'ArcGIS service';
+
+const DATA_SOURCE_GROUPS = Object.freeze([
+  Object.freeze({
+    title: 'Camera Data',
+    citations: [
+      ['ALERTWest (2026). Camera locations, mounting heights, and live camera images.',
+        ['alertwest.live', 'https://alertwest.live/']],
+      ['Pano AI (2026). Camera locations and mounting heights provided by Portland General Electric, Pacific Power, the Washington Department of Natural Resources, Puget Sound Energy, and Avista Utilities. Live images through each owner\'s Wildfire Watch viewer.',
+        ['PGE', 'https://portlandgeneral.wildfirewatch.com/'],
+        ['Pacific Power', 'https://pacificpower.wildfirewatch.com/'],
+        ['WA DNR', 'https://wadnr.wildfirewatch.com/'],
+        ['Puget Sound Energy', 'https://pse.wildfirewatch.com/'],
+        ['Avista', 'https://avista.wildfirewatch.com/']],
+      ['Oregon Department of Forestry (2026). EnviroVision detection camera locations and mounting heights.'],
+      ['National Historic Lookout Register and Forest Fire Lookout Association. Standing fire lookouts of Oregon and Washington.',
+        ['firelookout.org', 'https://firelookout.org/lookouts/us/or/']],
+    ],
+  }),
+  Object.freeze({
+    title: 'Fire Data',
+    citations: [
+      ['National Interagency Fire Center. Wildland Fire Interagency Geospatial Services (WFIGS) Current Incident Locations and Current Interagency Perimeters. Updated live.',
+        ['Incident locations', 'https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Incident_Locations_Current/FeatureServer/0'],
+        ['Perimeters', 'https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Interagency_Perimeters_Current/FeatureServer/0']],
+      ['National Interagency Fire Center. Interagency Fire Perimeter History (through 2019), and WFIGS Interagency Perimeters and Incident Locations (2020 on). Wildfires of 100 acres or more since 2016.',
+        ['Perimeter history', 'https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/InterAgencyFirePerimeterHistory_All_Years_View/FeatureServer/0'],
+        ['WFIGS perimeters', 'https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Interagency_Perimeters/FeatureServer/0'],
+        ['WFIGS incident locations', 'https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Incident_Locations/FeatureServer/0']],
+      ['Watch Duty. Prescribed Fires.',
+        [SERVICE, 'https://services5.arcgis.com/VNhSlpl1umSknM3q/arcgis/rest/services/Watch_Duty_Prescribed_Fires/FeatureServer/0']],
+      ['Pacific Northwest Quantitative Wildfire Risk Assessment. Annual burn probability.',
+        [SERVICE, 'https://tiles.arcgis.com/tiles/CD5mKowwN6nIaqd8/arcgis/rest/services/project_wre_bp_tile_package/MapServer']],
+    ],
+  }),
+  Object.freeze({
+    title: 'Land Ownership Data',
+    citations: [
+      ['U.S. Geological Survey. Protected Areas Database of the United States (PAD-US), fee managers and federal fee managers.',
+        ['Fee managers', 'https://services.arcgis.com/v01gqwM5QqNysAAi/arcgis/rest/services/Fee_Managers_PADUS/FeatureServer/0'],
+        ['Federal fee managers', 'https://services.arcgis.com/v01gqwM5QqNysAAi/arcgis/rest/services/Federal_Fee_Managers_Authoritative_PADUS/FeatureServer/0']],
+      ['USDA Forest Service. Forest System Boundaries and Basic Ownership.',
+        ['Forest boundaries', 'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_ForestSystemBoundaries_01/MapServer/0'],
+        ['Ownership', 'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_BasicOwnership_02/MapServer/0']],
+      ['National Park Service. Regional and Park Boundaries.',
+        [SERVICE, 'https://services.arcgis.com/xOi1kZaI0eWDREZv/ArcGIS/rest/services/NPS_Regional_and_Park_Boundary/FeatureServer/1']],
+      ['U.S. Census Bureau. TIGERweb American Indian reservations and off-reservation trust lands.',
+        ['Reservations', 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/AIANNHA/MapServer/2'],
+        ['Trust lands', 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/AIANNHA/MapServer/3']],
+    ],
+  }),
+  Object.freeze({
+    title: 'Boundary and Infrastructure Data',
+    citations: [
+      ['U.S. Census Bureau. TIGERweb state, county, state legislative, and congressional district boundaries.',
+        ['States and counties', 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/State_County/MapServer'],
+        ['Legislative districts', 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Legislative/MapServer']],
+      ['Bonneville Power Administration (2025). Investor-owned utility service area boundaries. Boundaries are approximate and accuracy varies by utility.',
+        ['data-bpagis.hub.arcgis.com', 'https://data-bpagis.hub.arcgis.com/datasets/91859004b3a145489e5f73ae21ff60cf']],
+      ['U.S. Electric Power Transmission Lines (2024).',
+        [SERVICE, 'https://services2.arcgis.com/FiaPA4ga0iQKduv3/arcgis/rest/services/US_Electric_Power_Transmission_Lines/FeatureServer/0']],
+      ['Oregon Department of Forestry. Protection district boundaries.',
+        [SERVICE, 'https://services.arcgis.com/uUvqNMGPm7axC2dD/arcgis/rest/services/District_Boundaries/FeatureServer/1']],
+      ['Oregon Department of Forestry (2023). Oregon Rangeland Protection Associations. Published through Oregon Explorer.',
+        ['arcgis.com', 'https://www.arcgis.com/home/item.html?id=291ab6964ed8413caeb6c9af89e1fdf6']],
+      ['Washington Department of Natural Resources. Administrative regions.',
+        [SERVICE, 'https://gis.dnr.wa.gov/site3/rest/services/Public_Boundaries/WADNR_PUBLIC_Cadastre_OpenData/MapServer/3']],
+      ['National Interagency Fire Center (2026). US Wildland Fire Service Boundaries, current as of September 2026.',
+        ['nifc.maps.arcgis.com', 'https://nifc.maps.arcgis.com/home/item.html?id=bf689fb0155c45fab386970d779c18cd']],
+    ],
+  }),
+  Object.freeze({
+    title: 'Basemap Data',
+    citations: [
+      ['U.S. Geological Survey. 3D Elevation Program 1/3 arc-second digital elevation models, used to model camera viewsheds.',
+        ['usgs.gov', 'https://www.usgs.gov/3d-elevation-program']],
+      ['U.S. Census Bureau. TIGERweb areal hydrography, and Esri. World Countries (Generalized). Used to leave water out of coverage.',
+        ['Hydrography', 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Hydro/MapServer/1'],
+        ['World Countries', 'https://services.arcgis.com/P3ePLMYs2RVChkJx/ArcGIS/rest/services/World_Countries_(Generalized)/FeatureServer/0']],
+      ['Mapbox. Outdoors, Simple, and Satellite basemaps, terrain, and place search.',
+        ['mapbox.com', 'https://www.mapbox.com/about/maps/']],
+      ['OpenStreetMap contributors. OpenStreetMap Foundation. Available as open data under the Open Data Commons Open Database License (ODbL).',
+        ['openstreetmap.org', 'https://www.openstreetmap.org/copyright']],
+    ],
+  }),
+]);
+
+// tools behind the viewsheds and coverage numbers, collapsed under "See all" as in GIUM
+const ANALYSIS_REFERENCES = Object.freeze([
+  ['GDAL/OGR contributors. GDAL/OGR Geospatial Data Abstraction software Library, viewshed tool. Open Source Geospatial Foundation.',
+    ['gdal.org', 'https://gdal.org/en/stable/programs/gdal_viewshed.html']],
+  ['QGIS Development Team. QGIS Geographic Information System. Open Source Geospatial Foundation.',
+    ['qgis.org', 'https://qgis.org/']],
+]);
+
 // each organization is its full name, an optional acronym shown after it,
 // and optionally its own groups (like UO's labs) listed under it
 const ORGANIZATION_GROUPS = Object.freeze([
@@ -107,6 +206,18 @@ const ABOUT_TABS = Object.freeze([
         viewshedDiagram(),
       );
       return [grid, callout(DATA_PROCESS_CAVEAT)];
+    },
+  }),
+  Object.freeze({
+    id: 'data-sources',
+    label: 'Data Sources',
+    build: () => {
+      const references = element('details', 'about-modal__references');
+      references.append(element('summary', '', 'See all'), citationList(ANALYSIS_REFERENCES));
+      return [
+        ...DATA_SOURCE_GROUPS.map(({ title, citations }) => sourceGroup(title, citationList(citations))),
+        sourceGroup('Analysis Resources and Additional References', references),
+      ];
     },
   }),
   Object.freeze({
@@ -181,6 +292,7 @@ function openAboutModal(onClose) {
       tab.setAttribute('aria-selected', `${selected}`);
       tab.tabIndex = selected ? 0 : -1;
       panels[i].classList.toggle('is-active', selected);
+      panels[i].scrollTop = 0;
     });
     body.scrollTop = 0;
   }
@@ -226,6 +338,34 @@ function labLogo() {
     alt: 'UO InfoGraphics Lab',
   }));
   return link;
+}
+
+function sourceGroup(title, content) {
+  const node = element('section', 'about-modal__source-group');
+  node.append(element('h3', 'about-modal__source-heading', title), content);
+  return node;
+}
+
+// each citation reads "text Available at: a, b, c." with a hanging indent
+function citationList(citations) {
+  const list = element('ul', 'about-modal__citations');
+  for (const [text, ...links] of citations) {
+    const item = element('li', 'about-modal__citation', text);
+    if (links.length) {
+      item.append(' Available at:\u00a0');
+      links.forEach(([label, url], index) => {
+        if (index) item.append(', ');
+        const link = element('a', '', label);
+        link.href = url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        item.append(link);
+      });
+      item.append('.');
+    }
+    list.append(item);
+  }
+  return list;
 }
 
 function organizationList(names) {

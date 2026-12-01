@@ -3,10 +3,14 @@
 
     python scripts/csv-to-geojson.py data/source/standing-lookouts.csv
     python scripts/csv-to-geojson.py data/source/sites.csv data/live/alertwest-sites.geojson --sites
+    python scripts/csv-to-geojson.py ~/Downloads/new-sheet.csv --preview
 
 sites mode writes ALERTWest sites to the main output and each provider section
 (e.g. PANO.AI) to its own file, moving sites onto matching digitized camera
 locations, which are more accurate than the sheet's coordinates
+
+preview mode reads a newly downloaded installation sheet, writes nothing, and prints
+as JSON how its sites differ from the map's current site files
 """
 
 from __future__ import annotations
@@ -16,6 +20,7 @@ import csv
 import json
 import math
 import re
+import sys
 from pathlib import Path
 
 from camera_providers import PANO_OWNERS, PROVIDERS, pano_owner, sites_path, viewshed_prefix
@@ -54,8 +59,12 @@ DIGITIZED_MATCH_RADIUS_M = 2000.0
 SITE_SHEET_MATCH_RADIUS_M = 1000.0
 
 
-def main(argv: list[str] | None = None) -> None:
+def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+
+    if args.preview:
+        return preview_sheet(args.input)
+
     input_path = args.input
     output_path = args.output
 
@@ -70,7 +79,6 @@ def main(argv: list[str] | None = None) -> None:
 
         if input_path.resolve() == DEFAULT_INPUT.resolve():
             # project-only additions keep generic CSV conversion independent
-            import sys
             from camera_site_supplements import supplement_sites
             supplement_sites(by_provider, text, sys.modules[__name__])
 
@@ -89,6 +97,88 @@ def main(argv: list[str] | None = None) -> None:
         )
 
     write_geojson(output_path, geojson)
+
+    return 0
+
+
+def preview_sheet(path: Path) -> int:
+    """prints how a new installation sheet would change the map's sites, writing nothing"""
+    from camera_site_supplements import supplement_sites
+
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+
+        if not use_sites_mode(text, force_sites=False, force_generic=False):
+            raise ValueError(
+                f"{path.name} does not look like the site installation sheet: it needs the Site Name, "
+                "coordinate and Camera Height columns and the AW (Live) rows"
+            )
+
+        by_provider = sites_csv_to_geojson(text, load_digitized(DEFAULT_DIGITIZED), load_counties(DEFAULT_COUNTIES))
+        queued, blocked = supplement_sites(by_provider, text, sys.modules[__name__], write=False)
+        add_owner_viewers(by_provider)
+    except (OSError, ValueError, KeyError) as error:
+        print(f"ERROR: {error}", flush=True)
+        return 1
+
+    current = {}
+
+    for provider in by_provider:
+        current_path = sites_path(provider) if provider in PROVIDERS else LIVE / f"{provider}-sites.geojson"
+        current[provider] = json.loads(current_path.read_text(encoding="utf-8")) if current_path.exists() else {"features": []}
+
+    print(json.dumps(sheet_changes(current, by_provider, queued, blocked)), flush=True)
+
+    return 0
+
+
+def sheet_changes(current: dict[str, dict], updated: dict[str, dict], queued: dict[str, list[str]], blocked: list[dict]) -> dict:
+    """compares each provider's sites by viewshed id, which is what keeps a site's viewshed
+
+    a moved or re-measured camera gets a new viewshed, so those count as changes too
+    """
+    changes = {}
+
+    for provider, collection in updated.items():
+        def by_id(features):
+            return {
+                feature["properties"].get("viewshedId") or slugify(feature["properties"]["name"]): feature
+                for feature in features
+            }
+
+        before, after = by_id(current.get(provider, {}).get("features", [])), by_id(collection["features"])
+        moved, height = [], []
+
+        for key in before.keys() & after.keys():
+            old, new = before[key], after[key]
+            name = new["properties"]["name"]
+
+            if old["geometry"]["coordinates"] != new["geometry"]["coordinates"]:
+                meters = distance_m(*old["geometry"]["coordinates"][:2], *new["geometry"]["coordinates"][:2])
+                moved.append({"name": name, "meters": round(meters)})
+
+            if old["properties"].get("cameraHeightFt") != new["properties"].get("cameraHeightFt"):
+                height.append({
+                    "name": name,
+                    "before": old["properties"].get("cameraHeightFt"),
+                    "after": new["properties"].get("cameraHeightFt"),
+                })
+
+        def names(features, keys):
+            return sorted(features[key]["properties"]["name"] for key in keys)
+
+        changes[provider] = {
+            "sites": len(after),
+            "added": names(after, after.keys() - before.keys()),
+            "removed": names(before, before.keys() - after.keys()),
+            "moved": sorted(moved, key=lambda site: site["name"]),
+            "height": sorted(height, key=lambda site: site["name"]),
+            # sites with a location and height but no matching published viewshed
+            "ready": sorted(queued.get(provider, [])),
+            "blocked": [site for site in blocked if site["provider"] == provider],
+        }
+
+    return changes
 
 
 def add_owner_viewers(by_provider: dict[str, dict]) -> None:
@@ -157,6 +247,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--counties",
         default=str(DEFAULT_COUNTIES),
         help="county polygons used to label provider camera locations (sites mode; '' disables)",
+    )
+    parser.add_argument(
+        "--preview",
+        action="store_true",
+        help="Compare a new camera sites sheet with the current site files and print the changes as JSON, writing nothing",
     )
     parser.add_argument(
         "--generic",
@@ -641,4 +736,4 @@ def to_finite_number(value) -> float | None:
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

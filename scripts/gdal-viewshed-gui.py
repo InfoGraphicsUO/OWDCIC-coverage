@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -96,6 +97,13 @@ QGIS_PROJECT_BUILDER = PROJECT_ROOT / "scripts/build-qgis-viewshed-project.py"
 RELEASE_BUILDER = PROJECT_ROOT / "scripts/build-data-release.py"
 DEM_FETCHER = PROJECT_ROOT / "scripts/fetch-dems.py"
 CHECKS_RUNNER = PROJECT_ROOT / "scripts/run-checks.py"
+SITE_DATA_BUILDER = PROJECT_ROOT / "scripts/csv-to-geojson.py"
+# the installation sheet the ALERTWest and Pano AI site files are built from
+SITE_SHEET = PROJECT_ROOT / "data/source/Site Installation Dates(Site, Coordinates, & Elevation).csv"
+# providers whose sites come from the sheet, in the map's order
+SHEET_PROVIDERS = ("alertwest", "pano")
+# names listed in the sheet preview before the rest are counted
+SHEET_NAMES_SHOWN = 6
 RELEASE_OUTPUT = PROJECT_ROOT / "outputs/data_release"
 # every run's log is saved here, so a failed run can be sent to someone
 LOG_DIR = PROJECT_ROOT / "outputs/logs"
@@ -210,6 +218,59 @@ def run_summary(
         text += " Any sites newly added to the installation sheet are built too."
 
     return text
+
+
+def name_list(names: list[str]) -> str:
+    """lists the first few names, counting the rest"""
+    shown = names[:SHEET_NAMES_SHOWN]
+    rest = len(names) - len(shown)
+    return word_list(shown + ([f"{rest} more"] if rest else []))
+
+
+def feet(value: float | None) -> str:
+    return "no height" if value is None else f"{value:g} ft"
+
+
+def sheet_summary(changes: dict) -> tuple[str, bool]:
+    """says in plain words how a new installation sheet changes the map's cameras, from the
+    sheet builder's --preview, and whether it changes anything at all"""
+    paragraphs = []
+    changed = False
+
+    for provider, change in changes.items():
+        label = PROVIDER_LABELS.get(provider, provider)
+        parts = []
+
+        if change["added"]:
+            parts.append(f"{len(change['added'])} new ({name_list(change['added'])})")
+
+        if change["moved"]:
+            moved = [f"{site['name']} by {site['meters']:,} m" for site in change["moved"]]
+            parts.append(f"{len(moved)} moved ({name_list(moved)})")
+
+        if change["height"]:
+            heights = [f"{site['name']} from {feet(site['before'])} to {feet(site['after'])}" for site in change["height"]]
+            parts.append(f"{plural(len(heights), 'new height')} ({name_list(heights)})")
+
+        if change["removed"]:
+            parts.append(f"{len(change['removed'])} removed ({name_list(change['removed'])})")
+
+        changed = changed or bool(parts)
+        paragraphs.append(f"{label}: {word_list(parts)}." if parts else f"{label}: no changes, {plural(change['sites'], 'camera')}.")
+
+    ready = [name for change in changes.values() for name in change["ready"]]
+    blocked = [site for change in changes.values() for site in change["blocked"]]
+
+    if ready:
+        paragraphs.append(f"A Live site run will then build {plural(len(ready), 'viewshed')}: {name_list(ready)}.")
+    else:
+        paragraphs.append("Every camera with a height already has a published viewshed.")
+
+    if blocked:
+        reasons = [f"{site['name']} ({site['reason'][0].lower() + site['reason'][1:]})" for site in blocked]
+        paragraphs.append(f"{plural(len(blocked), 'camera')} can't be built yet: {name_list(reasons)}.")
+
+    return "\n\n".join(paragraphs), changed
 
 
 def provider_output(provider: str, test: bool) -> Path:
@@ -662,6 +723,7 @@ class ViewshedWindow(QMainWindow):
         self.settings = QTabWidget()
         setup = QWidget()
         setup_layout = QVBoxLayout(setup)
+        setup_layout.addWidget(self.build_sheet())
         setup_layout.addWidget(self.build_inputs())
         setup_layout.addStretch(1)
         options = QWidget()
@@ -1065,6 +1127,135 @@ class ViewshedWindow(QMainWindow):
         )
         self.preset.setCurrentIndex(self.preset.findData(match[0]) if match else len(PRESETS))
         self.preset_description.setText(match[2] if match else CUSTOM_DESCRIPTION)
+
+    def build_sheet(self) -> QGroupBox:
+        group = QGroupBox("Camera list")
+        form = QFormLayout(group)
+        form.setSpacing(10)
+        form.setFieldGrowthPolicy(qt_enum(QFormLayout, "FieldGrowthPolicy", "AllNonFixedFieldsGrow"))
+        self.sheet_counts = QLabel()
+        self.import_sheet_button = QPushButton("Import new sheet…")
+        self.import_sheet_button.clicked.connect(self.choose_sheet)
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.sheet_counts, 1)
+        layout.addWidget(self.import_sheet_button)
+        form.addRow(with_help("Installation sheet", row,
+            "The site installation sheet lists the ALERTWest and Pano AI cameras. Download it "
+            "as a CSV and import it here to see which cameras it adds, moves or removes before "
+            "anything changes. A Live site run then builds the new cameras' viewsheds. "
+            "EnviroVision cameras come from ODF's camera list instead."), row)
+        # previews a chosen sheet without writing anything
+        self.sheet_preview = QProcess(self)
+        self.sheet_preview.setProcessChannelMode(PROCESS_MERGED_CHANNELS)
+        self.sheet_preview.finished.connect(self.sheet_previewed)
+        self.show_sheet_counts()
+
+        return group
+
+    def show_sheet_counts(self) -> None:
+        counts = []
+
+        for provider in SHEET_PROVIDERS:
+            try:
+                features = json.loads(sites_path(provider).read_text(encoding="utf-8"))["features"]
+            except (OSError, ValueError, KeyError):
+                continue
+
+            counts.append(f"{len(features)} {PROVIDER_LABELS[provider]}")
+
+        self.sheet_counts.setText(f"{word_list(counts)} cameras on the map" if counts else "No site files yet")
+
+    def choose_sheet(self) -> None:
+        start = saved_settings().value("sheet_folder") or str(Path.home() / "Downloads")
+        selected, _ = QFileDialog.getOpenFileName(
+            self, "Choose the downloaded installation sheet", start, "CSV (*.csv)"
+        )
+
+        if not selected:
+            return
+
+        saved_settings().setValue("sheet_folder", str(Path(selected).parent))
+        self.sheet_path = Path(selected)
+        self.import_sheet_button.setEnabled(False)
+        self.import_sheet_button.setText("Checking sheet…")
+        self.sheet_preview.start(sys.executable, [str(SITE_DATA_BUILDER), str(self.sheet_path), "--preview"])
+
+        if not self.sheet_preview.waitForStarted(5000):
+            self.sheet_previewed(1, None)
+
+    def sheet_previewed(self, exit_code: int, _status: QProcess.ExitStatus) -> None:
+        self.import_sheet_button.setEnabled(True)
+        self.import_sheet_button.setText("Import new sheet…")
+        lines = bytes(self.sheet_preview.readAll()).decode("utf-8", errors="replace").strip().splitlines()
+
+        try:
+            changes = json.loads(lines[-1]) if exit_code == 0 and lines else None
+        except json.JSONDecodeError:
+            changes = None
+
+        if changes is None:
+            problem = next((line for line in reversed(lines) if line.startswith("ERROR:")), "")
+            QMessageBox.warning(self, "Cannot import this sheet",
+                problem.removeprefix("ERROR:").strip() or self.sheet_preview.errorString())
+            return
+
+        summary, changed = sheet_summary(changes)
+
+        if not changed:
+            QMessageBox.information(self, "Nothing to import",
+                "This sheet lists the same cameras as the one the map uses now.\n\n" + summary)
+            return
+
+        box = QMessageBox(self)
+        box.setWindowTitle("Import this sheet?")
+        box.setText(f"Compared with the sheet the map uses now:\n\n{summary}")
+        accept = box.addButton("Import", MESSAGE_ACCEPT_ROLE)
+        box.addButton(MESSAGE_CANCEL)
+        box.setDefaultButton(accept)
+        box.exec()
+
+        if box.clickedButton() is accept:
+            self.import_sheet(sum(len(change["ready"]) for change in changes.values()))
+
+    def import_sheet(self, ready: int) -> None:
+        """replaces the project's sheet and rebuilds the site files, so the next run's summary
+        counts the new cameras; the old sheet comes back if the rebuild fails"""
+        backup = SITE_SHEET.with_suffix(".csv.previous")
+
+        try:
+            if SITE_SHEET.exists():
+                shutil.copyfile(SITE_SHEET, backup)
+
+            # choosing the project's own sheet just rebuilds from it
+            if not (SITE_SHEET.exists() and self.sheet_path.samefile(SITE_SHEET)):
+                shutil.copyfile(self.sheet_path, SITE_SHEET)
+
+            result = subprocess.run(
+                [sys.executable, str(SITE_DATA_BUILDER)],
+                capture_output=True, text=True, errors="replace", timeout=120,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            result = subprocess.CompletedProcess([], 1, "", str(error))
+
+        if result.returncode:
+            if backup.exists():
+                shutil.copyfile(backup, SITE_SHEET)
+                subprocess.run([sys.executable, str(SITE_DATA_BUILDER)], capture_output=True, timeout=120)
+
+            lines = (result.stdout + result.stderr).strip().splitlines()
+            QMessageBox.warning(self, "Cannot import this sheet",
+                "The site files could not be rebuilt, so the previous sheet was kept.\n\n"
+                + (lines[-1] if lines else ""))
+        else:
+            self.show_sheet_counts()
+            self.status.setText(
+                f"Sheet imported — choose Live site to build {plural(ready, 'new viewshed')}" if ready
+                else "Sheet imported — no new viewsheds to build"
+            )
+
+        backup.unlink(missing_ok=True)
 
     def build_inputs(self) -> QGroupBox:
         group = QGroupBox("Inputs and outputs")
