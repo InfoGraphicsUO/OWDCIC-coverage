@@ -1837,6 +1837,52 @@
       "geometry": {
         "type": "Point",
         "coordinates": [
+          -119.51875,
+          48.50473
+        ]
+      },
+      "properties": {
+        "name": "Mount Olive",
+        "aliases": [],
+        "cameraHeightFt": 69.0,
+        "viewshedId": "pano-mount-olive",
+        "provider": "pano",
+        "owner": "Washington DNR",
+        "county": "Okanogan",
+        "state": "WA",
+        "viewerUrl": "https://wadnr.wildfirewatch.com/",
+        "viewerName": "WA DNR Wildfire Watch"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -121.53552,
+          47.83588
+        ]
+      },
+      "properties": {
+        "name": "Deer Creek Flat",
+        "aliases": [],
+        "cameraHeightFt": 80.0,
+        "cameraHeightEstimated": true,
+        "viewshedId": "pano-deer-creek-flat",
+        "provider": "pano",
+        "owner": "Washington DNR",
+        "county": "Snohomish",
+        "state": "WA",
+        "feed": "https://wadnr.wildfirewatch.com/station/787320511af14ad6a538c0d0a5752a4e",
+        "viewerUrl": "https://wadnr.wildfirewatch.com/",
+        "viewerName": "WA DNR Wildfire Watch"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
           -121.858121,
           47.3361395
         ]
