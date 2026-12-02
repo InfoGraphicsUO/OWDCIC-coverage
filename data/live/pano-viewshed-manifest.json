@@ -1,7 +1,7 @@
 {
   "schema_version": 3,
-  "generated_utc": "2026-10-26T18:35:16+00:00",
-  "config_hash": "1fc319aaf4acf161f84b3f6c5c31c3614d1ef1b830b541849cb2953bc3242bc6",
+  "generated_utc": "2026-12-02T22:28:58+00:00",
+  "config_hash": "3ee3ebfe8a75bf512e999c099f8aeeecb5de618f429facdd9308d2d2d0773c3c",
   "web_processing": {
     "resolution_m": 50.0,
     "simplify_tolerance_m": 25.0,
@@ -863,6 +863,30 @@
     },
     {
       "source_id": 70,
+      "viewshed_id": "pano-mount-olive",
+      "site_name": "Mount Olive",
+      "aliases": [],
+      "longitude": -119.51875,
+      "latitude": 48.50473,
+      "height_ft": 69.0,
+      "status": "complete",
+      "web_geojson": "web/pano-mount-olive.geojson",
+      "exact_polygon": "polygons_exact/pano_mount_olive.gpkg"
+    },
+    {
+      "source_id": 71,
+      "viewshed_id": "pano-deer-creek-flat",
+      "site_name": "Deer Creek Flat",
+      "aliases": [],
+      "longitude": -121.53552,
+      "latitude": 47.83588,
+      "height_ft": 80.0,
+      "status": "complete",
+      "web_geojson": "web/pano-deer-creek-flat.geojson",
+      "exact_polygon": "polygons_exact/pano_deer_creek_flat.gpkg"
+    },
+    {
+      "source_id": 72,
       "viewshed_id": "pano-mcdonald-mountain",
       "site_name": "McDonald Mountain",
       "aliases": [],
@@ -874,7 +898,7 @@
       "exact_polygon": "polygons_exact/pano_mcdonald_mountain.gpkg"
     },
     {
-      "source_id": 71,
+      "source_id": 73,
       "viewshed_id": "pano-grass-mountain-west",
       "site_name": "Grass Mountain West",
       "aliases": [],
@@ -886,7 +910,7 @@
       "exact_polygon": "polygons_exact/pano_grass_mountain_west.gpkg"
     },
     {
-      "source_id": 72,
+      "source_id": 74,
       "viewshed_id": "pano-grass-mountain-east",
       "site_name": "Grass Mountain East",
       "aliases": [],
@@ -898,7 +922,7 @@
       "exact_polygon": "polygons_exact/pano_grass_mountain_east.gpkg"
     },
     {
-      "source_id": 73,
+      "source_id": 75,
       "viewshed_id": "pano-greenwater",
       "site_name": "Greenwater",
       "aliases": [],
@@ -910,7 +934,7 @@
       "exact_polygon": "polygons_exact/pano_greenwater.gpkg"
     },
     {
-      "source_id": 74,
+      "source_id": 76,
       "viewshed_id": "pano-three-sisters-mountain",
       "site_name": "Three Sisters Mountain",
       "aliases": [],
@@ -922,7 +946,7 @@
       "exact_polygon": "polygons_exact/pano_three_sisters_mountain.gpkg"
     },
     {
-      "source_id": 75,
+      "source_id": 77,
       "viewshed_id": "pano-stampede-pass",
       "site_name": "Stampede Pass",
       "aliases": [],
@@ -934,7 +958,7 @@
       "exact_polygon": "polygons_exact/pano_stampede_pass.gpkg"
     },
     {
-      "source_id": 76,
+      "source_id": 78,
       "viewshed_id": "pano-deception-creek",
       "site_name": "Deception Creek",
       "aliases": [],
@@ -946,7 +970,7 @@
       "exact_polygon": "polygons_exact/pano_deception_creek.gpkg"
     },
     {
-      "source_id": 77,
+      "source_id": 79,
       "viewshed_id": "pano-scenic",
       "site_name": "Scenic",
       "aliases": [],
@@ -958,7 +982,7 @@
       "exact_polygon": "polygons_exact/pano_scenic.gpkg"
     },
     {
-      "source_id": 78,
+      "source_id": 80,
       "viewshed_id": "pano-cowboy-mountain",
       "site_name": "Cowboy Mountain",
       "aliases": [],
@@ -970,7 +994,7 @@
       "exact_polygon": "polygons_exact/pano_cowboy_mountain.gpkg"
     },
     {
-      "source_id": 79,
+      "source_id": 81,
       "viewshed_id": "pano-renslow",
       "site_name": "Renslow",
       "aliases": [],
@@ -982,7 +1006,7 @@
       "exact_polygon": "polygons_exact/pano_renslow.gpkg"
     },
     {
-      "source_id": 80,
+      "source_id": 82,
       "viewshed_id": "pano-ryegrass",
       "site_name": "Ryegrass",
       "aliases": [],
@@ -994,7 +1018,7 @@
       "exact_polygon": "polygons_exact/pano_ryegrass.gpkg"
     },
     {
-      "source_id": 81,
+      "source_id": 83,
       "viewshed_id": "pano-easton",
       "site_name": "Easton",
       "aliases": [],
@@ -1006,7 +1030,7 @@
       "exact_polygon": "polygons_exact/pano_easton.gpkg"
     },
     {
-      "source_id": 82,
+      "source_id": 84,
       "viewshed_id": "pano-lauderdale",
       "site_name": "Lauderdale",
       "aliases": [],
@@ -1018,7 +1042,7 @@
       "exact_polygon": "polygons_exact/pano_lauderdale.gpkg"
     },
     {
-      "source_id": 83,
+      "source_id": 85,
       "viewshed_id": "pano-lookout-ranch",
       "site_name": "Lookout Ranch",
       "aliases": [],
@@ -1030,7 +1054,7 @@
       "exact_polygon": "polygons_exact/pano_lookout_ranch.gpkg"
     },
     {
-      "source_id": 84,
+      "source_id": 86,
       "viewshed_id": "pano-goat-peak",
       "site_name": "Goat Peak",
       "aliases": [],
@@ -1042,7 +1066,7 @@
       "exact_polygon": "polygons_exact/pano_goat_peak.gpkg"
     },
     {
-      "source_id": 85,
+      "source_id": 87,
       "viewshed_id": "pano-skagit-marble",
       "site_name": "Skagit Marble",
       "aliases": [],
@@ -1054,7 +1078,7 @@
       "exact_polygon": "polygons_exact/pano_skagit_marble.gpkg"
     },
     {
-      "source_id": 86,
+      "source_id": 88,
       "viewshed_id": "pano-wenatchee-heights",
       "site_name": "Wenatchee Heights",
       "aliases": [],
@@ -1066,7 +1090,7 @@
       "exact_polygon": "polygons_exact/pano_wenatchee_heights.gpkg"
     },
     {
-      "source_id": 87,
+      "source_id": 89,
       "viewshed_id": "pano-taylor",
       "site_name": "Taylor",
       "aliases": [],
@@ -1078,7 +1102,7 @@
       "exact_polygon": "polygons_exact/pano_taylor.gpkg"
     },
     {
-      "source_id": 88,
+      "source_id": 90,
       "viewshed_id": "pano-rebar",
       "site_name": "Rebar",
       "aliases": [],
@@ -1090,7 +1114,7 @@
       "exact_polygon": "polygons_exact/pano_rebar.gpkg"
     },
     {
-      "source_id": 89,
+      "source_id": 91,
       "viewshed_id": "pano-denny",
       "site_name": "Denny",
       "aliases": [],
@@ -1102,7 +1126,7 @@
       "exact_polygon": "polygons_exact/pano_denny.gpkg"
     },
     {
-      "source_id": 90,
+      "source_id": 92,
       "viewshed_id": "pano-manastash",
       "site_name": "Manastash",
       "aliases": [],
@@ -1114,7 +1138,7 @@
       "exact_polygon": "polygons_exact/pano_manastash.gpkg"
     },
     {
-      "source_id": 91,
+      "source_id": 93,
       "viewshed_id": "pano-maple",
       "site_name": "Maple",
       "aliases": [],
@@ -1126,7 +1150,7 @@
       "exact_polygon": "polygons_exact/pano_maple.gpkg"
     },
     {
-      "source_id": 92,
+      "source_id": 94,
       "viewshed_id": "pano-devils-gap",
       "site_name": "Devils Gap",
       "aliases": [],
@@ -1138,7 +1162,7 @@
       "exact_polygon": "polygons_exact/pano_devils_gap.gpkg"
     },
     {
-      "source_id": 93,
+      "source_id": 95,
       "viewshed_id": "pano-lilienthal-mountain",
       "site_name": "Lilienthal Mountain",
       "aliases": [],
@@ -1150,7 +1174,7 @@
       "exact_polygon": "polygons_exact/pano_lilienthal_mountain.gpkg"
     },
     {
-      "source_id": 94,
+      "source_id": 96,
       "viewshed_id": "pano-krell-ridge",
       "site_name": "Krell Ridge",
       "aliases": [],
@@ -1162,7 +1186,7 @@
       "exact_polygon": "polygons_exact/pano_krell_ridge.gpkg"
     },
     {
-      "source_id": 95,
+      "source_id": 97,
       "viewshed_id": "pano-colville-mountain",
       "site_name": "Colville Mountain",
       "aliases": [],
@@ -1174,7 +1198,7 @@
       "exact_polygon": "polygons_exact/pano_colville_mountain.gpkg"
     },
     {
-      "source_id": 96,
+      "source_id": 98,
       "viewshed_id": "pano-mount-spokane",
       "site_name": "Mount Spokane",
       "aliases": [],
@@ -1186,7 +1210,7 @@
       "exact_polygon": "polygons_exact/pano_mount_spokane.gpkg"
     },
     {
-      "source_id": 97,
+      "source_id": 99,
       "viewshed_id": "pano-scoop-mountain",
       "site_name": "Scoop Mountain",
       "aliases": [],
@@ -1198,7 +1222,7 @@
       "exact_polygon": "polygons_exact/pano_scoop_mountain.gpkg"
     },
     {
-      "source_id": 98,
+      "source_id": 100,
       "viewshed_id": "pano-hoodoo-mountain",
       "site_name": "Hoodoo Mountain",
       "aliases": [],
@@ -1210,7 +1234,7 @@
       "exact_polygon": "polygons_exact/pano_hoodoo_mountain.gpkg"
     },
     {
-      "source_id": 99,
+      "source_id": 101,
       "viewshed_id": "pano-stranger-mountain",
       "site_name": "Stranger Mountain",
       "aliases": [],
@@ -1222,7 +1246,7 @@
       "exact_polygon": "polygons_exact/pano_stranger_mountain.gpkg"
     },
     {
-      "source_id": 100,
+      "source_id": 102,
       "viewshed_id": "pano-saddle-mountain-east",
       "site_name": "Saddle Mountain East",
       "aliases": [],
@@ -1234,7 +1258,7 @@
       "exact_polygon": "polygons_exact/pano_saddle_mountain_east.gpkg"
     },
     {
-      "source_id": 101,
+      "source_id": 103,
       "viewshed_id": "pano-teel-hill",
       "site_name": "Teel Hill",
       "aliases": [],
@@ -1246,7 +1270,7 @@
       "exact_polygon": "polygons_exact/pano_teel_hill.gpkg"
     },
     {
-      "source_id": 102,
+      "source_id": 104,
       "viewshed_id": "pano-coulee-city",
       "site_name": "Coulee City",
       "aliases": [],
@@ -1258,7 +1282,7 @@
       "exact_polygon": "polygons_exact/pano_coulee_city.gpkg"
     },
     {
-      "source_id": 103,
+      "source_id": 105,
       "viewshed_id": "pano-steptoe",
       "site_name": "Steptoe",
       "aliases": [],
@@ -1270,7 +1294,7 @@
       "exact_polygon": "polygons_exact/pano_steptoe.gpkg"
     },
     {
-      "source_id": 104,
+      "source_id": 106,
       "viewshed_id": "pano-layton-hill",
       "site_name": "Layton Hill",
       "aliases": [],
@@ -1282,7 +1306,7 @@
       "exact_polygon": "polygons_exact/pano_layton_hill.gpkg"
     },
     {
-      "source_id": 105,
+      "source_id": 107,
       "viewshed_id": "pano-blossom-mountain",
       "site_name": "Blossom Mountain",
       "aliases": [],
@@ -1294,7 +1318,7 @@
       "exact_polygon": "polygons_exact/pano_blossom_mountain.gpkg"
     },
     {
-      "source_id": 106,
+      "source_id": 108,
       "viewshed_id": "pano-lewiston",
       "site_name": "Lewiston",
       "aliases": [],
