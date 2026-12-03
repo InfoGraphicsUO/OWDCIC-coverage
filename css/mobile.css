@@ -275,6 +275,14 @@
        (set per basemap in map.css) so the icon can inherit it */
     .control-rail__button[data-control-tab="basemap"] { background-size: 0 0; }
 
+    .control-rail__button[data-control-tab="basemap"] > span {
+        display: inline;
+        flex: none;
+        padding: 0;
+        background: none;
+        border-radius: 0;
+    }
+
     .control-rail__button[data-control-tab="basemap"]::before {
         content: "";
         position: static;
