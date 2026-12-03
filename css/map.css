@@ -89,9 +89,9 @@
 .control-rail__button {
     /* the fillets read this so they match the tab they hang off */
     --tab-bg: var(--control-chrome-bg);
-    /* dark like the collapse button's edge; a light line fights the fillet curves */
-    --tab-border: rgba(0, 0, 0, .35);
-    --tab-frame: 1px;
+    /* the only edge line: a divider between stacked neighbors */
+    --tab-divider: rgba(0, 0, 0, .35);
+    --tab-divider-width: 0px;
     position: relative;
     display: flex;
     flex: 0 0 var(--rail-tab-height);
@@ -104,8 +104,8 @@
     background: var(--tab-bg);
     -webkit-backdrop-filter: var(--overlay-backdrop);
     backdrop-filter: var(--overlay-backdrop);
-    border: var(--tab-frame) solid var(--tab-border);
-    border-left: 0;
+    border: 0;
+    border-top: var(--tab-divider-width) solid var(--tab-divider);
     border-radius: 0 var(--ui-radius) var(--ui-radius) 0;
     box-shadow: 2px 2px 6px rgba(0, 0, 0, .22);
     cursor: pointer;
@@ -113,9 +113,8 @@
     font: 600 12px/1.05 "Clarity City", "Segoe UI", sans-serif;
 }
 
-/* the tabs stack with no gap, each keeping its own rounded outer corners; the overlap
-   shares one border line between neighbors */
-.control-rail__button + .control-rail__button { margin-top: -1px; }
+/* the tabs stack with no gap, each keeping its own rounded outer corners, split by a divider */
+.control-rail__button + .control-rail__button { --tab-divider-width: 1px; }
 
 /* the open tab sits over its neighbors */
 .control-rail__button.is-active { z-index: 1; }
@@ -132,18 +131,16 @@
 }
 
 .control-rail__button:is(:first-child, .is-active)::before {
-    bottom: calc(100% + var(--tab-frame));
+    bottom: calc(100% + var(--tab-divider-width));
     background: radial-gradient(circle at 100% 0,
-        transparent calc(var(--rail-fillet) - 1px),
-        var(--tab-border) calc(var(--rail-fillet) - 1px) var(--rail-fillet),
+        transparent calc(var(--rail-fillet) - .5px),
         var(--tab-bg) var(--rail-fillet));
 }
 
 .control-rail__button:is(:last-child, .is-active)::after {
-    top: calc(100% + var(--tab-frame));
+    top: 100%;
     background: radial-gradient(circle at 100% 100%,
-        transparent calc(var(--rail-fillet) - 1px),
-        var(--tab-border) calc(var(--rail-fillet) - 1px) var(--rail-fillet),
+        transparent calc(var(--rail-fillet) - .5px),
         var(--tab-bg) var(--rail-fillet));
 }
 
@@ -167,8 +164,8 @@
 
 .control-shell:not(.is-collapsed) .control-rail__button.is-active {
     --tab-bg: var(--ohaz-grey);
-    /* no edge line at all, so the tab and its fillets blend straight into the sidebar */
-    --tab-border: var(--ohaz-grey);
+    /* its divider takes its own grey, so nothing cuts between it and its top fillet */
+    --tab-divider: var(--ohaz-grey);
 }
 
 .control-rail__icon {
