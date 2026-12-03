@@ -104,24 +104,19 @@
     backdrop-filter: var(--overlay-backdrop);
     border: var(--tab-frame) solid var(--tab-border);
     border-left: 0;
-    border-radius: 0;
+    border-radius: 0 var(--ui-radius) var(--ui-radius) 0;
     box-shadow: 2px 2px 6px rgba(0, 0, 0, .22);
     cursor: pointer;
     /* tight leading so a two-line label (coverage report) still fits the tab */
     font: 600 12px/1.05 "Clarity City", "Segoe UI", sans-serif;
 }
 
-/* the tabs stack into one strip: square where they meet, rounded at its two ends */
-.control-rail__button + .control-rail__button { border-top-width: 0; }
-.control-rail__button:first-child { border-top-right-radius: var(--ui-radius); }
-.control-rail__button:last-child { border-bottom-right-radius: var(--ui-radius); }
+/* the tabs stack with no gap, each keeping its own rounded outer corners; the overlap
+   shares one border line between neighbors */
+.control-rail__button + .control-rail__button { margin-top: -1px; }
 
-/* the open tab keeps its own shape and sits over its neighbors */
-.control-rail__button.is-active {
-    z-index: 1;
-    border-top-width: var(--tab-frame);
-    border-radius: 0 var(--ui-radius) var(--ui-radius) 0;
-}
+/* the open tab sits over its neighbors */
+.control-rail__button.is-active { z-index: 1; }
 
 /* fillets curve the strip's ends and the open tab into the sidebar edge */
 .control-rail__button:is(:first-child, .is-active)::before,
