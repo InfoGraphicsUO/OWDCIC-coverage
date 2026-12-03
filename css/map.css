@@ -5,6 +5,7 @@
     /* the concave curve where the tab strip meets the sidebar */
     --rail-fillet: 10px;
     --collapse-tab-width: 25px;
+    --collapse-tab-height: 54px;
     --panel-gap: 12px;
     --control-chrome-bg: var(--overlay-dark-bg);
     --control-chrome-bg-hover: var(--overlay-dark-bg-hover);
@@ -272,16 +273,19 @@
     align-items: center;
     justify-content: center;
     position: absolute;
-    top: 50%;
-    left: var(--sidebar-width);
+    /* centered on the sidebar, but never up over the tab strip on short windows */
+    top: max(50%, calc(2 * var(--panel-gap) + 3 * var(--rail-tab-height) + var(--rail-fillet) + var(--collapse-tab-height) / 2));
+    /* one pixel over the sidebar's edge line, so button and sidebar read as one piece */
+    left: calc(var(--sidebar-width) - 1px);
     z-index: 2;
-    width: var(--collapse-tab-width);
-    height: 54px;
+    width: calc(var(--collapse-tab-width) + 1px);
+    height: var(--collapse-tab-height);
+    /* the fillets read this too, so the whole shape lights up on hover */
+    --collapse-bg: var(--ohaz-grey);
     padding: 0;
     color: #fff;
-    background: var(--ohaz-grey);
-    border: 1px solid rgba(0, 0, 0, .35);
-    border-left: 0;
+    background: var(--collapse-bg);
+    border: 0;
     border-radius: 0 var(--ui-radius-sm) var(--ui-radius-sm) 0;
     cursor: pointer;
     font-size: 0;
@@ -292,6 +296,31 @@
     will-change: transform;
 }
 
+/* the same fillets as the rail tabs curve the button into the sidebar edge */
+.control-shell__collapse::before,
+.control-shell__collapse::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    width: var(--rail-fillet);
+    height: var(--rail-fillet);
+    pointer-events: none;
+}
+
+.control-shell__collapse::before {
+    bottom: 100%;
+    background: radial-gradient(circle at 100% 0,
+        transparent calc(var(--rail-fillet) - .5px),
+        var(--collapse-bg) var(--rail-fillet));
+}
+
+.control-shell__collapse::after {
+    top: 100%;
+    background: radial-gradient(circle at 100% 100%,
+        transparent calc(var(--rail-fillet) - .5px),
+        var(--collapse-bg) var(--rail-fillet));
+}
+
 .control-shell__collapse span {
     display: block;
     width: 8px;
@@ -300,6 +329,9 @@
     border-width: 0 2px 2px 0;
     transform: rotate(135deg);
 }
+
+.control-shell__collapse:hover,
+.control-shell__collapse:focus-visible { --collapse-bg: #3a3939; }
 
 .control-shell__collapse:focus-visible {
     outline: 2px solid var(--ohaz-yellow);
@@ -773,6 +805,9 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
         left: calc(var(--sidebar-width) - var(--collapse-tab-width));
         transform: translate(0, 0);
     }
+    /* open, the button sits inside the sidebar with no edge to curve into */
+    .control-shell:not(.is-collapsed) .control-shell__collapse::before,
+    .control-shell:not(.is-collapsed) .control-shell__collapse::after { display: none; }
     .zoom-viewer { top: 4px; right: 4px; bottom: auto; }
     .control-shell.is-collapsed .control-shell__collapse {
         top: calc(3 * var(--rail-tab-height) + 2 * var(--panel-gap));

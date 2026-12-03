@@ -173,6 +173,9 @@
 
     .control-shell.is-dragging .control-shell__collapse { cursor: grabbing; }
 
+    .control-shell__collapse::before,
+    .control-shell__collapse::after { display: none; }
+
     /* the drag areas: no text selection or long press menus while dragging */
     .control-shell__collapse,
     .control-rail,
