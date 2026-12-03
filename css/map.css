@@ -280,9 +280,11 @@
     z-index: 2;
     width: calc(var(--collapse-tab-width) + 1px);
     height: var(--collapse-tab-height);
+    /* the fillets read this too, so the whole shape lights up on hover */
+    --collapse-bg: var(--ohaz-grey);
     padding: 0;
     color: #fff;
-    background: var(--ohaz-grey);
+    background: var(--collapse-bg);
     border: 0;
     border-radius: 0 var(--ui-radius-sm) var(--ui-radius-sm) 0;
     cursor: pointer;
@@ -309,14 +311,14 @@
     bottom: 100%;
     background: radial-gradient(circle at 100% 0,
         transparent calc(var(--rail-fillet) - .5px),
-        var(--ohaz-grey) var(--rail-fillet));
+        var(--collapse-bg) var(--rail-fillet));
 }
 
 .control-shell__collapse::after {
     top: 100%;
     background: radial-gradient(circle at 100% 100%,
         transparent calc(var(--rail-fillet) - .5px),
-        var(--ohaz-grey) var(--rail-fillet));
+        var(--collapse-bg) var(--rail-fillet));
 }
 
 .control-shell__collapse span {
@@ -327,6 +329,9 @@
     border-width: 0 2px 2px 0;
     transform: rotate(135deg);
 }
+
+.control-shell__collapse:hover,
+.control-shell__collapse:focus-visible { --collapse-bg: #3a3939; }
 
 .control-shell__collapse:focus-visible {
     outline: 2px solid var(--ohaz-yellow);
