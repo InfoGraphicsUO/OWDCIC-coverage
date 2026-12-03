@@ -588,7 +588,7 @@ textarea {
 .scrollbar__thumb {
     position: absolute;
     top: 3px;
-    width: 6px;
+    width: 4px;
     min-height: 28px;
     background: color-mix(in srgb, var(--ohaz-yellow) 85%, transparent);
     border-radius: 999px;
@@ -602,7 +602,7 @@ textarea {
 
 .scrollbar:hover .scrollbar__thumb,
 .scrollbar.is-dragging .scrollbar__thumb {
-    width: 8px;
+    width: 6px;
     background: var(--ohaz-yellow);
 }
 
