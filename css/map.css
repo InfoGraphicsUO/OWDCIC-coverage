@@ -1,6 +1,9 @@
 :root {
     --sidebar-width: 320px;
     --rail-width: 76px;
+    --rail-tab-height: 88px;
+    /* the concave curve where the tab strip meets the sidebar */
+    --rail-fillet: 10px;
     --collapse-tab-width: 25px;
     --panel-gap: 12px;
     --control-chrome-bg: var(--overlay-dark-bg);
@@ -44,7 +47,7 @@
     top: 0;
     left: 0;
     bottom: 0;
-    width: calc(var(--sidebar-width) + var(--panel-gap) + var(--rail-width));
+    width: calc(var(--sidebar-width) + var(--rail-width));
     color: var(--control-chrome-text);
     transition: width var(--sidebar-duration) var(--sidebar-ease);
 }
@@ -63,7 +66,8 @@
     color: var(--control-chrome-text);
     /* solid like the banner; only the controls floating over the map are see-through */
     background: var(--ohaz-grey);
-    border-right: 1px solid var(--control-chrome-border);
+    /* dark to match the tabs and collapse button that hang off this edge */
+    border-right: 1px solid rgba(0, 0, 0, .35);
     transition: transform var(--sidebar-duration) var(--sidebar-ease);
     will-change: transform;
 }
@@ -72,47 +76,114 @@
     box-sizing: border-box;
     position: absolute;
     top: 0;
-    left: calc(var(--sidebar-width) + var(--panel-gap));
+    /* flush with the sidebar so the buttons read as its tabs */
+    left: var(--sidebar-width);
     display: flex;
     flex-direction: column;
     width: var(--rail-width);
     padding: var(--panel-gap) 0;
-    gap: var(--panel-gap);
     transition: transform var(--sidebar-duration) var(--sidebar-ease);
     will-change: transform;
 }
 
 .control-rail__button {
+    /* the fillets read this so they match the tab they hang off */
+    --tab-bg: var(--control-chrome-bg);
+    /* the only edge line: a divider between stacked neighbors */
+    --tab-divider: rgba(0, 0, 0, .35);
+    --tab-divider-width: 0px;
+    position: relative;
     display: flex;
-    flex: 0 0 72px;
+    flex: 0 0 var(--rail-tab-height);
     flex-direction: column;
     align-items: center;
     justify-content: flex-end;
     gap: 6px;
-    padding: 6px 3px 9px;
+    padding: 10px 3px 13px;
     color: var(--control-chrome-text);
-    background: var(--control-chrome-bg);
+    background: var(--tab-bg);
     -webkit-backdrop-filter: var(--overlay-backdrop);
     backdrop-filter: var(--overlay-backdrop);
-    border: 1px solid var(--control-chrome-border);
-    border-radius: var(--ui-radius);
-    box-shadow: 0 2px 6px rgba(0, 0, 0, .22);
+    border: 0;
+    border-top: var(--tab-divider-width) solid var(--tab-divider);
+    border-radius: 0 var(--ui-radius) var(--ui-radius) 0;
+    box-shadow: 2px 2px 6px rgba(0, 0, 0, .22);
     cursor: pointer;
-    /* tight leading so a two-line label (coverage report) still fits the 72px tab */
+    /* tight leading so a two-line label (coverage report) still fits the tab */
     font: 600 12px/1.05 "Clarity City", "Segoe UI", sans-serif;
 }
 
-.control-rail__button:hover { background: var(--control-chrome-bg-hover); }
+/* the tabs stack with no gap, each keeping its own rounded outer corners, split by a divider */
+.control-rail__button + .control-rail__button { --tab-divider-width: 1px; }
+
+/* the open tab sits over its neighbors */
+.control-rail__button.is-active { z-index: 1; }
+
+/* fillets curve the strip's ends and the open tab into the sidebar edge */
+.control-rail__button:is(:first-child, .is-active)::before,
+.control-rail__button:is(:last-child, .is-active)::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    width: var(--rail-fillet);
+    height: var(--rail-fillet);
+    pointer-events: none;
+}
+
+.control-rail__button:is(:first-child, .is-active)::before {
+    bottom: calc(100% + var(--tab-divider-width));
+    background: radial-gradient(circle at 100% 0,
+        transparent calc(var(--rail-fillet) - .5px),
+        var(--tab-bg) var(--rail-fillet));
+}
+
+.control-rail__button:is(:last-child, .is-active)::after {
+    top: 100%;
+    background: radial-gradient(circle at 100% 100%,
+        transparent calc(var(--rail-fillet) - .5px),
+        var(--tab-bg) var(--rail-fillet));
+}
+
+/* where the open tab's fillet curves over a neighboring tab, outline the curve in the
+   divider color so it reads as an edge against that tab */
+.control-rail__button.is-active:not(:first-child)::before {
+    background: radial-gradient(circle at 100% 0,
+        transparent calc(var(--rail-fillet) - 1.5px),
+        rgba(0, 0, 0, .35) calc(var(--rail-fillet) - 1px) var(--rail-fillet),
+        var(--tab-bg) calc(var(--rail-fillet) + .5px));
+}
+
+.control-rail__button.is-active:not(:last-child)::after {
+    background: radial-gradient(circle at 100% 100%,
+        transparent calc(var(--rail-fillet) - 1.5px),
+        rgba(0, 0, 0, .35) calc(var(--rail-fillet) - 1px) var(--rail-fillet),
+        var(--tab-bg) calc(var(--rail-fillet) + .5px));
+}
+
+.control-rail__button:hover { --tab-bg: var(--control-chrome-bg-hover); }
 .control-rail__button:focus-visible {
-    background: var(--control-chrome-bg-hover);
+    --tab-bg: var(--control-chrome-bg-hover);
     outline: 2px solid var(--ohaz-yellow);
     outline-offset: 1px;
 }
 
 .control-rail__button.is-active {
     color: var(--ohaz-yellow);
-    border-color: var(--ohaz-yellow);
-    box-shadow: 0 0 0 1px var(--ohaz-yellow);
+    box-shadow: inset -3px 0 0 var(--ohaz-yellow), 2px 2px 6px rgba(0, 0, 0, .22);
+}
+
+/* the open tab takes the sidebar's solid grey and covers its edge, so tab and menu read
+   as one piece. once the sidebar is collapsed there's nothing to join */
+.control-shell:not(.is-collapsed) .control-rail__button.is-active {
+    margin-left: -1px;
+    /* no drop shadow: it would fall back onto the sidebar and show a dark seam */
+    box-shadow: inset -3px 0 0 var(--ohaz-yellow);
+}
+
+.control-shell:not(.is-collapsed) .control-rail__button.is-active {
+    --tab-bg: var(--ohaz-grey);
+    /* its divider takes its own grey, so nothing cuts between it and its top fillet */
+    --tab-divider: var(--ohaz-grey);
 }
 
 .control-rail__icon {
@@ -120,8 +191,8 @@
     flex: 1;
     align-items: center;
     justify-content: center;
-    width: 28px;
-    font-size: 22px;
+    width: 38px;
+    font-size: 30px;
     line-height: 1;
 }
 
@@ -132,41 +203,6 @@
     background-color: currentColor;
     -webkit-mask: url("../img/coverage-pulse.svg") center / contain no-repeat;
     mask: url("../img/coverage-pulse.svg") center / contain no-repeat;
-}
-
-.control-rail__button[data-control-tab="basemap"] {
-    position: relative;
-    justify-content: flex-end;
-    padding: 7px 3px;
-    color: #111;
-    background: #fff center / cover no-repeat;
-    font-weight: 700;
-    -webkit-text-stroke: 2px #fff;
-    paint-order: stroke fill;
-    text-shadow: 0 0 2px #fff;
-    border: 3px solid #3a3939;
-}
-
-.control-rail__button[data-control-tab="basemap"][data-basemap="outdoors"] {
-    background-image: url("../img/basemaps/outdoors.png");
-}
-
-.control-rail__button[data-control-tab="basemap"][data-basemap="satellite"] {
-    background-image: url("../img/basemaps/satellite.png");
-}
-
-.control-rail__button[data-control-tab="basemap"][data-basemap="simple"] {
-    background-image: url("../img/basemaps/simple.png");
-}
-
-.control-rail__button[data-control-tab="basemap"]:hover,
-.control-rail__button[data-control-tab="basemap"]:focus-visible {
-    background-color: #f3f3f3;
-}
-
-.control-rail__button[data-control-tab="basemap"].is-active {
-    color: #111;
-    border-color: var(--ohaz-yellow);
 }
 
 .control-menu {
@@ -186,12 +222,7 @@
 .control-menu[hidden] { display: none; }
 .control-menu--filter { overflow: hidden; }
 
-.control-menu.is-entering { animation: sidebar-menu-in var(--menu-fade-duration) ease-out both; }
-.control-menu.is-leaving {
-    animation: sidebar-menu-out var(--menu-fade-duration) ease-in both;
-    pointer-events: none;
-}
-
+/* also used by the coverage list's category and option views */
 @keyframes sidebar-menu-in {
     from { opacity: 0; }
     to { opacity: 1; }
@@ -276,7 +307,7 @@
 }
 
 .control-shell.is-collapsed {
-    width: calc(var(--panel-gap) + var(--rail-width));
+    width: var(--rail-width);
 }
 
 .control-shell.is-collapsed .control-shell__body {
@@ -537,7 +568,7 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
 
 .mapboxgl-ctrl-top-left {
     top: var(--panel-gap);
-    left: calc(var(--rail-width) + var(--panel-gap) * 2);
+    left: calc(var(--rail-width) + var(--panel-gap));
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -545,8 +576,8 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
 
 .mapboxgl-ctrl-top-left .mapboxgl-ctrl {
     float: none;
-    /* the extra 4px over three gaps lines the gear's bottom up with the 72px rail buttons */
-    margin: 0 0 calc(var(--panel-gap) + 4px / 3);
+    /* the same gap as between these buttons and the tabs beside them */
+    margin: 0 0 var(--panel-gap);
 }
 
 .mapboxgl-ctrl-top-left .mapboxgl-ctrl-group {
@@ -744,7 +775,7 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
     }
     .zoom-viewer { top: 4px; right: 4px; bottom: auto; }
     .control-shell.is-collapsed .control-shell__collapse {
-        top: calc(3 * 72px + 4 * var(--panel-gap));
+        top: calc(3 * var(--rail-tab-height) + 2 * var(--panel-gap));
         transform: translate(calc(var(--collapse-tab-width) - var(--sidebar-width)), 0);
     }
 }
@@ -760,7 +791,4 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
     .location-search div[class*="--SearchBox"] input {
         transition: none;
     }
-
-    .control-menu.is-entering,
-    .control-menu.is-leaving { animation: none; }
 }
