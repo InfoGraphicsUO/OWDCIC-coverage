@@ -1,6 +1,9 @@
 :root {
     --sidebar-width: 320px;
     --rail-width: 76px;
+    --rail-tab-height: 80px;
+    /* the concave curve where the tab strip meets the sidebar */
+    --rail-fillet: 10px;
     --collapse-tab-width: 25px;
     --panel-gap: 12px;
     --control-chrome-bg: var(--overlay-dark-bg);
@@ -78,35 +81,70 @@
     flex-direction: column;
     width: var(--rail-width);
     padding: var(--panel-gap) 0;
-    gap: var(--panel-gap);
     transition: transform var(--sidebar-duration) var(--sidebar-ease);
     will-change: transform;
 }
 
 .control-rail__button {
+    /* the fillets read this so they match the tab they hang off */
+    --tab-bg: var(--control-chrome-bg);
+    --tab-border: var(--control-chrome-border);
+    position: relative;
     display: flex;
-    flex: 0 0 72px;
+    flex: 0 0 var(--rail-tab-height);
     flex-direction: column;
     align-items: center;
     justify-content: flex-end;
     gap: 6px;
     padding: 6px 3px 9px;
     color: var(--control-chrome-text);
-    background: var(--control-chrome-bg);
+    background: var(--tab-bg);
     -webkit-backdrop-filter: var(--overlay-backdrop);
     backdrop-filter: var(--overlay-backdrop);
-    border: 1px solid var(--control-chrome-border);
+    border: 1px solid var(--tab-border);
     border-left: 0;
-    border-radius: 0 var(--ui-radius) var(--ui-radius) 0;
+    border-radius: 0;
     box-shadow: 2px 2px 6px rgba(0, 0, 0, .22);
     cursor: pointer;
-    /* tight leading so a two-line label (coverage report) still fits the 72px tab */
+    /* tight leading so a two-line label (coverage report) still fits the tab */
     font: 600 12px/1.05 "Clarity City", "Segoe UI", sans-serif;
 }
 
-.control-rail__button:hover { background: var(--control-chrome-bg-hover); }
+/* the tabs stack into one strip: square where they meet, rounded only at its two ends */
+.control-rail__button + .control-rail__button { border-top-width: 0; }
+.control-rail__button:first-child { border-top-right-radius: var(--ui-radius); }
+.control-rail__button:last-child { border-bottom-right-radius: var(--ui-radius); }
+
+/* fillets above and below the strip curve its ends into the sidebar edge */
+.control-rail__button:first-child::before,
+.control-rail__button:last-child::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    width: var(--rail-fillet);
+    height: var(--rail-fillet);
+    pointer-events: none;
+}
+
+.control-rail__button:first-child::before {
+    bottom: calc(100% + 1px);
+    background: radial-gradient(circle at 100% 0,
+        transparent calc(var(--rail-fillet) - 1px),
+        var(--tab-border) calc(var(--rail-fillet) - 1px) var(--rail-fillet),
+        var(--tab-bg) var(--rail-fillet));
+}
+
+.control-rail__button:last-child::after {
+    top: calc(100% + var(--tab-bottom-border, 1px));
+    background: radial-gradient(circle at 100% 100%,
+        transparent calc(var(--rail-fillet) - 1px),
+        var(--tab-border) calc(var(--rail-fillet) - 1px) var(--rail-fillet),
+        var(--tab-bg) var(--rail-fillet));
+}
+
+.control-rail__button:hover { --tab-bg: var(--control-chrome-bg-hover); }
 .control-rail__button:focus-visible {
-    background: var(--control-chrome-bg-hover);
+    --tab-bg: var(--control-chrome-bg-hover);
     outline: 2px solid var(--ohaz-yellow);
     outline-offset: 1px;
 }
@@ -119,11 +157,12 @@
 /* the open tab takes the sidebar's solid grey and covers its edge, so tab and menu read
    as one piece. once the sidebar is collapsed there's nothing to join */
 .control-shell:not(.is-collapsed) .control-rail__button.is-active {
+    z-index: 1;
     margin-left: -1px;
 }
 
 .control-shell:not(.is-collapsed) .control-rail__button.is-active:not([data-control-tab="basemap"]) {
-    background: var(--ohaz-grey);
+    --tab-bg: var(--ohaz-grey);
 }
 
 .control-rail__icon {
@@ -155,7 +194,11 @@
     -webkit-text-stroke: 2px #fff;
     paint-order: stroke fill;
     text-shadow: 0 0 2px #fff;
-    border: 3px solid #3a3939;
+    /* its frame color carries into the fillet so the curve reads as the frame bending */
+    --tab-bg: #3a3939;
+    --tab-border: #3a3939;
+    --tab-bottom-border: 3px;
+    border: 3px solid var(--tab-border);
     border-left: 0;
 }
 
@@ -173,12 +216,14 @@
 
 .control-rail__button[data-control-tab="basemap"]:hover,
 .control-rail__button[data-control-tab="basemap"]:focus-visible {
+    --tab-bg: #3a3939;
     background-color: #f3f3f3;
 }
 
 .control-rail__button[data-control-tab="basemap"].is-active {
+    --tab-bg: var(--ohaz-grey);
+    --tab-border: var(--ohaz-grey);
     color: #111;
-    border-color: var(--ohaz-grey);
 }
 
 .control-menu {
@@ -557,7 +602,7 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
 
 .mapboxgl-ctrl-top-left .mapboxgl-ctrl {
     float: none;
-    /* the extra 4px over three gaps lines the gear's bottom up with the 72px rail buttons */
+    /* the extra 4px over three gaps lines the gear's bottom up with the rail's tab strip */
     margin: 0 0 calc(var(--panel-gap) + 4px / 3);
 }
 
@@ -756,7 +801,7 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
     }
     .zoom-viewer { top: 4px; right: 4px; bottom: auto; }
     .control-shell.is-collapsed .control-shell__collapse {
-        top: calc(3 * 72px + 4 * var(--panel-gap));
+        top: calc(3 * var(--rail-tab-height) + 2 * var(--panel-gap));
         transform: translate(calc(var(--collapse-tab-width) - var(--sidebar-width)), 0);
     }
 }

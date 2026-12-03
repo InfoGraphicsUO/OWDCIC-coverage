@@ -238,6 +238,10 @@
         text-shadow: none;
     }
 
+    /* the tab bar has no sidebar edge to curve into */
+    .control-rail__button:first-child::before,
+    .control-rail__button:last-child::after { display: none; }
+
     /* color only, so the basemap tab keeps the preview image its icon inherits */
     .control-rail__button:hover,
     .control-rail__button[data-control-tab="basemap"]:hover,
