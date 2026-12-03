@@ -44,7 +44,7 @@
     top: 0;
     left: 0;
     bottom: 0;
-    width: calc(var(--sidebar-width) + var(--panel-gap) + var(--rail-width));
+    width: calc(var(--sidebar-width) + var(--rail-width));
     color: var(--control-chrome-text);
     transition: width var(--sidebar-duration) var(--sidebar-ease);
 }
@@ -72,7 +72,8 @@
     box-sizing: border-box;
     position: absolute;
     top: 0;
-    left: calc(var(--sidebar-width) + var(--panel-gap));
+    /* flush with the sidebar so the buttons read as its tabs */
+    left: var(--sidebar-width);
     display: flex;
     flex-direction: column;
     width: var(--rail-width);
@@ -95,8 +96,9 @@
     -webkit-backdrop-filter: var(--overlay-backdrop);
     backdrop-filter: var(--overlay-backdrop);
     border: 1px solid var(--control-chrome-border);
-    border-radius: var(--ui-radius);
-    box-shadow: 0 2px 6px rgba(0, 0, 0, .22);
+    border-left: 0;
+    border-radius: 0 var(--ui-radius) var(--ui-radius) 0;
+    box-shadow: 2px 2px 6px rgba(0, 0, 0, .22);
     cursor: pointer;
     /* tight leading so a two-line label (coverage report) still fits the 72px tab */
     font: 600 12px/1.05 "Clarity City", "Segoe UI", sans-serif;
@@ -111,8 +113,17 @@
 
 .control-rail__button.is-active {
     color: var(--ohaz-yellow);
-    border-color: var(--ohaz-yellow);
-    box-shadow: 0 0 0 1px var(--ohaz-yellow);
+    box-shadow: inset -3px 0 0 var(--ohaz-yellow), 2px 2px 6px rgba(0, 0, 0, .22);
+}
+
+/* the open tab takes the sidebar's solid grey and covers its edge, so tab and menu read
+   as one piece. once the sidebar is collapsed there's nothing to join */
+.control-shell:not(.is-collapsed) .control-rail__button.is-active {
+    margin-left: -1px;
+}
+
+.control-shell:not(.is-collapsed) .control-rail__button.is-active:not([data-control-tab="basemap"]) {
+    background: var(--ohaz-grey);
 }
 
 .control-rail__icon {
@@ -145,6 +156,7 @@
     paint-order: stroke fill;
     text-shadow: 0 0 2px #fff;
     border: 3px solid #3a3939;
+    border-left: 0;
 }
 
 .control-rail__button[data-control-tab="basemap"][data-basemap="outdoors"] {
@@ -166,7 +178,7 @@
 
 .control-rail__button[data-control-tab="basemap"].is-active {
     color: #111;
-    border-color: var(--ohaz-yellow);
+    border-color: var(--ohaz-grey);
 }
 
 .control-menu {
@@ -276,7 +288,7 @@
 }
 
 .control-shell.is-collapsed {
-    width: calc(var(--panel-gap) + var(--rail-width));
+    width: var(--rail-width);
 }
 
 .control-shell.is-collapsed .control-shell__body {
@@ -537,7 +549,7 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
 
 .mapboxgl-ctrl-top-left {
     top: var(--panel-gap);
-    left: calc(var(--rail-width) + var(--panel-gap) * 2);
+    left: calc(var(--rail-width) + var(--panel-gap));
     display: flex;
     flex-direction: column;
     align-items: flex-start;
