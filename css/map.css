@@ -144,6 +144,22 @@
         var(--tab-bg) var(--rail-fillet));
 }
 
+/* where the open tab's fillet curves over a neighboring tab, outline the curve in the
+   divider color so it reads as an edge against that tab */
+.control-rail__button.is-active:not(:first-child)::before {
+    background: radial-gradient(circle at 100% 0,
+        transparent calc(var(--rail-fillet) - 1.5px),
+        rgba(0, 0, 0, .35) calc(var(--rail-fillet) - 1px) var(--rail-fillet),
+        var(--tab-bg) calc(var(--rail-fillet) + .5px));
+}
+
+.control-rail__button.is-active:not(:last-child)::after {
+    background: radial-gradient(circle at 100% 100%,
+        transparent calc(var(--rail-fillet) - 1.5px),
+        rgba(0, 0, 0, .35) calc(var(--rail-fillet) - 1px) var(--rail-fillet),
+        var(--tab-bg) calc(var(--rail-fillet) + .5px));
+}
+
 .control-rail__button:hover { --tab-bg: var(--control-chrome-bg-hover); }
 .control-rail__button:focus-visible {
     --tab-bg: var(--control-chrome-bg-hover);
