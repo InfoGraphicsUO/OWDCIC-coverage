@@ -160,6 +160,8 @@
    as one piece. once the sidebar is collapsed there's nothing to join */
 .control-shell:not(.is-collapsed) .control-rail__button.is-active {
     margin-left: -1px;
+    /* no drop shadow: it would fall back onto the sidebar and show a dark seam */
+    box-shadow: inset -3px 0 0 var(--ohaz-yellow);
 }
 
 .control-shell:not(.is-collapsed) .control-rail__button.is-active {
