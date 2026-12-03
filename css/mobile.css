@@ -218,8 +218,7 @@
         touch-action: none;
     }
 
-    .control-rail__button,
-    .control-rail__button[data-control-tab="basemap"] {
+    .control-rail__button {
         flex: 1 1 0;
         justify-content: center;
         gap: 4px;
@@ -234,20 +233,13 @@
         -webkit-backdrop-filter: none;
         backdrop-filter: none;
         font-size: 11px;
-        -webkit-text-stroke: 0;
-        text-shadow: none;
     }
 
     /* the tab bar has no sidebar edge to curve into */
-    .control-rail__button:not([data-control-tab="basemap"])::before,
+    .control-rail__button::before,
     .control-rail__button::after { display: none; }
 
-    /* color only, so the basemap tab keeps the preview image its icon inherits */
-    .control-rail__button:hover,
-    .control-rail__button[data-control-tab="basemap"]:hover,
-    .control-rail__button[data-control-tab="basemap"]:focus-visible {
-        background-color: transparent;
-    }
+    .control-rail__button:hover { background-color: transparent; }
 
     /* while the sheet is hidden no tab reads as open */
     .control-shell:not(.is-collapsed) .control-rail__button.is-active {
@@ -257,8 +249,7 @@
         margin: 0;
     }
 
-    .control-shell.is-collapsed .control-rail__button.is-active,
-    .control-shell.is-collapsed .control-rail__button[data-control-tab="basemap"].is-active {
+    .control-shell.is-collapsed .control-rail__button.is-active {
         color: var(--control-chrome-muted);
         border: 0;
         box-shadow: none;
@@ -269,34 +260,6 @@
         width: 26px;
         height: 24px;
         font-size: 20px;
-    }
-
-    /* the basemap tab keeps its preview, shrunk to an icon; the image stays on the button
-       (set per basemap in map.css) so the icon can inherit it */
-    .control-rail__button[data-control-tab="basemap"] { background-size: 0 0; }
-
-    .control-rail__button[data-control-tab="basemap"] > span {
-        display: inline;
-        flex: none;
-        padding: 0;
-        background: none;
-        border-radius: 0;
-    }
-
-    .control-rail__button[data-control-tab="basemap"]::before {
-        content: "";
-        position: static;
-        box-sizing: border-box;
-        width: 26px;
-        height: 24px;
-        background: inherit;
-        background-size: cover;
-        border: 1.5px solid rgba(255, 255, 255, .6);
-        border-radius: 6px;
-    }
-
-    .control-shell:not(.is-collapsed) .control-rail__button[data-control-tab="basemap"].is-active::before {
-        border-color: var(--ohaz-yellow);
     }
 
     /* coverage list */
