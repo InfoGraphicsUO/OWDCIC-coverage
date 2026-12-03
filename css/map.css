@@ -581,8 +581,8 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
 
 .mapboxgl-ctrl-top-left .mapboxgl-ctrl {
     float: none;
-    /* the extra 28px over three gaps lines the gear's bottom up with the rail's tab strip */
-    margin: 0 0 calc(var(--panel-gap) + 28px / 3);
+    /* the same gap as between these buttons and the tabs beside them */
+    margin: 0 0 var(--panel-gap);
 }
 
 .mapboxgl-ctrl-top-left .mapboxgl-ctrl-group {
