@@ -4,8 +4,11 @@
 run with the QGIS bundled Python/GDAL runtime; source downloads are cached in
 outputs/source-cache so repeat builds use the same Census hydro snapshot
 
+a division's land mix is measured on its covered land only (the part inside at
+least one camera viewshed), and a camera's on its own viewshed
+
 results are cached there too, so a run after adding or changing a few viewsheds
-only recomputes the divisions those viewsheds touch and the land mix of new
+only recomputes the divisions those viewsheds touch and the cameras with new
 geometries; a change to the land, water or ownership inputs rebuilds everything,
 and --full ignores the cache
 """
@@ -44,7 +47,8 @@ PADUS_FEE_CACHE = ROOT / 'outputs/source-cache/padus-4.1-or-wa-fee-5070.geojsonl
 CAMERA_OUT = ROOT / 'data/live/camera-coverage.json'
 CACHE = ROOT / 'outputs/source-cache/selection-metrics-cache.json'
 # bump when a change to the math makes cached results stale
-CACHE_VERSION = 1
+# 2: division land mixes measure covered land instead of the whole division
+CACHE_VERSION = 2
 HYDRO_URL = 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Hydro/MapServer/1'
 ENVELOPE = '-124.8,41.8,-116.3,49.1'
 TYPES = ('state', 'county', 'house', 'us-house', 'senate', 'utility',
@@ -74,6 +78,10 @@ TO_5070 = Transformer.from_crs(4326, 5070, always_xy=True).transform
 UNAVAILABLE_COVERAGE = 'Coverage unavailable'
 SIMPLIFY_TOLERANCE_M = 2.0
 MAX_SIMPLIFY_AREA_CHANGE = 0.0005
+# how far a division's covered geometry may differ from its covered area figure, which
+# comes from inclusion-exclusion over provider overlaps instead of a union
+MAX_COVERED_AREA_DIFF_M2 = 10_000
+MAX_COVERED_AREA_DIFF = 0.001
 PADUS_FEE_URL = ('https://services.arcgis.com/v01gqwM5QqNysAAi/arcgis/rest/services/'
                  'Fee_Managers_PADUS/FeatureServer/0')
 FEE_LABELS = {
@@ -628,7 +636,12 @@ def mix_for(geometry, total, designation):
         if area:
             rows.append((label, area))
 
-    rows.append(('Other/unclassified', max(0.0, total - sum(area for _, area in rows))))
+    # shares are clipped to the geometry, so more than its area means a category leaked out
+    named = sum(area for _, area in rows)
+    if named > total * (1 + 1e-6) + 1:
+        raise ValueError(f'land shares total {named:.0f} m², more than the {total:.0f} m² measured')
+
+    rows.append(('Other/unclassified', max(0.0, total - named)))
     # remainder comes from the rounded prior shares so printed figures total 100%
     result = [{'label': label, 'percentage': round(area / total * 100, 2),
                'areaSqKm': area_sqkm(area)} for label, area in rows[:-1]]
@@ -647,6 +660,21 @@ def coverage_fields(area, covered):
         'cameraViewshedAreaSqKm': area_sqkm(covered) if covered else 0.0,
         'cameraViewshedCoveragePct': round(covered / area * 100, 2),
     }
+
+
+def covered_land(selected, coverage, covered):
+    """the part of selected inside at least one viewshed, checked against the covered
+    area selection_coverage reported so the land mix measures the same land"""
+    if covered <= 0:
+        return None
+
+    geometry = polygonal(clip(selected, coverage))
+    difference = abs(geometry.area - covered)
+    if difference > max(MAX_COVERED_AREA_DIFF_M2, covered * MAX_COVERED_AREA_DIFF):
+        raise ValueError(f'covered land is {geometry.area:.0f} m², '
+                         f'but the coverage figure is {covered:.0f} m²')
+
+    return geometry
 
 
 def report(args, step, total, label, done, count):
@@ -709,6 +737,8 @@ def run(args):
               },
               'padusFeeSha256': digest(args.padus_fee_cache)}
     cache = load_cache(args.cache, land_key(args), args.full)
+    # every provider's viewsheds as one shape, built only once a division needs it
+    all_coverage = None
     current_state = viewshed_state(individual, owners, provider_coverages)
     kinds = tuple(args.only) if args.only else TYPES
     divisions = []
@@ -779,9 +809,14 @@ def run(args):
                 raise ValueError(f'{kind}:{feature["id"]} has no land area')
 
             fields, providers = selection_coverage(selected, provider_coverages)
+            if all_coverage is None:
+                print('unioning camera coverage across providers', flush=True)
+                all_coverage = polygonal(union_all(list(provider_coverages.values())))
+            covered = covered_land(selected, all_coverage,
+                                   fields['cameraViewshedAreaSqKm'] * 1e6)
             metrics = {**fields, 'providerCoverage': providers,
-                       # the land mix ignores viewsheds, so a cached one still holds
-                       'landMix': entry['metrics']['landMix'] if entry else mix_for(selected, area, designation)}
+                       # shares of the covered land, so a division without coverage has none
+                       'landMix': [] if covered is None else mix_for(covered, covered.area, designation)}
             feature['properties'].update(metrics)
             kind_cache['features'][feature['id']] = {'geometry': shape_hash, 'metrics': metrics}
             retained.append(feature)
@@ -812,6 +847,7 @@ def run(args):
             'landFootprint': 'regional coastal mask minus Census areal hydrography',
             'hydroVintage': '2025-01-01', 'areaCrs': 'EPSG:5070',
             'overlapHandling': 'dissolved camera viewshed coverage across all providers',
+            'landMixDenominator': 'covered land inside at least one camera viewshed',
             'designationPriority': [label for label, _ in designation],
             'designationSources': designation_sources,
             'designationNote': designation_note,
