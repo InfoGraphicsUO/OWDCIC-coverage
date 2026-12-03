@@ -88,7 +88,8 @@
 .control-rail__button {
     /* the fillets read this so they match the tab they hang off */
     --tab-bg: var(--control-chrome-bg);
-    --tab-border: var(--control-chrome-border);
+    /* dark like the collapse button's edge; a light line fights the fillet curves */
+    --tab-border: rgba(0, 0, 0, .35);
     --tab-frame: 1px;
     position: relative;
     display: flex;
@@ -165,6 +166,8 @@
 
 .control-shell:not(.is-collapsed) .control-rail__button.is-active:not([data-control-tab="basemap"]) {
     --tab-bg: var(--ohaz-grey);
+    /* no edge line at all, so the tab and its fillets blend straight into the sidebar */
+    --tab-border: var(--ohaz-grey);
 }
 
 .control-rail__icon {
