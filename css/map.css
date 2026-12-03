@@ -81,7 +81,6 @@
     flex-direction: column;
     width: var(--rail-width);
     padding: var(--panel-gap) 0;
-    gap: var(--panel-gap);
     transition: transform var(--sidebar-duration) var(--sidebar-ease);
     will-change: transform;
 }
@@ -105,16 +104,28 @@
     backdrop-filter: var(--overlay-backdrop);
     border: var(--tab-frame) solid var(--tab-border);
     border-left: 0;
-    border-radius: 0 var(--ui-radius) var(--ui-radius) 0;
+    border-radius: 0;
     box-shadow: 2px 2px 6px rgba(0, 0, 0, .22);
     cursor: pointer;
     /* tight leading so a two-line label (coverage report) still fits the tab */
     font: 600 12px/1.05 "Clarity City", "Segoe UI", sans-serif;
 }
 
-/* fillets above and below each tab curve it into the sidebar edge */
-.control-rail__button::before,
-.control-rail__button::after {
+/* the tabs stack into one strip: square where they meet, rounded at its two ends */
+.control-rail__button + .control-rail__button { border-top-width: 0; }
+.control-rail__button:first-child { border-top-right-radius: var(--ui-radius); }
+.control-rail__button:last-child { border-bottom-right-radius: var(--ui-radius); }
+
+/* the open tab keeps its own shape and sits over its neighbors */
+.control-rail__button.is-active {
+    z-index: 1;
+    border-top-width: var(--tab-frame);
+    border-radius: 0 var(--ui-radius) var(--ui-radius) 0;
+}
+
+/* fillets curve the strip's ends and the open tab into the sidebar edge */
+.control-rail__button:is(:first-child, .is-active)::before,
+.control-rail__button:is(:last-child, .is-active)::after {
     content: "";
     position: absolute;
     left: 0;
@@ -123,7 +134,7 @@
     pointer-events: none;
 }
 
-.control-rail__button::before {
+.control-rail__button:is(:first-child, .is-active)::before {
     bottom: calc(100% + var(--tab-frame));
     background: radial-gradient(circle at 100% 0,
         transparent calc(var(--rail-fillet) - 1px),
@@ -131,7 +142,7 @@
         var(--tab-bg) var(--rail-fillet));
 }
 
-.control-rail__button::after {
+.control-rail__button:is(:last-child, .is-active)::after {
     top: calc(100% + var(--tab-frame));
     background: radial-gradient(circle at 100% 100%,
         transparent calc(var(--rail-fillet) - 1px),
@@ -154,7 +165,6 @@
 /* the open tab takes the sidebar's solid grey and covers its edge, so tab and menu read
    as one piece. once the sidebar is collapsed there's nothing to join */
 .control-shell:not(.is-collapsed) .control-rail__button.is-active {
-    z-index: 1;
     margin-left: -1px;
 }
 
@@ -597,8 +607,8 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
 
 .mapboxgl-ctrl-top-left .mapboxgl-ctrl {
     float: none;
-    /* the extra 28px over three gaps lines the gear's bottom up with the last rail tab */
-    margin: 0 0 calc(var(--panel-gap) + 28px / 3);
+    /* the extra 4px over three gaps lines the gear's bottom up with the rail's tab strip */
+    margin: 0 0 calc(var(--panel-gap) + 4px / 3);
 }
 
 .mapboxgl-ctrl-top-left .mapboxgl-ctrl-group {
@@ -796,7 +806,7 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
     }
     .zoom-viewer { top: 4px; right: 4px; bottom: auto; }
     .control-shell.is-collapsed .control-shell__collapse {
-        top: calc(3 * var(--rail-tab-height) + 4 * var(--panel-gap));
+        top: calc(3 * var(--rail-tab-height) + 2 * var(--panel-gap));
         transform: translate(calc(var(--collapse-tab-width) - var(--sidebar-width)), 0);
     }
 }
