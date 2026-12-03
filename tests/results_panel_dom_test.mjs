@@ -259,6 +259,10 @@ FakeNode.prototype.click = function click() {
 };
 
 const { initResultsPanel, condenseCameraLegendRows } = await import('../js/results-panel.js');
+const { setSetting } = await import('../js/settings.js');
+
+// the export checks below cover viewsheds drawn in the shared color
+setSetting('separateViewshedColors', false);
 
 // the export legend drops group rows and collapses viewsheds that share a color
 const mapLegendRows = [

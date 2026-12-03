@@ -3,7 +3,7 @@ import { openModal } from './modal.js';
 // stored per browser so a reload keeps the viewer's display choices
 const STORAGE_KEY = 'owdcic-settings';
 const DEFAULT_SETTINGS = Object.freeze({
-  separateViewshedColors: false,
+  separateViewshedColors: true,
   showZoomLevel: false,
   animateBanner: false,
 });
