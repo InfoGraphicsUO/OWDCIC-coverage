@@ -547,3 +547,68 @@ textarea {
         gap: 26px;
     }
 }
+
+/* overlay scrollbars (js/scrollbars.js): the native bar is hidden so every browser shows
+   the same thin accent thumb, which appears while scrolling and widens under the cursor */
+.has-scrollbar {
+    scrollbar-width: none;
+}
+
+.has-scrollbar::-webkit-scrollbar {
+    display: none;
+}
+
+.scrollbar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 5;
+    width: 14px;
+    border-radius: 999px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 400ms ease, background-color 150ms ease;
+}
+
+.scrollbar[hidden] {
+    display: none;
+}
+
+.scrollbar.is-visible {
+    opacity: 1;
+    pointer-events: auto;
+    transition-duration: 120ms;
+}
+
+.scrollbar:hover,
+.scrollbar.is-dragging {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.scrollbar__thumb {
+    position: absolute;
+    top: 3px;
+    width: 6px;
+    min-height: 28px;
+    background: color-mix(in srgb, var(--ohaz-yellow) 85%, transparent);
+    border-radius: 999px;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.2);
+    cursor: default;
+    transition: width 150ms ease, background-color 150ms ease;
+}
+
+.scrollbar--left .scrollbar__thumb { left: 3px; }
+.scrollbar--right .scrollbar__thumb { right: 3px; }
+
+.scrollbar:hover .scrollbar__thumb,
+.scrollbar.is-dragging .scrollbar__thumb {
+    width: 8px;
+    background: var(--ohaz-yellow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .scrollbar,
+    .scrollbar__thumb {
+        transition: none;
+    }
+}
