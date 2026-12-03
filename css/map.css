@@ -703,6 +703,41 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
     line-height: 20px;
 }
 
+/* sits over the input's right end and fades in with it */
+.mapboxgl-ctrl-top-left .location-search .location-search__close {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 1;
+    width: var(--location-search-size);
+    height: var(--location-search-size);
+    color: var(--control-chrome-text);
+    background: transparent;
+    /* it follows the toggle, so drop the divider the group draws between stacked buttons */
+    border: 0;
+    border-radius: calc(var(--ui-radius) - 1px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--sidebar-duration) var(--sidebar-ease);
+}
+
+.mapboxgl-ctrl-top-left .location-search.is-expanded .location-search__close {
+    opacity: .75;
+    pointer-events: auto;
+}
+
+.mapboxgl-ctrl-top-left .location-search.is-expanded .location-search__close:hover,
+.mapboxgl-ctrl-top-left .location-search.is-expanded .location-search__close:focus-visible {
+    opacity: 1;
+}
+
+.location-search__close i {
+    display: block;
+    margin: auto;
+    font-size: 15px;
+    line-height: 20px;
+}
+
 /* collapsed, only the toggle button shows; expanding reveals the input */
 .location-search div[class*="--SearchBox"] {
     width: 100% !important;
@@ -717,7 +752,7 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
 
 .location-search div[class*="--SearchBox"] input {
     height: 100%;
-    padding: 0 8px 0 36px;
+    padding: 0 34px 0 36px;
     color: var(--control-chrome-text);
     background: transparent;
     border: 0;
@@ -823,6 +858,7 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
     .mapboxgl-ctrl-top-left,
     .mapboxgl-ctrl-bottom-left,
     .location-search,
+    .location-search__close,
     .location-search div[class*="--SearchBox"] input {
         transition: none;
     }

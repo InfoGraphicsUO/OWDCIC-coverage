@@ -596,11 +596,31 @@ function initLocationSearch(map) {
   icon.setAttribute('aria-hidden', 'true');
   button.append(icon);
 
+  // an explicit close, since the magnifying glass alone doesn't read as a way out
+  const close = document.createElement('button');
+  close.className = 'location-search__close';
+  close.type = 'button';
+  close.title = 'Clear and close search';
+  close.setAttribute('aria-label', close.title);
+  close.tabIndex = -1;
+
+  const closeIcon = document.createElement('i');
+  closeIcon.className = 'fa-solid fa-xmark';
+  closeIcon.setAttribute('aria-hidden', 'true');
+  close.append(closeIcon);
+
   const setExpanded = (expanded) => {
     container.classList.toggle('is-expanded', expanded);
     button.setAttribute('aria-expanded', String(expanded));
+    close.tabIndex = expanded ? 0 : -1;
     if (expanded) container.querySelector('input')?.focus();
   };
+
+  close.addEventListener('click', () => {
+    searchBox.value = '';
+    setExpanded(false);
+    button.focus();
+  });
 
   button.addEventListener('click', () => {
     setExpanded(!container.classList.contains('is-expanded'));
@@ -609,7 +629,7 @@ function initLocationSearch(map) {
     if (event.key === 'Escape') setExpanded(false);
   });
 
-  container.append(searchBox.onAdd(map), button);
+  container.append(searchBox.onAdd(map), button, close);
   map.addControl({ onAdd: () => container, onRemove: () => container.remove() }, 'top-left');
 
   searchBox.addEventListener('retrieve', (event) => {
