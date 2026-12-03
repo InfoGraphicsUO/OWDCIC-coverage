@@ -467,8 +467,8 @@ function bindControlShell() {
       candidate.tabIndex = active ? 0 : -1;
     }
 
-    // animate the selected menu and keep the class state in sync for layout styles
-    menuFade.show(menus.get(selected));
+    // switch menus instantly and keep the class state in sync for layout styles
+    menuFade.show(menus.get(selected), { animate: false });
     for (const [name, menu] of menus) {
       menu.classList.toggle('is-open', name === selected);
     }
