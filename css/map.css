@@ -66,7 +66,8 @@
     color: var(--control-chrome-text);
     /* solid like the banner; only the controls floating over the map are see-through */
     background: var(--ohaz-grey);
-    border-right: 1px solid var(--control-chrome-border);
+    /* dark to match the tabs and collapse button that hang off this edge */
+    border-right: 1px solid rgba(0, 0, 0, .35);
     transition: transform var(--sidebar-duration) var(--sidebar-ease);
     will-change: transform;
 }
