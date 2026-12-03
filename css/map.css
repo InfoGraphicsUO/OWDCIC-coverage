@@ -5,6 +5,7 @@
     /* the concave curve where the tab strip meets the sidebar */
     --rail-fillet: 10px;
     --collapse-tab-width: 25px;
+    --collapse-tab-height: 54px;
     --panel-gap: 12px;
     --control-chrome-bg: var(--overlay-dark-bg);
     --control-chrome-bg-hover: var(--overlay-dark-bg-hover);
@@ -272,11 +273,12 @@
     align-items: center;
     justify-content: center;
     position: absolute;
-    top: 50%;
+    /* centered on the sidebar, but never up over the tab strip on short windows */
+    top: max(50%, calc(2 * var(--panel-gap) + 3 * var(--rail-tab-height) + var(--rail-fillet) + var(--collapse-tab-height) / 2));
     left: var(--sidebar-width);
     z-index: 2;
     width: var(--collapse-tab-width);
-    height: 54px;
+    height: var(--collapse-tab-height);
     padding: 0;
     color: #fff;
     background: var(--ohaz-grey);
