@@ -294,6 +294,33 @@
     will-change: transform;
 }
 
+/* the same fillets as the rail tabs curve the button into the sidebar edge */
+.control-shell__collapse::before,
+.control-shell__collapse::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    width: var(--rail-fillet);
+    height: var(--rail-fillet);
+    pointer-events: none;
+}
+
+.control-shell__collapse::before {
+    bottom: calc(100% + 1px);
+    background: radial-gradient(circle at 100% 0,
+        transparent calc(var(--rail-fillet) - 1px),
+        rgba(0, 0, 0, .35) calc(var(--rail-fillet) - 1px) var(--rail-fillet),
+        var(--ohaz-grey) var(--rail-fillet));
+}
+
+.control-shell__collapse::after {
+    top: calc(100% + 1px);
+    background: radial-gradient(circle at 100% 100%,
+        transparent calc(var(--rail-fillet) - 1px),
+        rgba(0, 0, 0, .35) calc(var(--rail-fillet) - 1px) var(--rail-fillet),
+        var(--ohaz-grey) var(--rail-fillet));
+}
+
 .control-shell__collapse span {
     display: block;
     width: 8px;
@@ -775,6 +802,9 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
         left: calc(var(--sidebar-width) - var(--collapse-tab-width));
         transform: translate(0, 0);
     }
+    /* open, the button sits inside the sidebar with no edge to curve into */
+    .control-shell:not(.is-collapsed) .control-shell__collapse::before,
+    .control-shell:not(.is-collapsed) .control-shell__collapse::after { display: none; }
     .zoom-viewer { top: 4px; right: 4px; bottom: auto; }
     .control-shell.is-collapsed .control-shell__collapse {
         top: calc(3 * var(--rail-tab-height) + 2 * var(--panel-gap));
