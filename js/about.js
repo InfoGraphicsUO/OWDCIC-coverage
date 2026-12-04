@@ -49,7 +49,7 @@ const DATA_SOURCE_GROUPS = Object.freeze([
   Object.freeze({
     title: 'Camera Data',
     citations: [
-      ['ALERTWest (2026). Camera locations, mounting heights, and live camera images.',
+      ['ALERTWest (2026). Camera locations, mounting heights, and live camera images. Camera list and images updated live.',
         ['alertwest.live', 'https://alertwest.live/']],
       ['Pano AI (2026). Camera locations and mounting heights provided by Portland General Electric, Pacific Power, the Washington Department of Natural Resources, Puget Sound Energy, and Avista Utilities. Live images through each owner\'s Wildfire Watch viewer.',
         ['PGE', 'https://portlandgeneral.wildfirewatch.com/'],
@@ -72,7 +72,7 @@ const DATA_SOURCE_GROUPS = Object.freeze([
         ['Perimeter history', 'https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/InterAgencyFirePerimeterHistory_All_Years_View/FeatureServer/0'],
         ['WFIGS perimeters', 'https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Interagency_Perimeters/FeatureServer/0'],
         ['WFIGS incident locations', 'https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Incident_Locations/FeatureServer/0']],
-      ['Watch Duty. Prescribed Fires.',
+      ['Watch Duty. Prescribed Fires. Updated live.',
         [SERVICE, 'https://services5.arcgis.com/VNhSlpl1umSknM3q/arcgis/rest/services/Watch_Duty_Prescribed_Fires/FeatureServer/0']],
       ['Pacific Northwest Quantitative Wildfire Risk Assessment. Annual burn probability.',
         [SERVICE, 'https://tiles.arcgis.com/tiles/CD5mKowwN6nIaqd8/arcgis/rest/services/project_wre_bp_tile_package/MapServer']],
