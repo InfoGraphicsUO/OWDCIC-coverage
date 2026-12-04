@@ -233,15 +233,15 @@ export const VISIBLE_FILTERS = {
   'RFPA': 'all',
   'WA DNR region': 'all',
   'Camera': 'all',
-  'Other': {
+  'Government boundaries': {
+    'State': 'all',
+    'County': 'all',
     'Legislative': {
       'State House': 'all',
       'US House': 'all',
       'State Senate': 'all',
     },
     'Tribal land': 'all',
-    'State': 'all',
-    'County': 'all',
   },
   // these two open from their options under 'Federal land'
   'National Forest': 'all',
