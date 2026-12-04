@@ -219,21 +219,32 @@ textarea {
 }
 
 /* panels share one grid cell so the dialog is as tall as the longest tab
-   and doesn't resize when switching */
+   and doesn't resize when switching. the 1fr row shrinks with the dialog on
+   short screens, and the active panel is then the only thing that scrolls */
 .modal__body.about-modal__body {
     display: grid;
+    grid-template-rows: minmax(0, 1fr);
     flex: 1 1 auto;
     min-height: 0;
-    padding: 22px 28px 26px;
+    padding: 0;
+    overflow: hidden;
 }
 
 .about-modal__panel {
     grid-area: 1 / 1;
+    min-height: 0;
+    padding: 22px 28px 26px;
+    overflow-y: auto;
     visibility: hidden;
 }
 
 .about-modal__panel.is-active {
     visibility: visible;
+}
+
+/* a hidden tab's overlay bar would otherwise flash over the open tab when switching */
+.about-modal__panel:not(.is-active) + .scrollbar {
+    visibility: hidden;
 }
 
 .about-modal__panel > p {
@@ -261,9 +272,6 @@ textarea {
    citations follow GIUM and Western Migrations: headed groups, hanging indent */
 .about-modal__panel:has(> .about-modal__source-group) {
     contain: size;
-    overflow-y: auto;
-    margin-right: -12px;
-    padding-right: 12px;
 }
 
 .about-modal__source-group + .about-modal__source-group {

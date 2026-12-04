@@ -581,7 +581,7 @@
 
     .about-modal__tab { flex: none; }
 
-    .modal__body.about-modal__body { padding: 18px 16px 22px; }
+    .about-modal__panel { padding: 18px 16px 22px; }
 }
 
 /* the narrowest phones drop the region from the pill so the title fits */
