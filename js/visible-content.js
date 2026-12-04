@@ -234,14 +234,14 @@ export const VISIBLE_FILTERS = {
   'WA DNR region': 'all',
   'Camera': 'all',
   'Government boundaries': {
-    'State': 'all',
-    'County': 'all',
     'Legislative': {
       'State House': 'all',
       'US House': 'all',
       'State Senate': 'all',
     },
     'Tribal land': 'all',
+    'State': 'all',
+    'County': 'all',
   },
   // these two open from their options under 'Federal land'
   'National Forest': 'all',
