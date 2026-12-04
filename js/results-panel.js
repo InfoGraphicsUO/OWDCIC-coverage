@@ -83,6 +83,11 @@ const SUMMARY_REPORT_GROUPS = Object.freeze({
   'wildland-fire-unit': { unit: 'unit', units: 'units' },
 });
 
+// whether a filter group's "All" option offers the full summary report
+export function offersSummaryReport(type) {
+  return Object.hasOwn(SUMMARY_REPORT_GROUPS, type);
+}
+
 // providers split out in the report and CSV, keyed like each area's providerCoverage and colored like their map symbols
 const COVERAGE_PROVIDERS = Object.freeze([
   Object.freeze({ key: 'alertwest', label: 'ALERTWest', color: CAMERA_PROVIDER_COLORS.alertWest }),

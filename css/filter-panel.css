@@ -178,3 +178,19 @@
         transition: none;
     }
 }
+
+/* "All" options open the full summary report, so they stand out with a PDF icon */
+.filter-panel__item--report {
+    justify-content: flex-start;
+    font-weight: 800;
+}
+
+.filter-panel__group .filter-panel__item--report { font-weight: 800; }
+
+.filter-panel__report-icon {
+    flex: none;
+    color: #858585;
+    cursor: pointer;
+}
+
+.filter-panel__report-icon:hover { color: #b0b0b0; }

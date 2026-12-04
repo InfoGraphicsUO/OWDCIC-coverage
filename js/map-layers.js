@@ -44,7 +44,7 @@ import {
 import { initLegend } from './legend.js';
 import { initFireHistoryTimeline } from './fire-history-timeline.js';
 import { initFilterPanel } from './filter-panel.js';
-import { initResultsPanel, loadPlotly } from './results-panel.js';
+import { initResultsPanel, loadPlotly, offersSummaryReport } from './results-panel.js';
 import { hideMapLoading } from './loading.js';
 import {
   MAP_HOME_EVENT,
@@ -1376,6 +1376,8 @@ function divisionOptions(division, features) {
       : feature.properties.label,
     state: feature.properties.state,
     combined: isCombinedDivision(feature),
+    // the sidebar marks "All" options that open the full summary report
+    report: isCombinedDivision(feature) && offersSummaryReport(typeValue),
     rank: filterOptionRank(division, feature.properties),
     // the combined option stays first, then listed options keep their order from
     // js/visible-content.js, and ties fall back to the label

@@ -13,6 +13,7 @@
  */
 import { bindBottomSheet, isPhoneLayout } from './bottom-sheet.js';
 import { createDisclosure, idFromLabel } from './disclosure.js';
+import { attachInfoTooltip } from './info-tooltip.js';
 export function initFilterPanel({
   types = [],
   loadOptions,
@@ -28,6 +29,8 @@ export function initFilterPanel({
   // rebuild the panel contents while keeping its outer shell in the page
   root.replaceChildren();
   const shellApi = bindControlShell();
+  // the PDF icon on "All" options explains the report on hover
+  const tooltip = attachInfoTooltip(root);
 
   // selection state belongs to this panel instance, while request ids fence off stale async work
   let activeType = null;
@@ -108,6 +111,7 @@ export function initFilterPanel({
   const showCategoryView = ({ animate = true } = {}) => {
     title.textContent = 'Coverage report by...';
     backButton.classList.remove('is-visible');
+    tooltip.hide();
 
     // render again so the current search term and active type are reflected
     viewFade.show(categoryView, { animate });
@@ -233,6 +237,8 @@ export function initFilterPanel({
   };
 
   const renderOptions = () => {
+    // the rows under an open tooltip are about to be replaced
+    tooltip.hide();
     const query = optionSearch.input.value.trim().toLowerCase();
     const visible = options.filter((option) => optionMatchesQuery(option, query))
       .map((option) => (nestedType(option) ? { ...option, opens: true } : option));
@@ -679,6 +685,24 @@ function normalizeStateAbbreviation(state) {
   return null;
 }
 
+// "All" options with a full summary report show bold with a grey PDF icon after the name
+function setOptionLabel(button, label, item) {
+  if (!item.report) {
+    button.textContent = label;
+    return;
+  }
+
+  button.classList.add('filter-panel__item--report');
+  const text = document.createElement('span');
+  text.className = 'filter-panel__item-label';
+  text.textContent = label;
+  const icon = document.createElement('span');
+  icon.className = 'info-button filter-panel__report-icon';
+  icon.dataset.tooltip = 'You can print a full report of this coverage';
+  icon.innerHTML = '<i class="fa-solid fa-file-pdf" aria-hidden="true"></i>';
+  button.append(text, icon);
+}
+
 function renderItems(list, items, selectedValue, onChoose, { stepped = false } = {}) {
   // replace old nodes so indices and labels stay aligned with the current filtered array
   list.replaceChildren();
@@ -693,7 +717,7 @@ function renderItems(list, items, selectedValue, onChoose, { stepped = false } =
 
     // keep one option in the tab order, preferring the current selection
     button.tabIndex = selected || (selectedValue == null && index === 0) ? 0 : -1;
-    button.textContent = item.displayLabel ?? item.label;
+    setOptionLabel(button, item.displayLabel ?? item.label, item);
     button.addEventListener('click', () => onChoose(item));
     list.append(button);
   });
@@ -820,7 +844,7 @@ function renderGroupedItems(list, items, selectedValue, onChoose, { query = '' }
       const focusable = selected || (selectedValue == null && !firstFocusable);
       button.tabIndex = focusable ? 0 : -1;
       if (focusable && !firstFocusable) firstFocusable = button;
-      button.textContent = item.displayLabel;
+      setOptionLabel(button, item.displayLabel, item);
       button.addEventListener('click', () => onChoose(item));
       group.items.append(button);
     }
@@ -844,7 +868,7 @@ function renderGroupedItems(list, items, selectedValue, onChoose, { query = '' }
     const focusable = selected || (selectedValue == null && !firstFocusable);
     button.tabIndex = focusable ? 0 : -1;
     if (focusable && !firstFocusable) firstFocusable = button;
-    button.textContent = item.displayLabel;
+    setOptionLabel(button, item.displayLabel, item);
     button.addEventListener('click', () => onChoose(item));
     list.append(button);
   }
