@@ -66,6 +66,8 @@ The About page's Data Sources tab (`DATA_SOURCE_GROUPS` in [js/about.js](js/abou
 
 ## Rebuilding local data
 
+[data-maintenance.csv](data-maintenance.csv) lists every dataset, whether the map pulls it live or it's updated by hand, and how often the manual ones should be refreshed.
+
 [data/live/](data/live/) holds only the files the map fetches. [data/source/](data/source/) holds the inputs the scripts build them from, plus files the map doesn't use, such as the viewshed queues and the full-detail divisions.
 
 The builders in [scripts/data-builders/](scripts/data-builders/) download from the sources above and overwrite the committed files. All but the digitized camera builder (its shapefile is not in the repo) were rerun on October 8, 2026 and reproduced the committed boundaries. None of them needs rerunning for new cameras or viewsheds, only when the upstream source changes. After rebuilding any file in `data/source/divisions/`, run `scripts/build-selection-metrics.py` to refill its area and coverage fields, which the builders write as null, then `build-map-divisions.py`. The metrics builder keeps its results in `outputs/source-cache/selection-metrics-cache.json` and only recomputes divisions whose boundary changed or that a new or changed viewshed reaches; a change to the land mask, water, PAD-US or federal and tribal land inputs rebuilds everything, and `--full` ignores the cache.
