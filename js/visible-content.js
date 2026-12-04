@@ -233,7 +233,7 @@ export const VISIBLE_FILTERS = {
   'RFPA': 'all',
   'WA DNR region': 'all',
   'Camera': 'all',
-  'Other': {
+  'Government boundaries': {
     'Legislative': {
       'State House': 'all',
       'US House': 'all',
