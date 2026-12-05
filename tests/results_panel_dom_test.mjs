@@ -367,7 +367,8 @@ assert.match(textOf(content), /10% State land/);
 
 // the land status explanation lives in the heading's info tooltip
 assert.match(content.querySelector('[data-tooltip]')?.dataset.tooltip || '', /Unclassified includes unmapped private land/);
-assert.match(textOf(content), /Entries under 1% are not shown/);
+assert.match(content.querySelector('[data-tooltip]')?.dataset.tooltip || '', /Entries under 1% are not shown/);
+assert.doesNotMatch(textOf(content), /Entries under 1%/);
 
 content = show('showPolygon', 'us-house', { properties: { name: 'Congressional District 1', cameraViewshedCoveragePct: 7.2, landMix } });
 assert.ok(content.querySelector('[data-results-chart]'), 'US House should get a donut host');
