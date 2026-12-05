@@ -43,6 +43,8 @@ class SelectionDataTests(unittest.TestCase):
                 )
                 self.assertEqual(meta['hydroVintage'], '2025-01-01')
                 self.assertEqual(meta['areaCrs'], 'EPSG:5070')
+                self.assertEqual(meta['landMixDenominator'],
+                                 'covered land inside at least one camera viewshed')
                 hashes = meta['inputSha256']
                 self.assertTrue(hashes['coastalMaskSha256'])
                 self.assertTrue(hashes['hydroSha256'])
@@ -71,9 +73,15 @@ class SelectionDataTests(unittest.TestCase):
                     self.assertLessEqual(covered, area + 0.001)
                     self.assertGreaterEqual(percent, 0)
                     self.assertLessEqual(percent, 100)
+                    # land shares measure the covered land, so they add up to it
                     shares = props['landMix']
+                    if covered == 0:
+                        self.assertEqual(shares, [])
+                        continue
                     self.assertEqual(shares[-1]['label'], 'Other/unclassified')
                     self.assertAlmostEqual(sum(row['percentage'] for row in shares), 100, places=1)
+                    self.assertLessEqual(abs(sum(row['areaSqKm'] for row in shares) - covered),
+                                         max(0.01, covered * 0.001))
 
     def test_expected_oregon_washington_options(self):
         state = json.loads((ROOT / 'data/source/divisions/state.geojson').read_text())

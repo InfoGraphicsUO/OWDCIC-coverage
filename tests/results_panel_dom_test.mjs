@@ -367,7 +367,8 @@ assert.match(textOf(content), /10% State land/);
 
 // the land status explanation lives in the heading's info tooltip
 assert.match(content.querySelector('[data-tooltip]')?.dataset.tooltip || '', /Unclassified includes unmapped private land/);
-assert.match(textOf(content), /Entries under 1% are not shown/);
+assert.match(content.querySelector('[data-tooltip]')?.dataset.tooltip || '', /Entries under 1% are not shown/);
+assert.doesNotMatch(textOf(content), /Entries under 1%/);
 
 content = show('showPolygon', 'us-house', { properties: { name: 'Congressional District 1', cameraViewshedCoveragePct: 7.2, landMix } });
 assert.ok(content.querySelector('[data-results-chart]'), 'US House should get a donut host');
@@ -574,8 +575,8 @@ assert.deepEqual(csvHeader.slice(6, 20), [
   'More than one provider (%)', 'More than one provider (sq mi)']);
 
 // land status columns keep the panel's category order
-assert.deepEqual(csvHeader.slice(20), ['U.S. Forest Service land (%)', 'U.S. Forest Service land (sq mi)',
-  'State land (%)', 'State land (sq mi)', 'Other/unclassified (%)', 'Other/unclassified (sq mi)']);
+assert.deepEqual(csvHeader.slice(20), ['U.S. Forest Service land (% of covered)', 'U.S. Forest Service land covered (sq mi)',
+  'State land (% of covered)', 'State land covered (sq mi)', 'Other/unclassified (% of covered)', 'Other/unclassified covered (sq mi)']);
 assert.equal(csvLines.length, odfMembers.length + 2, 'CSV should have a header, every district, and a total row');
 assert.match(csvLines[1], /^Alpha District,40,15\.44,38\.61,40,100,30,11\.58,20,7\.72,20,7\.72,10,3\.86,0,0,0,0,10,3\.86,40,0,10,0,50,0$/,
   'areas convert to sq mi; land shares without an area stay 0 sq mi');
@@ -622,7 +623,7 @@ assert.ok(!reportText.some((text) => /rank/i.test(text)), 'district cards should
 // coverage bars split by provider, so the tables and cards carry a key for the colors
 const providerKey = ['ALERTWest only', 'Pano AI only', 'EnviroVision only', 'More than one provider'];
 assert.ok(providerKey.every((label) => pageWith('Coverage by district').includes(label)), 'tables should key the provider colors');
-assert.ok(providerKey.every((label) => pageWith('unclassified includes unmapped private land. Shares under 1% are not shown.').includes(label)), 'cards should key the provider colors');
+assert.ok(providerKey.every((label) => pageWith('from mapped ownership parcels; unclassified includes unmapped private land. Shares under 1% are not shown.').includes(label)), 'cards should key the provider colors');
 assert.ok(!reportText.includes('Coverage by camera provider'), 'the split lives in the coverage bars, not its own page');
 assert.ok(reportText.includes('Page 5 of 5'));
 

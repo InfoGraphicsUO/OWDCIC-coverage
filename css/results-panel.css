@@ -320,13 +320,6 @@
     line-height: 1.35;
 }
 
-.results-panel__land-note {
-    margin: 12px 0 0;
-    color: #c8c8c8;
-    font-size: 12px;
-    line-height: 1.45;
-}
-
 .results-panel__land-swatch {
     flex: 0 0 12px;
     width: 12px;

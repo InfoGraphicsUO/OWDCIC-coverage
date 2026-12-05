@@ -117,6 +117,29 @@ class SelectionMetricsTests(unittest.TestCase):
         self.assertEqual(shares['Other/unclassified'], 25)
         self.assertAlmostEqual(sum(shares.values()), 100)
 
+    def test_land_mix_measures_only_covered_land(self):
+        m = self.module
+        selected = box(0, 0, 1000, 1000)
+        coverage = box(0, 0, 500, 1000)
+        designations = [('State land', box(0, 0, 250, 1000)),
+                        ('Other federal land', box(500, 0, 1000, 1000))]
+        fields, _ = m.selection_coverage(selected, {'alertwest': coverage})
+        covered = m.covered_land(selected, coverage, fields['cameraViewshedAreaSqKm'] * 1e6)
+        self.assertEqual(covered.area, 500_000)
+
+        # land outside the viewsheds never enters the shares
+        shares = {row['label']: row for row in m.mix_for(covered, covered.area, designations)}
+        self.assertEqual(shares['State land']['percentage'], 50)
+        self.assertNotIn('Other federal land', shares)
+        self.assertAlmostEqual(sum(row['areaSqKm'] for row in shares.values()),
+                               fields['cameraViewshedAreaSqKm'])
+
+        self.assertIsNone(m.covered_land(selected, box(2000, 2000, 3000, 3000), 0))
+        with self.assertRaises(ValueError):
+            m.covered_land(selected, coverage, 900_000)
+        with self.assertRaises(ValueError):
+            m.mix_for(covered, covered.area / 4, designations)
+
     def test_positive_area_does_not_round_to_zero_sqkm(self):
         # 400 m² is 0.0004 km², which has to show as the smallest nonzero value
         self.assertEqual(self.module.area_sqkm(400), 0.001)
