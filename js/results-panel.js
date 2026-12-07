@@ -1867,8 +1867,23 @@ function drawExportLegendIcon(ctx, { image, companionImage, size = EXPORT_LEGEND
   ctx.restore();
 }
 
-function drawExportLegendSwatch(ctx, { style, color }, x, y) {
+function drawExportLegendSwatch(ctx, { style, color, split }, x, y) {
   const size = EXPORT_LEGEND_SWATCH_SIZE;
+  if (split) {
+    // the second color is the same symbol clipped to the lower-right half
+    drawExportLegendSwatch(ctx, { style, color }, x, y);
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(x + size + 2, y - 2);
+    ctx.lineTo(x + size + 2, y + size + 2);
+    ctx.lineTo(x - 2, y + size + 2);
+    ctx.closePath();
+    ctx.clip();
+    drawExportLegendSwatch(ctx, { style, color: split }, x, y);
+    ctx.restore();
+    return;
+  }
+
   if (style === 'burn-probability') {
     // the map ramp runs from lower to higher burn probability
     const gradient = ctx.createLinearGradient(x, y, x + size, y);
@@ -2454,24 +2469,12 @@ function parseLegendVisualFromDom(visualRoot) {
   // prefer actual legend classes and colors so the PNG follows current styling
   const swatch = visualRoot.querySelector('.legend-swatch');
   if (swatch) {
-    const color = readCssColor(swatch, '--legend-swatch-color');
-    if (swatch.classList.contains('legend-swatch--burn-probability')) {
-      return { type: 'swatch', style: 'burn-probability' };
+    const visual = parseLegendSwatchFromDom(swatch);
+    // a split swatch draws its second color over the lower-right half
+    if (swatch.classList.contains('legend-swatch--split')) {
+      visual.split = readCssColor(swatch, '--legend-swatch-split-color');
     }
-
-    if (swatch.classList.contains('legend-swatch--line')) {
-      return { type: 'swatch', style: 'line', color };
-    }
-
-    if (swatch.classList.contains('legend-swatch--circle')) {
-      return { type: 'swatch', style: 'circle', color };
-    }
-
-    if (swatch.classList.contains('legend-swatch--fill')) {
-      return { type: 'swatch', style: 'fill', color };
-    }
-
-    return { type: 'swatch', style: 'outline', color };
+    return visual;
   }
 
   const icon = visualRoot.querySelector('.legend-icon');
@@ -2498,6 +2501,28 @@ function parseLegendVisualFromDom(visualRoot) {
   }
 
   return null;
+}
+
+function parseLegendSwatchFromDom(swatch) {
+  const color = readCssColor(swatch, '--legend-swatch-color');
+
+  if (swatch.classList.contains('legend-swatch--burn-probability')) {
+    return { type: 'swatch', style: 'burn-probability' };
+  }
+
+  if (swatch.classList.contains('legend-swatch--line')) {
+    return { type: 'swatch', style: 'line', color };
+  }
+
+  if (swatch.classList.contains('legend-swatch--circle')) {
+    return { type: 'swatch', style: 'circle', color };
+  }
+
+  if (swatch.classList.contains('legend-swatch--fill')) {
+    return { type: 'swatch', style: 'fill', color };
+  }
+
+  return { type: 'swatch', style: 'outline', color };
 }
 
 function normalizeLegendRows(items) {
