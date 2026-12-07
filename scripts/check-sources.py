@@ -8,7 +8,7 @@ GitHub issue open while it finds something. it checks:
   and mapped ALERTWest sites that left the API
 - boundaries: reruns the division builders in a temporary copy of the repo and
   compares them with data/source/divisions/, ignoring the metrics fields. the two
-  that need QGIS (utility, federal land) are compared by their source response hash
+  that need QGIS (utility, federal land) are rebuilt with shapely and compared by area
 - newer source layers the builders don't pick up by themselves (RFPA)
 - the live map services in js/config.js still answer
 
@@ -149,18 +149,21 @@ def repo_copy(directory: Path) -> None:
     (directory / 'data/live').mkdir(parents=True)
 
 
-def changed_features(old: dict, new: dict) -> list[str]:
+def equal_area(geometry):
+    """a GeoJSON dict or shapely geometry, repaired and projected to EPSG:5070 so areas come out in m²"""
     import numpy
     import shapely
     from pyproj import Transformer
     from shapely.geometry import shape
 
     transformer = Transformer.from_crs(4326, 5070, always_xy=True)
+    geometry = shape(geometry) if isinstance(geometry, dict) else geometry
+    # repaired first, since some source rings self-intersect
+    return shapely.transform(geometry.buffer(0),
+                             lambda xy: numpy.column_stack(transformer.transform(xy[:, 0], xy[:, 1])))
 
-    def equal_area(geometry: dict):
-        # repaired first, since some source rings self-intersect
-        return shapely.transform(shape(geometry).buffer(0),
-                                 lambda xy: numpy.column_stack(transformer.transform(xy[:, 0], xy[:, 1])))
+
+def changed_features(old: dict, new: dict) -> list[str]:
     before = {feature['id']: feature for feature in old['features']}
     after = {feature['id']: feature for feature in new['features']}
     changes = []
@@ -224,19 +227,68 @@ def check_boundaries(report: Report) -> None:
             if changes:
                 report_division(report, kind, changes)
 
-    # these two need QGIS to build, so compare the raw service response the build hashes
+    # these two need QGIS to build, so they're rebuilt here with shapely and compared by area
     try:
-        spec = importlib.util.spec_from_file_location('utility_federal_land', BUILDERS / 'build-utility-federal-land.py')
-        builder = importlib.util.module_from_spec(spec)
-        sys.path.insert(0, str(BUILDERS))
-        spec.loader.exec_module(builder)
-        for kind, source in (('utility', builder.UTILITY_SOURCE), ('federal-land', builder.FEDERAL_SOURCE)):
-            _, digest = builder.fetch(*source)
-            committed = json.loads((DIVISIONS / f'{kind}.geojson').read_text())['metadata'].get('sourceSha256')
-            if digest != committed:
-                report_division(report, kind, ['the source data changed (needs QGIS to compare features)'])
+        for kind, changes in qgis_built_changes():
+            if changes:
+                report_division(report, kind, changes)
     except Exception:
         report.failed(section, 'the utility and federal land sources')
+
+
+def qgis_built_changes() -> list[tuple[str, list[str]]]:
+    """compares utility and federal land, which build-utility-federal-land.py builds with OGR, by area
+
+    the PAD-US response hash changes without its content changing, so the hash alone isn't enough
+    """
+    import shapely
+    from shapely.geometry import Polygon, shape
+
+    spec = importlib.util.spec_from_file_location('utility_federal_land', BUILDERS / 'build-utility-federal-land.py')
+    builder = importlib.util.module_from_spec(spec)
+    sys.path.insert(0, str(BUILDERS))
+    spec.loader.exec_module(builder)
+
+    def polygon(row):
+        rings = (row.get('geometry') or {}).get('rings')
+        return shapely.make_valid(Polygon(rings[0], rings[1:])) if rings else None
+
+    boundary = shape(json.loads((ROOT / 'data/source/or-wa-boundary.geojson').read_text())['features'][0]['geometry'])
+    results = []
+
+    rows, digest = builder.fetch(*builder.UTILITY_SOURCE)
+    utilities = {f"utility:{row['attributes']['BES_NUM']}": polygon(row).intersection(boundary) for row in rows if polygon(row)}
+    results.append(('utility', area_changes('utility', utilities, digest)))
+
+    rows, digest = builder.fetch(*builder.FEDERAL_SOURCE)
+    parts: dict[str, list] = {}
+    for row in rows:
+        code = row['attributes']['Mang_Name']
+        if code != 'TRIB' and (geometry := polygon(row)) is not None:
+            parts.setdefault(code, []).append(geometry)
+    managers = {f'federal-land:{code}': shapely.union_all(geometries) for code, geometries in parts.items()}
+    managers['federal-land:DOI'] = shapely.union_all([managers[f'federal-land:{code}'] for code in builder.INTERIOR_MANAGERS
+                                                      if f'federal-land:{code}' in managers])
+    results.append(('federal-land', area_changes('federal-land', managers, digest)))
+    return results
+
+
+def area_changes(kind: str, rebuilt: dict, digest: str) -> list[str]:
+    committed = json.loads((DIVISIONS / f'{kind}.geojson').read_text())
+    if committed['metadata'].get('sourceSha256') == digest:
+        return []
+    before = {feature['id']: feature for feature in committed['features']}
+    # clipping drops utilities with next to nothing in OR/WA, so only compare ones with real area
+    after = {key: geometry for key, geometry in rebuilt.items() if equal_area(geometry).area / 1e6 >= 10 or key in before}
+    changes = [f'added {key.split(":", 1)[1]}' for key in sorted(after.keys() - before.keys())]
+    changes += [f"removed {before[key]['properties']['name']}" for key in sorted(before.keys() - after.keys())]
+    for key in sorted(before.keys() & after.keys()):
+        old_area = equal_area(before[key]['geometry']).area / 1e6
+        new_area = equal_area(after[key]).area / 1e6
+        # OGR and shapely repair a few rings differently, so allow a sliver more than the plain builders
+        if abs(new_area - old_area) > max(MIN_CHANGE_SQKM, old_area * 1e-5):
+            changes.append(f"{before[key]['properties']['name']}: area changed by {new_area - old_area:+,.1f} km²")
+    return changes
 
 
 def check_newer_layers(report: Report) -> None:
