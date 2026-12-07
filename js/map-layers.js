@@ -3091,7 +3091,7 @@ function legendItems() {
       swatchClass: 'legend-swatch--hidden',
       swatchColor: FIRE_HISTORY_COLOR,
       visible: false,
-      infoText: `Wildfires of 100 acres or more in Oregon and Washington since 2016, from the NIFC Interagency Fire Perimeter History and WFIGS services. Turning a layer on opens a timeline over the map that selects a range of years, starting on the last 10.`,
+      infoText: `Wildfires of 100 acres or more in Oregon and Washington since 2016, from the NIFC Interagency Fire Perimeter History and WFIGS services. Turning a layer on opens a timeline over the map that selects a range of years, starting on the latest year and the 10 before it.`,
       layerIds: [...FIRE_HISTORY_PERIMETER_LAYER_IDS, ...FIRE_HISTORY_IGNITION_LAYER_IDS],
       children: [
         {

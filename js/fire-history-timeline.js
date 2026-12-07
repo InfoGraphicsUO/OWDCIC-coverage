@@ -1,5 +1,5 @@
-// the timeline opens on this many of the latest years
-const DEFAULT_YEAR_SPAN = 10;
+// the timeline opens on the latest year and this many before it, e.g. 2016–2026
+const DEFAULT_YEARS_BACK = 10;
 
 /**
  * two-handle year range over the map for the Fire history layer
@@ -129,7 +129,7 @@ export function initFireHistoryTimeline(container, { onRangeChange, onShowOutsid
         startSlider.value = String(Math.min(Math.max(start(), firstYear), end()));
       } else {
         endSlider.value = String(lastYear);
-        startSlider.value = String(Math.max(firstYear, lastYear - DEFAULT_YEAR_SPAN + 1));
+        startSlider.value = String(Math.max(firstYear, lastYear - DEFAULT_YEARS_BACK));
       }
       renderTicks();
       syncOpen();
