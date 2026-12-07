@@ -16,8 +16,10 @@ A site is blocked when it has no camera height or carries a `viewshedReview` not
 `data/source/camera-site-supplements.json`. Blocked sites are listed in the generated
 `data/source/camera-viewsheds-blocked.json`.
 
-**Clearwater Wind Farm** (Pano AI, PGE table) is held out of the map: its sheet coordinates
-(46.85, -106.01) are in Montana. Remove it from `excluded` in `data/source/camera-site-supplements.json` once clarified.
+**Clearwater Wind Farm** (Pano AI, PGE table) is held out of the map: it is PGE's wind farm in
+Montana (46.86, -106.01), outside the map region. PGE's Wildfire Watch viewer lists the station at the
+same spot as the sheet (checked December 7, 2026), so it stays under `excluded` in
+`data/source/camera-site-supplements.json`.
 
 ## Pano AI notes
 
