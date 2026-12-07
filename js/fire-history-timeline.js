@@ -16,8 +16,19 @@ export function initFireHistoryTimeline(container, { onRangeChange, onShowOutsid
 
   const yearLabel = document.createElement('output');
   yearLabel.className = 'fire-timeline__year';
-  const yearText = document.createElement('span');
-  yearLabel.append(yearText);
+  // each year keeps its own fixed slot either side of the dash, so nothing in the label moves
+  const yearSlot = (name) => {
+    const slot = document.createElement('span');
+    slot.className = `fire-timeline__year-slot fire-timeline__year-slot--${name}`;
+    const text = document.createElement('span');
+    slot.append(text);
+    return { slot, text };
+  };
+  const startYear = yearSlot('start');
+  const endYear = yearSlot('end');
+  const dash = document.createElement('span');
+  dash.textContent = '–';
+  yearLabel.append(startYear.slot, dash, endYear.slot);
 
   const createHandle = (name) => {
     const input = document.createElement('input');
@@ -69,7 +80,9 @@ export function initFireHistoryTimeline(container, { onRangeChange, onShowOutsid
   const fraction = (year) => (lastYear === firstYear ? 1 : (year - firstYear) / (lastYear - firstYear));
 
   function render() {
-    yearText.textContent = start() === end() ? String(end()) : `${start()}–${end()}`;
+    // a single year still shows as a range, e.g. 2026–2026, so the label keeps its layout
+    startYear.text.textContent = String(start());
+    endYear.text.textContent = String(end());
     element.style.setProperty('--range-start', fraction(start()));
     element.style.setProperty('--range-end', fraction(end()));
     // both handles can meet on one year; the one that can still move away from the other sits on top

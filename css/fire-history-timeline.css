@@ -51,23 +51,35 @@
 
 .fire-timeline__year {
     grid-area: year;
-    display: grid;
+    display: flex;
     font-size: 20px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
 
-/* an invisible full range shares the label's cell, so the label keeps one width and the
-   slider beside it doesn't shift as the text changes between one year and a range */
-.fire-timeline__year::after {
-    content: "0000–0000";
+/* an invisible "0000" sets each year's width, so a narrower year can't pull the dash
+   or the slider; the start year sits against the dash and the end year follows it */
+.fire-timeline__year-slot {
+    display: grid;
+}
+
+.fire-timeline__year-slot::after {
+    content: "0000";
     visibility: hidden;
 }
 
-.fire-timeline__year > span,
-.fire-timeline__year::after {
+.fire-timeline__year-slot > span,
+.fire-timeline__year-slot::after {
     grid-area: 1 / 1;
+}
+
+.fire-timeline__year-slot--start > span {
+    justify-self: end;
+}
+
+.fire-timeline__year-slot--end > span {
+    justify-self: start;
 }
 
 .fire-timeline__track {
