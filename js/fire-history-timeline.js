@@ -51,7 +51,7 @@ export function initFireHistoryTimeline(container, { onRangeChange, onShowOutsid
   const outsideLabel = document.createElement('label');
   outsideLabel.className = 'fire-timeline__outside';
   outsideLabel.htmlFor = outsideToggle.id;
-  outsideLabel.append(outsideToggle, 'Show years outside of currently selected range');
+  outsideLabel.append(outsideToggle, 'Show years outside of currently selected range in grey color');
 
   element.append(yearLabel, track, outsideLabel);
   container.append(element);
