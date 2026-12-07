@@ -301,9 +301,9 @@ assert.deepEqual(
 
 // fire history lists only its symbol rows, under their export labels
 assert.deepEqual(
-  condenseCameraLegendRows(['Fire history', 'Fire perimeters (2020)', 'Earlier fire perimeters (2016–2019)']
+  condenseCameraLegendRows(['Fire history', 'Fire perimeters (2017–2026)', 'Fire ignitions (2017–2026; grey: 2016)']
     .map((label) => ({ label }))).map(({ label }) => label),
-  ['Fire perimeters (2020)', 'Earlier fire perimeters (2016–2019)']);
+  ['Fire perimeters (2017–2026)', 'Fire ignitions (2017–2026; grey: 2016)']);
 
 // retain map and export canvas inputs so the crop math can be checked directly
 const canvas = new FakeNode('canvas');
