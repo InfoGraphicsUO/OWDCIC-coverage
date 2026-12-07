@@ -143,6 +143,21 @@ export function initLegend(items) {
       container.insertBefore(binding.element, next ?? null);
     },
 
+    // changes the text a row shows; the row keeps answering to its original label
+    setDisplayLabel(label, text) {
+      const labelSpan = findBinding(label)?.labelSpan;
+      if (labelSpan) labelSpan.textContent = text;
+    },
+
+    // shares the row's swatch with a second color, split diagonally; null goes back to one color
+    setSwatchSplit(label, split) {
+      const swatch = findBinding(label)?.swatch;
+      if (!swatch) return;
+      swatch.classList.toggle('legend-swatch--split', Boolean(split));
+      swatch.style.setProperty('--legend-swatch-split-color', split?.color ?? '');
+      swatch.style.setProperty('--legend-swatch-split-opacity', split ? `${(split.opacity ?? 1) * 100}%` : '');
+    },
+
     // the PNG export reads this in place of the visible label, for state the label can't show
     setExportLabel(label, text) {
       const row = findBinding(label)?.row;
@@ -387,7 +402,7 @@ function createLegendRow(item, getMap, onToggle, notifyChange) {
   row.append(labelText);
   if (item.switch) row.append(createLegendSwitch(item.switch));
   if (infoButton) row.append(infoButton);
-  return { checkbox, infoButton, item, row, setChecked, swatch, visual };
+  return { checkbox, infoButton, item, labelSpan: label, row, setChecked, swatch, visual };
 }
 
 // a display option for the row's layers, separate from its visibility checkbox

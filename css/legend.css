@@ -313,6 +313,18 @@
     box-shadow: none;
 }
 
+/* a second color fills the lower-right half, like fire history's years outside its range */
+.legend-swatch--split {
+    background-image: linear-gradient(to bottom right,
+        transparent calc(50% - .5px),
+        color-mix(in srgb, var(--legend-swatch-split-color) var(--legend-swatch-split-opacity, 100%), #efeee4) calc(50% + .5px));
+}
+
+.legend-swatch--split:not(.legend-swatch--circle) {
+    border-right-color: var(--legend-swatch-split-color);
+    border-bottom-color: var(--legend-swatch-split-color);
+}
+
 .legend-swatch--burn-probability {
     background: linear-gradient(to right, #f2774f, #b83745);
 }
