@@ -1,0 +1,79 @@
+# every Monday: fills in new Pano AI viewer links, then checks the upstream sources and
+# keeps one "data-check" issue open while something needs a data update
+name: source check
+
+on:
+  schedule:
+    - cron: '0 15 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: data-updates
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install the builders' packages
+        run: pip install shapely pyproj
+
+      - name: Fill in Pano AI viewer links
+        run: |
+          python scripts/update-pano-links.py
+          python scripts/csv-to-geojson.py
+          if git diff --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A data cameras-without-viewsheds.md SOURCES.md
+          git commit -m 'update pano ai viewer links'
+          git push
+
+      - name: Check the sources
+        run: python scripts/check-sources.py --report report.md
+
+      - name: Update the data-check issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh label create data-check --color d4c5f9 --description 'Found by the weekly source check' 2>/dev/null || true
+          number=$(gh issue list --label data-check --state open --json number --jq '.[0].number // empty')
+          today=$(date -u +%F)
+
+          if [ ! -s report.md ]; then
+            if [ -n "$number" ]; then
+              gh issue close "$number" --comment "Nothing left to update as of $today."
+            fi
+            exit 0
+          fi
+
+          {
+            echo 'The weekly source check found data that needs updating. See `data-maintenance.csv` for how each dataset is updated.'
+            echo
+            cat report.md
+            echo
+            echo "_Checked $today in [this run]($RUN_URL). This issue is rewritten each week and closes itself once nothing is left._"
+          } > body.md
+
+          if [ -z "$number" ]; then
+            gh issue create --title 'data sources need updating' --label data-check --body-file body.md
+          else
+            old=$(gh issue view "$number" --json body --jq .body | sed '1,2d;$d')
+            gh issue edit "$number" --body-file body.md
+            # comment only when the findings change, so watchers hear about new ones
+            if [ "$old" != "$(sed '1,2d;$d' body.md)" ]; then
+              gh issue comment "$number" --body "The findings changed on $today; the list above is current."
+            fi
+          fi

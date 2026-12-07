@@ -14,7 +14,11 @@ from __future__ import annotations
 import argparse
 import json
 
-from osgeo import ogr
+try:
+    from osgeo import ogr
+except ImportError:
+    # scripts/check-sources.py reuses the source queries below, which don't need GDAL
+    ogr = None
 
 from division_common import OUT, arcgis_query, clip_to_project_boundary, feature_collection, pending_metrics, write_collection
 
@@ -26,6 +30,9 @@ FEDERAL_QUERY = (
     "https://services.arcgis.com/v01gqwM5QqNysAAi/arcgis/rest/services/"
     "Federal_Fee_Managers_Authoritative_PADUS/FeatureServer/0/query"
 )
+# (url, where, outFields) for each fetch; the response hash is kept as sourceSha256
+UTILITY_SOURCE = (UTILITY_QUERY, "1=1", "OBJECTID,NAME,BES_NUM")
+FEDERAL_SOURCE = (FEDERAL_QUERY, "State_Nm IN ('OR','WA')", "OBJECTID,Mang_Name")
 # BPA names mapped to the labels the map shows; PacifiCorp and PGE keep their
 # earlier labels so existing share links still resolve. Utilities outside
 # OR/WA (Northwestern Energy, Rocky Mountain Power, Sierra Pacific) drop out when clipped
@@ -104,7 +111,7 @@ def write_division_type(division_type: str, features: list[dict], metadata: dict
 
 
 def build_utilities() -> None:
-    rows, digest = fetch(UTILITY_QUERY, "1=1", "OBJECTID,NAME,BES_NUM")
+    rows, digest = fetch(*UTILITY_SOURCE)
     features = []
 
     for row in sorted(rows, key=lambda item: item["attributes"]["BES_NUM"]):
@@ -134,7 +141,7 @@ def build_utilities() -> None:
 
 
 def build_federal_land() -> None:
-    rows, digest = fetch(FEDERAL_QUERY, "State_Nm IN ('OR','WA')", "OBJECTID,Mang_Name")
+    rows, digest = fetch(*FEDERAL_SOURCE)
     by_manager: dict[str, object] = {}
 
     for row in rows:

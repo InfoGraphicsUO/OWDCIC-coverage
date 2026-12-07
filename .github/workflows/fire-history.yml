@@ -1,0 +1,38 @@
+# on the 1st of each month: rebuilds the fire history layer from NIFC and commits it if
+# anything changed, so each fire season shows up on the map without a manual run
+name: fire history
+
+on:
+  schedule:
+    - cron: '0 14 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: data-updates
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Rebuild fire history
+        run: python scripts/data-builders/build-fire-history.py
+
+      - name: Commit changes
+        run: |
+          if git diff --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/live/fire-history-perimeters.geojson data/live/fire-history-ignitions.geojson
+          git commit -m 'update fire history'
+          git push
