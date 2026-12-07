@@ -51,10 +51,23 @@
 
 .fire-timeline__year {
     grid-area: year;
+    display: grid;
     font-size: 20px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+}
+
+/* an invisible full range shares the label's cell, so the label keeps one width and the
+   slider beside it doesn't shift as the text changes between one year and a range */
+.fire-timeline__year::after {
+    content: "0000–0000";
+    visibility: hidden;
+}
+
+.fire-timeline__year > span,
+.fire-timeline__year::after {
+    grid-area: 1 / 1;
 }
 
 .fire-timeline__track {

@@ -16,6 +16,8 @@ export function initFireHistoryTimeline(container, { onRangeChange, onShowOutsid
 
   const yearLabel = document.createElement('output');
   yearLabel.className = 'fire-timeline__year';
+  const yearText = document.createElement('span');
+  yearLabel.append(yearText);
 
   const createHandle = (name) => {
     const input = document.createElement('input');
@@ -67,7 +69,7 @@ export function initFireHistoryTimeline(container, { onRangeChange, onShowOutsid
   const fraction = (year) => (lastYear === firstYear ? 1 : (year - firstYear) / (lastYear - firstYear));
 
   function render() {
-    yearLabel.textContent = start() === end() ? String(end()) : `${start()}–${end()}`;
+    yearText.textContent = start() === end() ? String(end()) : `${start()}–${end()}`;
     element.style.setProperty('--range-start', fraction(start()));
     element.style.setProperty('--range-end', fraction(end()));
     // both handles can meet on one year; the one that can still move away from the other sits on top
