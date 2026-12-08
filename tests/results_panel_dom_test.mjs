@@ -329,9 +329,12 @@ const api = initResultsPanel({
       projectedCoordinates.push(coordinates);
       return { x: 220, y: 120 };
     },
+    // a current fire perimeter is in the exported view
+    getLayer: (id) => id === 'nifc-perimeters-fill',
+    queryRenderedFeatures: ({ layers }) => (layers.includes('nifc-perimeters-fill') ? [{ properties: {} }] : []),
   }),
   getMapCanvas: () => canvas,
-  getLegendItems: () => ['ALERTWest cameras', 'ALERTWest camera viewsheds'],
+  getLegendItems: () => ['ALERTWest cameras', 'ALERTWest camera viewsheds', 'Current fires (NIFC)'],
   // the map names selection symbols that have no layer row
   getSelectionLegendItems: (selection) => (selection.kind === 'polygon' ? [
     { label: `${selection.properties.name} border`, visual: { type: 'swatch', style: 'border', color: '#f8e109' } },
@@ -462,6 +465,11 @@ assert.ok(exportCanvas.drawnText.includes('Confederated Tribes Lookout') &&
   'export legend should wrap a long highlighted viewshed label');
 assert.ok(exportCanvas.drawnText.indexOf('Other viewsheds') < exportCanvas.drawnText.indexOf('State House District 1 border'),
   'selection rows should follow the layer rows');
+
+// perimeters in view get their own row right after the fire markers
+assert.ok(exportCanvas.drawnText.includes('Current fire perimeters (NIFC)') &&
+  exportCanvas.drawnText.indexOf('Current fires (NIFC)') < exportCanvas.drawnText.indexOf('Current fire perimeters (NIFC)'),
+  'export legend should list current fire perimeters after the fire markers');
 
 // the selected camera viewshed moves up under the viewshed rows while the border stays at the end
 assert.ok(exportCanvas.drawnText.indexOf('Other viewsheds') >= 0 &&

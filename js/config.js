@@ -63,6 +63,13 @@ export const CAMERA_PROVIDER_COLORS = Object.freeze({
   enviroVision: '#0d8f7f',
 });
 
+// current NIFC fire perimeters on the map and in the export legend
+export const CURRENT_FIRE_PERIMETER_STYLE = Object.freeze({
+  fillColor: '#d64545',
+  fillOpacity: 0.28,
+  lineColor: '#b42318',
+});
+
 // marker artwork rasterized by js/marker-icons.js and shown in the legend
 export const MARKER_ICON_URLS = Object.freeze({
   camera: 'img/camera-marker.svg',
