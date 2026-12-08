@@ -9,6 +9,7 @@ import csv
 from dataclasses import dataclass
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -22,7 +23,8 @@ DEFAULT_DEMS = ROOT / 'data/source/dems'
 # where the DEMs lived before data/ was split into live and source folders
 LEGACY_DEMS = ROOT / 'data/dems'
 # where the GitHub CLI installs when a double-clicked launcher's PATH does not include it
-GH_LOCATIONS = (Path('/opt/homebrew/bin/gh'), Path('/usr/local/bin/gh'), Path('C:/Program Files/GitHub CLI/gh.exe'))
+GH_LOCATIONS = (Path('/opt/homebrew/bin/gh'), Path('/usr/local/bin/gh'),
+                Path(os.environ.get('ProgramFiles', 'C:/Program Files')) / 'GitHub CLI/gh.exe')
 BREW_LOCATIONS = (Path('/opt/homebrew/bin/brew'), Path('/usr/local/bin/brew'))
 # the DEMs take about 30 GB and the provider output folders a few more
 MIN_FREE_GB = 10
