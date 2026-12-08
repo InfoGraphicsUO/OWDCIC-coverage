@@ -15,7 +15,7 @@ const OPTION_PARAM = 'selection';
 export function anchorSlug(value) {
   return `${value ?? ''}`
     .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
@@ -60,7 +60,7 @@ function parentOrigin() {
 }
 
 // the page this map is embedded in, when it is one listed in EMBED_PAGES
-export function embedPage() {
+function embedPage() {
   const origin = parentOrigin();
   return EMBED_PAGES.find((page) => new URL(page).origin === origin) ?? null;
 }
