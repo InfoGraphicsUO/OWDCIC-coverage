@@ -259,7 +259,7 @@ def equal_area_transformer():
     return Transformer.from_crs(4326, 5070, always_xy=True)
 
 
-def area_sqkm(geometry) -> float:
+def geometry_area_sqkm(geometry) -> float:
     """measures a WGS84 shapely geometry's area in square km via EPSG:5070"""
     from shapely.ops import transform
 
@@ -296,7 +296,7 @@ def clip_to_project_boundary(features):
 
         # snap to 5 decimals, matching the precision the service returns
         geometry = set_precision(MultiPolygon(polygons), 1e-5)
-        if geometry.is_empty or area_sqkm(geometry) < MIN_CLIPPED_AREA_SQKM:
+        if geometry.is_empty or geometry_area_sqkm(geometry) < MIN_CLIPPED_AREA_SQKM:
             dropped.append({"id": feature["id"], "name": feature["properties"]["name"]})
             continue
 

@@ -14,7 +14,7 @@ from pathlib import Path
 from urllib.request import urlopen
 
 from division_common import (
-    MIN_CLIPPED_AREA_SQKM, OUT, arcgis_query, area_sqkm, bbox, clip_to_project_boundary,
+    MIN_CLIPPED_AREA_SQKM, OUT, arcgis_query, geometry_area_sqkm, bbox, clip_to_project_boundary,
     extract_polygons, feature_collection, pending_metrics, point_in_ring, polygon_coords, write_collection,
 )
 
@@ -169,9 +169,9 @@ def state_combined_features(features, division_type, states_path):
             inside = forest.intersection(boundary)
 
             # a sliver along the state line is boundary disagreement, not forest in that state
-            if area_sqkm(inside) < MIN_CLIPPED_AREA_SQKM:
+            if geometry_area_sqkm(inside) < MIN_CLIPPED_AREA_SQKM:
                 continue
-            if area_sqkm(forest.difference(boundary)) < MIN_CLIPPED_AREA_SQKM:
+            if geometry_area_sqkm(forest.difference(boundary)) < MIN_CLIPPED_AREA_SQKM:
                 members.append(feature)
                 continue
 
