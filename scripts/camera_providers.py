@@ -15,6 +15,9 @@ _registry = json.loads(REGISTRY.read_text(encoding='utf-8'))
 PROVIDERS = _registry['providers']
 PROVIDER_LABELS = {provider: record['label'] for provider, record in PROVIDERS.items()}
 PANO_OWNERS = _registry['panoOwners']
+# a viewshed run's combined exact polygons and its web review package, inside its output folder
+EXACT_PACKAGE = 'camera_viewsheds_exact_epsg5070.gpkg'
+WEB_PACKAGE = 'mapbox/camera_viewsheds_web_epsg5070.gpkg'
 
 
 def sites_path(provider):
