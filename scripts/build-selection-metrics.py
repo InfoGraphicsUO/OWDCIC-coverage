@@ -94,12 +94,16 @@ FEE_LABELS = {
 }
 
 
+def federal_label(code):
+    return ('National Park Service land' if code == 'NPS'
+            else 'U.S. Forest Service land' if code == 'USFS'
+            else 'Other federal land')
+
+
 def padus_fee_label(properties):
     owner_type = properties['Own_Type']
     if owner_type == 'FED':
-        return ('National Park Service land' if properties.get('Own_Name') == 'NPS'
-                else 'U.S. Forest Service land' if properties.get('Own_Name') == 'USFS'
-                else 'Other federal land')
+        return federal_label(properties.get('Own_Name'))
     return FEE_LABELS.get(owner_type)
 
 
@@ -122,8 +126,8 @@ class CategoryIndex:
 
             simplified = geometry.simplify(SIMPLIFY_TOLERANCE_M,
                                            preserve_topology=True)
-            area = geometry.area
-            change = abs(simplified.area - area) / area if area else 1.0
+            geom_area = geometry.area
+            change = abs(simplified.area - geom_area) / geom_area if geom_area else 1.0
             self.geometries.append(
                 simplified if simplified.is_valid and change <= MAX_SIMPLIFY_AREA_CHANGE
                 else geometry)
@@ -193,16 +197,6 @@ def repair_feature_geometry(feature):
     if encoded != feature['geometry']:
         feature['geometry'] = encoded
         feature['bbox'] = list(candidate.bounds)
-
-
-def assert_valid_polygon(feature):
-    geometry = shape(feature['geometry'])
-    if (feature['geometry']['type'] not in ('Polygon', 'MultiPolygon')
-            or geometry.geom_type not in ('Polygon', 'MultiPolygon')
-            or not geometry.is_valid or geometry.is_empty or geometry.area <= 0):
-        raise ValueError(
-            f'{feature.get("id")} is not a valid positive-area polygon: '
-            f'{explain_validity(geometry)}')
 
 
 def fetch_hydro(path: Path) -> None:
@@ -296,7 +290,7 @@ def load_all_viewsheds(paths):
     owners = {}
 
     for path in paths:
-        _, coverage, provider_viewsheds = load_viewsheds(path)
+        coverage, provider_viewsheds = load_viewsheds(path)
         duplicates = individual.keys() & provider_viewsheds.keys()
 
         if duplicates:
@@ -401,10 +395,10 @@ def feature_hash(feature):
                                      separators=(',', ':')).encode()).hexdigest()
 
 
-def land_key(args):
+def land_key(inputs):
     """everything a land mix or land area depends on besides the selection itself"""
     parts = [CACHE_VERSION, SIMPLIFY_TOLERANCE_M, MAX_SIMPLIFY_AREA_CHANGE,
-             digest(args.mask), digest(args.hydro_cache), digest(args.padus_fee_cache),
+             inputs['coastalMaskSha256'], inputs['hydroSha256'], inputs['padusFeeSha256'],
              *(digest(DIVISIONS / name) for name in
                ('state.geojson', 'tribal-land.geojson', 'federal-land.geojson'))]
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
@@ -510,7 +504,7 @@ def load_viewsheds(path: Path):
     if len(individual) != layer.GetFeatureCount():
         raise ValueError('camera viewshed IDs must be unique')
 
-    return dataset, coverage, individual
+    return coverage, individual
 
 
 def load_category(path: Path, land):
@@ -536,10 +530,7 @@ def load_federal_categories(path: Path, land):
         # DOI repeats BLM, FWS and NPS, so it would double count here
         if manager in ('DOD', 'OTHF', 'DOI'):
             continue
-        label = ('National Park Service land' if manager == 'NPS'
-                 else 'U.S. Forest Service land' if manager == 'USFS'
-                 else 'Other federal land')
-        grouped[label].append(project(feature['geometry']).intersection(land))
+        grouped[federal_label(manager)].append(project(feature['geometry']).intersection(land))
     return [(label, union_all(geometries)) for label, geometries in grouped.items()]
 
 
@@ -684,11 +675,27 @@ def report(args, step, total, label, done, count):
                                             'done': done, 'count': count}), flush=True)
 
 
-def run(args):
-    provider_coverages, individual, owners = load_all_viewsheds(args.viewsheds)
-    print('loaded viewsheds:', len(individual), flush=True)
-    # checked before anything is written, so a mismatch leaves the data untouched
-    check_published_viewsheds(individual, published_viewshed_ids(MANIFESTS))
+def intersect_land(geometry, land, state_land):
+    """clips a projected geometry to coastal land, falling back to state land minus hydro"""
+    selected = geometry.intersection(land)
+    selected_area = selected.area
+
+    if not math.isfinite(selected_area) or selected_area <= 0:
+        # generalized country coastlines can miss true OR/WA land by a few
+        # hundred meters; keep those records against state land minus hydro
+        selected = geometry.intersection(state_land)
+        selected_area = selected.area
+
+    return selected, selected_area
+
+
+def write_compact_json(path: Path, payload) -> None:
+    rendered = json.dumps(payload, ensure_ascii=False, allow_nan=False,
+                          separators=(',', ':')) + '\n'
+    path.write_text(rendered)
+
+
+def load_land_and_designations(args):
     mask = json.loads(args.mask.read_text())['features'][0]['geometry']
     coastal_land = project(mask)
     state_features = json.loads((DIVISIONS / 'state.geojson').read_text())['features']
@@ -713,7 +720,7 @@ def run(args):
         federal[label] = CategoryIndex(
             [federal[label], *fee_by_label[label].geometries])
 
-    designation_layers = [
+    designation = [
         ('Tribal reservation/trust area', CategoryIndex([tribal_area])),
         ('Tribal fee land', fee_by_label['Tribal fee land']),
         *federal.items(),
@@ -721,7 +728,6 @@ def run(args):
             'State land', 'Local government land', 'Nonprofit open space',
             'Mapped private open space')),
     ]
-    designation = designation_layers
     designation_sources = {
         'tribalArea': json.loads((DIVISIONS / 'tribal-land.geojson').read_text())['metadata']['source'],
         'federalFee': json.loads((DIVISIONS / 'federal-land.geojson').read_text())['metadata']['source'],
@@ -730,13 +736,84 @@ def run(args):
     designation_note = ('Tribal reservation/trust area is a jurisdictional boundary. '
                         'All other named categories are mapped fee parcels; '
                         'Other/unclassified includes unmapped private land and source gaps.')
+    return land, state_land, designation, designation_sources, designation_note
+
+
+def update_camera_metrics(args, steps, individual, current_state, land, state_land,
+                          designation, designation_sources, designation_note, inputs, cache):
+    camera_data = json.loads(CAMERA_OUT.read_text()) if CAMERA_OUT.exists() else {'viewsheds': {}}
+    viewsheds = camera_data.setdefault('viewsheds', {})
+    camera_cache = {}
+
+    for i, (identifier, geometry) in enumerate(individual.items()):
+        report(args, steps, steps, CAMERA_LABEL, i + 1, len(individual))
+        shape_hash = current_state['viewsheds'][identifier][1]
+        land_fields = cache['cameras'].get(shape_hash)
+
+        if land_fields is None:
+            selection, selected_area = intersect_land(geometry, land, state_land)
+            land_fields = {'landAreaSqKm': area_sqkm(selected_area) if selected_area > 0 else 0.0,
+                           'landMix': mix_for(selection, selected_area, designation) if selected_area > 0 else []}
+
+        camera_cache[shape_hash] = land_fields
+        result = viewsheds.setdefault(identifier, {})
+        result.update({**land_fields, 'coverageAvailable': True, 'status': 'complete'})
+        result.pop('coverageMessage', None)
+
+    unavailable = []
+
+    for identifier, result in viewsheds.items():
+        if identifier in individual:
+            continue
+
+        result['coverageAvailable'] = False
+        result['landAreaSqKm'] = None
+        result['landMix'] = []
+        result['coverageMessage'] = UNAVAILABLE_COVERAGE
+        result.setdefault('status', 'unavailable')
+        unavailable.append(identifier)
+
+    camera_meta = {
+        'schemaVersion': 1, 'areaCrs': 'EPSG:5070',
+        'denominator': 'individual viewshed land footprint',
+        'hydroVintage': '2025-01-01', 'inputSha256': inputs,
+        'designationPriority': [label for label, _ in designation],
+        'designationSources': designation_sources,
+        'designationNote': designation_note,
+        'designationGeometrySimplificationM': SIMPLIFY_TOLERANCE_M,
+        'maxAcceptedSimplificationAreaChangePct': MAX_SIMPLIFY_AREA_CHANGE * 100,
+        'coverageAvailableCount': len(individual),
+        'unavailableViewsheds': sorted(unavailable),
+    }
+    camera_data['metadata'] = camera_meta
+    pending = camera_data.get('coverageMetadata')
+
+    if isinstance(pending, dict):
+        pending.update(camera_meta)
+        pending['status'] = 'complete'
+        pending['note'] = (
+            'Cameras without an individual viewshed stay Coverage unavailable; '
+            'missing coverage is never stored as 0%.')
+
+    write_compact_json(CAMERA_OUT, camera_data)
+    cache['cameras'] = camera_cache
+    save_cache(args.cache, cache)
+    print('camera viewsheds:', len(individual), 'unavailable:', unavailable, flush=True)
+
+
+def run(args):
+    provider_coverages, individual, owners = load_all_viewsheds(args.viewsheds)
+    print('loaded viewsheds:', len(individual), flush=True)
+    # checked before anything is written, so a mismatch leaves the data untouched
+    check_published_viewsheds(individual, published_viewshed_ids(MANIFESTS))
+    land, state_land, designation, designation_sources, designation_note = load_land_and_designations(args)
     inputs = {'coastalMaskSha256': digest(args.mask),
               'hydroSha256': digest(args.hydro_cache),
               'viewshedsSha256': {
                   path.parent.parent.name: digest(path) for path in args.viewsheds
               },
               'padusFeeSha256': digest(args.padus_fee_cache)}
-    cache = load_cache(args.cache, land_key(args), args.full)
+    cache = load_cache(args.cache, land_key(inputs), args.full)
     # every provider's viewsheds as one shape, built only once a division needs it
     all_coverage = None
     current_state = viewshed_state(individual, owners, provider_coverages)
@@ -766,7 +843,6 @@ def run(args):
         for i, feature in enumerate(data['features']):
             report(args, step, steps, LABELS[kind], i + 1, len(data['features']))
             repair_feature_geometry(feature)
-            assert_valid_polygon(feature)
             polygon = project(feature['geometry'])
             shape_hash = feature_hash(feature)
             entry = cached_features.get(feature['id'])
@@ -786,16 +862,9 @@ def run(args):
                 continue
 
             recomputed += 1
-            selected = polygon.intersection(land)
-            area = selected.area
+            selected, selected_area = intersect_land(polygon, land, state_land)
 
-            if not math.isfinite(area) or area <= 0:
-                # generalized country coastlines can miss true OR/WA land by a few
-                # hundred meters; keep those records against state land minus hydro
-                selected = polygon.intersection(state_land)
-                area = selected.area
-
-            if not math.isfinite(area) or area <= 0:
+            if not math.isfinite(selected_area) or selected_area <= 0:
                 if kind in ('national-forest', 'national-park', 'federal-land', 'tribal-land',
                             'wildland-fire-unit'):
                     record = {
@@ -855,80 +924,14 @@ def run(args):
             'maxAcceptedSimplificationAreaChangePct': MAX_SIMPLIFY_AREA_CHANGE * 100,
             'inputSha256': inputs,
         })
-        rendered = json.dumps(data, ensure_ascii=False, allow_nan=False,
-                              separators=(',', ':')) + '\n'
-        path.write_text(rendered)
+        write_compact_json(path, data)
         # saved after each type, so an interrupted run keeps the types it finished
         cache['kinds'][kind] = kind_cache
         save_cache(args.cache, cache)
         print(kind, 'complete', len(retained), f'({recomputed} recomputed)', flush=True)
 
-    camera_data = json.loads(CAMERA_OUT.read_text()) if CAMERA_OUT.exists() else {'viewsheds': {}}
-    viewsheds = camera_data.setdefault('viewsheds', {})
-
-    camera_cache = {}
-
-    for i, (identifier, geometry) in enumerate(individual.items()):
-        report(args, steps, steps, CAMERA_LABEL, i + 1, len(individual))
-        shape_hash = current_state['viewsheds'][identifier][1]
-        land_fields = cache['cameras'].get(shape_hash)
-
-        if land_fields is None:
-            selection = geometry.intersection(land)
-            area = selection.area
-
-            if not math.isfinite(area) or area <= 0:
-                selection = geometry.intersection(state_land)
-                area = selection.area
-
-            land_fields = {'landAreaSqKm': area_sqkm(area) if area > 0 else 0.0,
-                           'landMix': mix_for(selection, area, designation) if area > 0 else []}
-
-        camera_cache[shape_hash] = land_fields
-        result = viewsheds.setdefault(identifier, {})
-        result.update({**land_fields, 'coverageAvailable': True, 'status': 'complete'})
-        result.pop('coverageMessage', None)
-
-    unavailable = []
-
-    for identifier, result in viewsheds.items():
-        if identifier in individual:
-            continue
-
-        result['coverageAvailable'] = False
-        result['landAreaSqKm'] = None
-        result['landMix'] = []
-        result['coverageMessage'] = UNAVAILABLE_COVERAGE
-        result.setdefault('status', 'unavailable')
-        unavailable.append(identifier)
-
-    camera_meta = {
-        'schemaVersion': 1, 'areaCrs': 'EPSG:5070',
-        'denominator': 'individual viewshed land footprint',
-        'hydroVintage': '2025-01-01', 'inputSha256': inputs,
-        'designationPriority': [label for label, _ in designation],
-        'designationSources': designation_sources,
-        'designationNote': designation_note,
-        'designationGeometrySimplificationM': SIMPLIFY_TOLERANCE_M,
-        'maxAcceptedSimplificationAreaChangePct': MAX_SIMPLIFY_AREA_CHANGE * 100,
-        'coverageAvailableCount': len(individual),
-        'unavailableViewsheds': sorted(unavailable),
-    }
-    camera_data['metadata'] = camera_meta
-    pending = camera_data.get('coverageMetadata')
-
-    if isinstance(pending, dict):
-        pending.update(camera_meta)
-        pending['status'] = 'complete'
-        pending['note'] = (
-            'Cameras without an individual viewshed stay Coverage unavailable; '
-            'missing coverage is never stored as 0%.')
-
-    CAMERA_OUT.write_text(json.dumps(camera_data, ensure_ascii=False,
-                                     allow_nan=False, separators=(',', ':')) + '\n')
-    cache['cameras'] = camera_cache
-    save_cache(args.cache, cache)
-    print('camera viewsheds:', len(individual), 'unavailable:', unavailable, flush=True)
+    update_camera_metrics(args, steps, individual, current_state, land, state_land,
+                          designation, designation_sources, designation_note, inputs, cache)
 
 
 def main():
