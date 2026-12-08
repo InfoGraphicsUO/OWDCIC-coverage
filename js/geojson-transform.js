@@ -278,9 +278,6 @@ export function filterGeoJSONByBounds(geojson, bounds) {
   return { type: 'FeatureCollection', features };
 }
 
-/**
- * returns Point coordinates or the first coordinate from a MultiPoint
- */
 // [west, south, east, north] from a feature's bbox, or from its coordinates when it has none
 export function featureBbox(feature) {
   const bbox = feature?.bbox;
@@ -310,6 +307,9 @@ export function featureBbox(feature) {
   return bounds.every(Number.isFinite) ? bounds : null;
 }
 
+/**
+ * returns Point coordinates or the first coordinate from a MultiPoint
+ */
 export function featurePoint(feature) {
   const geometry = feature?.geometry;
 
