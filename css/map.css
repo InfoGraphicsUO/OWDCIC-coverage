@@ -358,9 +358,16 @@
     position: absolute;
     top: 13px;
     right: min(360px, 32vw);
-    z-index: 1;
+    /* over the map panels and controls, under the banner and modals */
+    z-index: 999;
     color: #000;
     font: 13px/1 "Clarity City", "Segoe UI", sans-serif;
+    /* white halo keeps it readable over any basemap or fill */
+    text-shadow:
+        -1px -1px 0 #fff, 0 -1px 0 #fff, 1px -1px 0 #fff,
+        -1px 0 0 #fff, 1px 0 0 #fff,
+        -1px 1px 0 #fff, 0 1px 0 #fff, 1px 1px 0 #fff,
+        0 0 3px #fff;
 }
 
 .zoom-viewer[hidden] { display: none; }
