@@ -119,6 +119,15 @@ function innerBandPaint(widths) {
   return { 'line-width': fitted(1), 'line-offset': fitted(0.5) };
 }
 
+const BOUNDARY_LINE_WIDTH = ['interpolate', ['linear'], ['zoom'], 5, 0.8, 9, 1.35, 13, 2];
+const BOUNDARY_INNER_BAND_WIDTHS = Object.freeze([[5, 4], [9, 7], [13, 10]]);
+
+// a type drawn from per-copy layers keeps its main fill, outline and band only for clicks,
+// hover and the export legend's check, so they draw nothing themselves
+function drawnOpacity(division, opacity) {
+  return division.levelLayers ? 0 : opacity;
+}
+
 // a value eased linearly between [zoom, value] stops
 function byZoom(stops) {
   return ['interpolate', ['linear'], ['zoom'], ...stops.flat()];
@@ -335,6 +344,34 @@ function divisionLevelAt(zoom) {
   return DIVISION_LEVELS.find(({ below }) => zoom < below).level;
 }
 
+// zoom levels each copy takes to fade in, and the one it replaces to fade out, past a switch
+const DIVISION_FADE_ZOOMS = 0.75;
+// a copy starts loading this far before its fade begins, so it is ready when it should show
+const DIVISION_PRELOAD_ZOOMS = 0.5;
+
+// the zoom range a copy is drawn over: from its predecessor's switch zoom to its own switch
+// zoom plus the fade, so neighbouring copies overlap while one fades out and the other in
+function divisionLevelRange(index) {
+  return {
+    from: index ? DIVISION_LEVELS[index - 1].below : -Infinity,
+    to: DIVISION_LEVELS[index].below + DIVISION_FADE_ZOOMS,
+  };
+}
+
+// an opacity at full strength across a copy's range, easing in and out at the ends
+function levelOpacity(index, opacity) {
+  const stops = [];
+  if (index > 0) {
+    const from = DIVISION_LEVELS[index - 1].below;
+    stops.push([from, 0], [from + DIVISION_FADE_ZOOMS, opacity]);
+  }
+  if (index < DIVISION_LEVELS.length - 1) {
+    const to = DIVISION_LEVELS[index].below;
+    stops.push([to, opacity], [to + DIVISION_FADE_ZOOMS, 0]);
+  }
+  return byZoom(stops);
+}
+
 // only the groups listed in js/visible-content.js reach the filter menu and the map
 const FILTER_TYPES = Object.freeze(visibleFilterTypes(VISIBLE_FILTERS));
 if (FILTER_TYPES.some(({ value, options }) => value === 'camera' && options)) {
@@ -368,6 +405,18 @@ const DIVISION_TYPES = Object.freeze(FILTER_TYPES
         level === 'detail'
           ? `data/live/map-divisions/${value}.geojson`
           : `data/live/map-divisions/${level}/${value}.geojson`]))),
+      // the fill, inner band and outline drawn from each copy in DIVISION_LEVELS, cross-faded as
+      // the zoom moves between copies; a type with whole-area outlines draws those instead
+      ...(!outlineUrl && {
+        levelLayers: Object.freeze(DIVISION_LEVELS.map(({ level }) => Object.freeze({
+          level,
+          shapesSourceId: `${prefix}-${level}-shapes-source`,
+          bandSourceId: `${prefix}-${level}-band-source`,
+          fillLayerId: `${prefix}-${level}-fill`,
+          bandLayerId: `${prefix}-${level}-inner-band`,
+          lineLayerId: `${prefix}-${level}-line`,
+        }))),
+      }),
       // only types with whole-area outlines get these; see DIVISION_OUTLINE_URLS
       ...(outlineUrl && {
         outlineUrl,
@@ -986,10 +1035,13 @@ function burnProbabilityPaint() {
 }
 
 function addBoundaryLayers(map) {
-  // swap between the coarse and detailed copies as the zoom crosses each DIVISION_LEVELS step
+  // swap the interactive copy as the zoom crosses each DIVISION_LEVELS step, and fill the
+  // drawn copies that are about to show
   map.on('zoom', () => {
     for (const division of DIVISION_TYPES) {
-      if (divisionIsShown(map, division)) drawDivisionLevel(map, division);
+      if (!divisionIsShown(map, division)) continue;
+      drawDivisionLevel(map, division);
+      drawLevelCopies(map, division);
     }
   });
 
@@ -1011,7 +1063,7 @@ function addBoundaryLayers(map) {
       layout: { visibility: 'none' },
       paint: {
         'fill-color': BOUNDARY_FILL_COLOR,
-        'fill-opacity': BOUNDARY_SYMBOLOGY.outdoors.fillOpacity,
+        'fill-opacity': drawnOpacity(division, BOUNDARY_SYMBOLOGY.outdoors.fillOpacity),
       },
     });
 
@@ -1055,8 +1107,8 @@ function addBoundaryLayers(map) {
       layout: { visibility: 'none' },
       paint: {
         'line-color': BOUNDARY_SYMBOLOGY.outdoors.lineColor,
-        'line-opacity': BOUNDARY_SYMBOLOGY.outdoors.lineOpacity,
-        'line-width': byZoom([[5, 0.8], [9, 1.35], [13, 2]]),
+        'line-opacity': drawnOpacity(division, BOUNDARY_SYMBOLOGY.outdoors.lineOpacity),
+        'line-width': BOUNDARY_LINE_WIDTH,
         'line-emissive-strength': 0.65,
       },
     });
@@ -1068,9 +1120,50 @@ function addBoundaryLayers(map) {
       layout: { visibility: 'none', 'line-join': 'round' },
       paint: {
         'line-color': BOUNDARY_SYMBOLOGY.outdoors.lineColor,
-        'line-opacity': BOUNDARY_INNER_BAND_OPACITY.outdoors,
-        ...innerBandPaint([[5, 4], [9, 7], [13, 10]]),
+        'line-opacity': drawnOpacity(division, BOUNDARY_INNER_BAND_OPACITY.outdoors),
+        ...innerBandPaint(BOUNDARY_INNER_BAND_WIDTHS),
       },
+    });
+
+    // each copy's own fill, band and outline, cross-fading into the next as the map zooms
+    division.levelLayers?.forEach((copy, index) => {
+      addGeoJSONSource(map, copy.shapesSourceId);
+      addGeoJSONSource(map, copy.bandSourceId);
+      map.addLayer({
+        id: copy.fillLayerId,
+        type: 'fill',
+        source: copy.shapesSourceId,
+        filter: WHOLE_AREA_FILTER,
+        layout: { visibility: 'none' },
+        paint: {
+          'fill-color': BOUNDARY_FILL_COLOR,
+          'fill-opacity': levelOpacity(index, BOUNDARY_SYMBOLOGY.outdoors.fillOpacity),
+        },
+      }, division.fillLayerId);
+      map.addLayer({
+        id: copy.bandLayerId,
+        type: 'line',
+        source: copy.bandSourceId,
+        layout: { visibility: 'none', 'line-join': 'round' },
+        paint: {
+          'line-color': BOUNDARY_SYMBOLOGY.outdoors.lineColor,
+          'line-opacity': levelOpacity(index, BOUNDARY_INNER_BAND_OPACITY.outdoors),
+          ...innerBandPaint(BOUNDARY_INNER_BAND_WIDTHS),
+        },
+      });
+      map.addLayer({
+        id: copy.lineLayerId,
+        type: 'line',
+        source: copy.shapesSourceId,
+        filter: WHOLE_AREA_FILTER,
+        layout: { visibility: 'none' },
+        paint: {
+          'line-color': BOUNDARY_SYMBOLOGY.outdoors.lineColor,
+          'line-opacity': levelOpacity(index, BOUNDARY_SYMBOLOGY.outdoors.lineOpacity),
+          'line-width': BOUNDARY_LINE_WIDTH,
+          'line-emissive-strength': 0.65,
+        },
+      });
     });
 
     // labels consume the precomputed point source registered when options load
@@ -1146,19 +1239,20 @@ function addBoundaryLayers(map) {
 
 function applyBoundarySymbology(map, basemap) {
   const { lineColor, lineOpacity, fillOpacity } = basemapColor(BOUNDARY_SYMBOLOGY, basemap);
+  const bandOpacity = basemapColor(BOUNDARY_INNER_BAND_OPACITY, basemap);
+  const paint = (layerId, properties) => {
+    if (!map.getLayer(layerId)) return;
+    for (const [name, value] of Object.entries(properties)) map.setPaintProperty(layerId, name, value);
+  };
   for (const division of DIVISION_TYPES) {
-    if (map.getLayer(division.layerId)) {
-      map.setPaintProperty(division.layerId, 'line-color', lineColor);
-      map.setPaintProperty(division.layerId, 'line-opacity', lineOpacity);
-    }
-    if (map.getLayer(division.fillLayerId)) {
-      map.setPaintProperty(division.fillLayerId, 'fill-opacity', fillOpacity);
-    }
-    if (map.getLayer(division.innerBandLayerId)) {
-      map.setPaintProperty(division.innerBandLayerId, 'line-color', lineColor);
-      map.setPaintProperty(division.innerBandLayerId, 'line-opacity',
-        basemapColor(BOUNDARY_INNER_BAND_OPACITY, basemap));
-    }
+    paint(division.layerId, { 'line-color': lineColor, 'line-opacity': drawnOpacity(division, lineOpacity) });
+    paint(division.fillLayerId, { 'fill-opacity': drawnOpacity(division, fillOpacity) });
+    paint(division.innerBandLayerId, { 'line-color': lineColor, 'line-opacity': drawnOpacity(division, bandOpacity) });
+    division.levelLayers?.forEach((copy, index) => {
+      paint(copy.fillLayerId, { 'fill-opacity': levelOpacity(index, fillOpacity) });
+      paint(copy.bandLayerId, { 'line-color': lineColor, 'line-opacity': levelOpacity(index, bandOpacity) });
+      paint(copy.lineLayerId, { 'line-color': lineColor, 'line-opacity': levelOpacity(index, lineOpacity) });
+    });
   }
 }
 
@@ -1276,6 +1370,7 @@ async function loadDivisionOptions(map, typeValue) {
     divisionDrawnLevels.set(division.value, COARSEST_DIVISION_LEVEL);
   }
   drawDivisionLevel(map, division);
+  drawLevelCopies(map, division);
   const labelled = data.features
     .filter((feature) => !isCombinedDivision(feature) && !isDivisionPortion(feature));
 
@@ -1306,8 +1401,30 @@ function drawDivisionShapes(map, division, data) {
   // portions stay in the source only so a state option can outline its own side of the line
   const drawn = data.features.filter((feature) => !isCombinedDivision(feature));
   setSourceData(map, division.sourceId, { ...data, features: drawn });
-  // a type with whole-area outlines draws its band along those instead
-  if (!division.outlineSourceId) setSourceData(map, division.bandSourceId, bandParts(drawn));
+}
+
+// which drawn copies each type's sources hold, keyed by `${type}:${level}`
+const divisionLevelCopies = new Set();
+
+// fill the drawn copies whose zoom range is at or near the current zoom; each copy's data
+// never changes, so it is set once and the layers' opacity does the rest
+function drawLevelCopies(map, division) {
+  if (!division.levelLayers || !divisionDrawnLevels.has(division.value)) return;
+  const zoom = map.getZoom();
+  division.levelLayers.forEach((copy, index) => {
+    const key = `${division.value}:${copy.level}`;
+    const { from, to } = divisionLevelRange(index);
+    if (divisionLevelCopies.has(key) || zoom < from - DIVISION_PRELOAD_ZOOMS || zoom >= to) return;
+    divisionLevelCopies.add(key);
+    loadDivisionLevel(division, copy.level)
+      .then((data) => {
+        const drawn = data.features.filter((feature) => !isCombinedDivision(feature));
+        setSourceData(map, copy.shapesSourceId, { ...data, features: drawn });
+        setSourceData(map, copy.bandSourceId, bandParts(drawn));
+      })
+      // a later zoom retries
+      .catch(() => divisionLevelCopies.delete(key));
+  });
 }
 
 // whole areas split into one polygon per part, each carrying its bandRadius from the build
@@ -1637,7 +1754,10 @@ function showDivisionType(map, typeValue) {
     setDivisionHoverFilter(map, division, NO_DIVISION_SELECTED);
   }
   // a type loaded at another zoom catches up when it is shown again
-  if (selected) drawDivisionLevel(map, selected);
+  if (selected) {
+    drawDivisionLevel(map, selected);
+    drawLevelCopies(map, selected);
+  }
 }
 
 // a finer copy, only fetched once a type is shown zoomed in; selection keeps the coarsest features
@@ -1832,6 +1952,7 @@ function divisionLayerIds(division) {
     division.selectedCasingLayerId,
     division.selectedLayerId,
     division.selectedFillLayerId,
+    ...(division.levelLayers ?? []).flatMap((copy) => [copy.fillLayerId, copy.bandLayerId, copy.lineLayerId]),
   // the measured fill only exists on some types
   ].filter(Boolean);
 }
@@ -1936,7 +2057,9 @@ function orderDivisionLayers(map) {
       division.hoverLayerId,
       division.selectedFillLayerId,
       division.innerBandLayerId,
+      ...(division.levelLayers ?? []).map((copy) => copy.bandLayerId),
       division.layerId,
+      ...(division.levelLayers ?? []).map((copy) => copy.lineLayerId),
       division.labelLayerId,
       division.hoverLineLayerId,
       division.selectedCasingLayerId,
