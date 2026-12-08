@@ -738,13 +738,13 @@ async function loadMapLayers(map) {
       }
     ),
     hydrateLegendLayer(
-      'Prescribed fires (Watch Duty)',
+      LEGEND_LAYERS.prescribed,
       data.prescribed,
       (prescribed) => {
         setSourceData(map, LAYER_IDS.prescribedSource, prescribed);
       }
     ),
-    hydrateLegendLayer('Standing lookouts', data.lookouts, (lookouts) => {
+    hydrateLegendLayer(LEGEND_LAYERS.lookouts, data.lookouts, (lookouts) => {
       setSourceData(map, LAYER_IDS.lookouts, lookouts);
     }),
   ]);
@@ -1631,7 +1631,7 @@ function selectDivision(map, typeValue, divisionId) {
     cameraFeaturesReady.then(() => resultsControl.updatePolygonCameraCounts(feature, polygonCameraCounts(feature)));
   }
   collapseControlsOnNarrowScreen();
-  fitMapToBounds(map, featureBounds(feature), { maxZoom: 10, duration: 800 });
+  fitMapToBounds(map, featureBounds(feature));
 }
 
 // camera markers inside the area per provider, or null until the providers load
@@ -2026,7 +2026,7 @@ function loadLayerData() {
 
     prescribed: safelyLoadLegend(
       'Watch Duty prescribed fires',
-      'Prescribed fires (Watch Duty)',
+      LEGEND_LAYERS.prescribed,
       async () => {
         // envelope query reduces transfer; local bounds check trims edge spillover
         const geojson = await fetchArcGISGeoJSON(DATA_URLS.prescribedFires, {
@@ -2049,7 +2049,7 @@ function loadLayerData() {
       { viewsheds: [] }
     ),
 
-    lookouts: safelyLoadLegend('standing lookouts', 'Standing lookouts', () =>
+    lookouts: safelyLoadLegend('standing lookouts', LEGEND_LAYERS.lookouts, () =>
       fetchJson(DATA_URLS.standingLookouts, 'Standing lookouts')
     ),
   };
