@@ -14,7 +14,8 @@ from pathlib import Path
 from urllib.request import urlopen
 
 from division_common import (
-    MIN_CLIPPED_AREA_SQKM, OUT, ROOT, arcgis_query, bbox, clip_to_project_boundary, feature_collection, pending_metrics, write_collection,
+    MIN_CLIPPED_AREA_SQKM, OUT, arcgis_query, area_sqkm, bbox, clip_to_project_boundary,
+    extract_polygons, feature_collection, pending_metrics, point_in_ring, polygon_coords, write_collection,
 )
 
 ORWA = "(STATE IN ('41','53'))"
@@ -78,20 +79,13 @@ def arcgis_geometry(geometry):
 
     def area(r): return sum(r[i][0]*r[(i+1)%len(r)][1]-r[(i+1)%len(r)][0]*r[i][1] for i in range(len(r)))/2
 
-    def inside(p, r):
-        hit=False
-        for i, q in enumerate(r):
-            z=r[i-1]
-            if (q[1]>p[1]) != (z[1]>p[1]) and p[0] < (z[0]-q[0])*(p[1]-q[1])/(z[1]-q[1])+q[0]: hit=not hit
-        return hit
-
     outer=[r for r in rings if area(r)<0] or rings
     polys=[[r] for r in outer]
 
     for r in rings:
         if r in outer: continue
         for poly in polys:
-            if inside(r[0], poly[0]): poly.append(r); break
+            if point_in_ring(r[0], poly[0]): poly.append(r); break
 
     return {"type":"Polygon" if len(polys)==1 else "MultiPolygon", "coordinates":polys[0] if len(polys)==1 else polys}
 
@@ -135,13 +129,9 @@ def normalize(payload, division_type, service_name, url, source_hash):
                               vintage=vintage, sourceSha256=source_hash)
 
 
-def polygons(geometry):
-    return [geometry["coordinates"]] if geometry["type"] == "Polygon" else geometry["coordinates"]
-
-
 def combined_feature(features, division_type, name=ALL_FORESTS_NAME, key="all", state=None):
     """every member's polygons in one shape; the coverage step repairs shared edges into a union"""
-    geom = {"type": "MultiPolygon", "coordinates": [poly for f in features for poly in polygons(f["geometry"])]}
+    geom = {"type": "MultiPolygon", "coordinates": [poly for f in features for poly in polygon_coords(f["geometry"])]}
     b = bbox(geom)
     did = f"{division_type}:{key}"
 
@@ -162,14 +152,10 @@ def state_combined_features(features, division_type, states_path):
 
     returns the state options and the portions
     """
-    from pyproj import Transformer
     from shapely import set_precision, to_geojson
-    from shapely.ops import transform
-    from shapely.geometry import MultiPolygon, Polygon, shape
+    from shapely.geometry import MultiPolygon, shape
     from shapely.validation import make_valid
 
-    to_equal_area = Transformer.from_crs(4326, 5070, always_xy=True).transform
-    sqkm = lambda geometry: transform(to_equal_area, geometry).area / 1e6
     state_shapes = {f["properties"]["state"]: make_valid(shape(f["geometry"]))
                     for f in json.loads(states_path.read_text())["features"]}
     combined, portions = [], []
@@ -183,14 +169,13 @@ def state_combined_features(features, division_type, states_path):
             inside = forest.intersection(boundary)
 
             # a sliver along the state line is boundary disagreement, not forest in that state
-            if sqkm(inside) < MIN_CLIPPED_AREA_SQKM:
+            if area_sqkm(inside) < MIN_CLIPPED_AREA_SQKM:
                 continue
-            if sqkm(forest.difference(boundary)) < MIN_CLIPPED_AREA_SQKM:
+            if area_sqkm(forest.difference(boundary)) < MIN_CLIPPED_AREA_SQKM:
                 members.append(feature)
                 continue
 
-            parts = [part for part in getattr(inside, "geoms", [inside]) if isinstance(part, (Polygon, MultiPolygon))]
-            geometry = set_precision(MultiPolygon([poly for part in parts for poly in getattr(part, "geoms", [part])]), 1e-5)
+            geometry = set_precision(MultiPolygon(extract_polygons(inside)), 1e-5)
             point = geometry.representative_point()
             did = f"{feature['id']}:{abbr.lower()}"
             name = f"{feature['properties']['name']} ({state_name} portion)"

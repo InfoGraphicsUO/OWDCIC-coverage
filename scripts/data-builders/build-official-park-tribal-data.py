@@ -24,6 +24,8 @@ from division_common import (
     coordinates,
     feature_collection,
     pending_metrics,
+    point_in_ring,
+    polygon_coords,
     repaired_geometry,
     write_collection,
 )
@@ -37,28 +39,9 @@ TRIBAL_QUERY = (
 )
 
 
-def fetch_json(url: str, params: dict[str, str]) -> dict:
-    payload, _, _ = arcgis_query(url, params, timeout=90)
-    return payload
-
-
 def sha256(value: object) -> str:
     payload = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(payload).hexdigest()
-
-
-def point_in_ring(point: tuple[float, float], ring: list[list[float]]) -> bool:
-    x, y = point
-    inside = False
-    for index, current in enumerate(ring):
-        previous = ring[index - 1]
-        x1, y1 = current
-        x2, y2 = previous
-        crosses = (y1 > y) != (y2 > y)
-
-        if crosses and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
-            inside = not inside
-    return inside
 
 
 def representative_point(geometry: dict) -> tuple[float, float]:
@@ -70,12 +53,11 @@ def representative_point(geometry: dict) -> tuple[float, float]:
 
 
 def in_or_wa(point: tuple[float, float], mask: dict) -> bool:
-    geometry = mask["features"][0]["geometry"]
-    if geometry["type"] == "Polygon":
-        polygons = [geometry["coordinates"]]
-    else:
-        polygons = geometry["coordinates"]
-    return any(point_in_ring(point, polygon[0]) for polygon in polygons)
+    return any(point_in_ring(point, polygon[0]) for polygon in polygon_coords(mask["features"][0]["geometry"]))
+
+
+def label_point_for(props: dict, center: tuple[float, float]) -> list:
+    return [props.get("INTPTLON") or center[0], props.get("INTPTLAT") or center[1]]
 
 
 def normalized_feature(feature: dict, division_type: str, source_id: str, name: str, label_point):
@@ -123,22 +105,18 @@ def main():
         "outSR": "4326",
         "f": "geojson",
     }
-    parks = fetch_json(PARK_QUERY, park_params)
+    parks, park_source, _ = arcgis_query(PARK_QUERY, park_params, timeout=90)
     park_features = []
 
     for feature in parks["features"]:
         props = feature["properties"]
-        label_point = [
-            props.get("INTPTLON") or representative_point(feature["geometry"])[0],
-            props.get("INTPTLAT") or representative_point(feature["geometry"])[1],
-        ]
+        center = representative_point(feature["geometry"])
         park_features.append(
             normalized_feature(
-                feature, "national-park", props["UNIT_CODE"], props["UNIT_NAME"], label_point
+                feature, "national-park", props["UNIT_CODE"], props["UNIT_NAME"], label_point_for(props, center)
             )
         )
 
-    park_source = f"{PARK_QUERY}?{urlencode(park_params)}"
     print("national parks:", write_division_type(
         OUT / "national-park.geojson",
         "national-park",
@@ -164,21 +142,17 @@ def main():
             "outSR": "4326",
             "f": "geojson",
         }
-        response = fetch_json(TRIBAL_QUERY.format(layer=layer), params)
+        response, _, _ = arcgis_query(TRIBAL_QUERY.format(layer=layer), params, timeout=90)
         tribal_payloads.append(response)
         for feature in response["features"]:
             props = feature["properties"]
+            center = representative_point(feature["geometry"])
 
-            if not in_or_wa(representative_point(feature["geometry"]), mask):
+            if not in_or_wa(center, mask):
                 continue
 
-            source_id = props["GEOID"]
-            point = [
-                props.get("INTPTLON") or representative_point(feature["geometry"])[0],
-                props.get("INTPTLAT") or representative_point(feature["geometry"])[1],
-            ]
             tribal_features.append(
-                normalized_feature(feature, "tribal-land", source_id, props["NAME"], point)
+                normalized_feature(feature, "tribal-land", props["GEOID"], props["NAME"], label_point_for(props, center))
             )
 
     tribal_source = f"{TRIBAL_QUERY.format(layer='2')} and layer 3; {urlencode({'where': '1=1', 'geometryType': 'esriGeometryEnvelope', 'outSR': '4326'})}"

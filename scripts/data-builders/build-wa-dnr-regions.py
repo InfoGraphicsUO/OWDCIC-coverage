@@ -10,17 +10,15 @@ with --only wa-dnr-region
 
 from __future__ import annotations
 
-import re
-
-from shapely.geometry import mapping, shape
-from shapely.ops import unary_union
-
 from division_common import (
     OUT,
     arcgis_query,
+    combined_feature,
+    division_feature,
     feature_collection,
-    pending_metrics,
+    geojson_params,
     repaired_geometry,
+    slug,
     write_collection,
 )
 
@@ -29,57 +27,22 @@ QUERY = (
     "https://gis.dnr.wa.gov/site3/rest/services/Public_Boundaries/"
     "WADNR_PUBLIC_Cadastre_OpenData/MapServer/3/query"
 )
-PARAMS = {
-    "where": "1=1",
-    "outFields": "OBJECTID,JURISDICT_LABEL_NM,JURISDICT_NM",
-    "orderByFields": "JURISDICT_NM",
-    "returnGeometry": "true",
-    "outSR": "4326",
-    "geometryPrecision": "5",
-    "f": "geojson",
-}
+PARAMS = geojson_params("OBJECTID,JURISDICT_LABEL_NM,JURISDICT_NM", "JURISDICT_NM")
 ALL_NAME = "All WA DNR regions"
-
-
-def slug(label: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")
-
-
-def division_feature(division_id: str, name: str, source_name: str, geometry, **extra) -> dict:
-    # a point guaranteed to fall inside the region, unlike a bbox center
-    label_point = geometry.representative_point()
-    return {
-        "type": "Feature",
-        "id": division_id,
-        "geometry": mapping(geometry),
-        "bbox": list(geometry.bounds),
-        "properties": {
-            "divisionId": division_id,
-            "divisionType": DIVISION_TYPE,
-            "name": name,
-            "label": name,
-            "labelPoint": [round(label_point.x, 5), round(label_point.y, 5)],
-            "state": "WA",
-            "sourceFeatureId": source_name,
-            **pending_metrics(),
-            **extra,
-        },
-    }
 
 
 def normalized_feature(feature: dict) -> dict:
     properties = feature["properties"]
     # e.g. Pacific Cascade Region
     name = " ".join(properties["JURISDICT_NM"].split())
-    return division_feature(f"{DIVISION_TYPE}:{slug(properties['JURISDICT_LABEL_NM'])}", name,
-                            name, repaired_geometry(feature["geometry"]))
-
-
-def combined_feature(regions: list[dict]) -> dict:
-    """the union of every region; the map highlights the members, not this shape"""
-    geometry = repaired_geometry(mapping(unary_union([shape(item["geometry"]) for item in regions])))
-    return division_feature(f"{DIVISION_TYPE}:all", ALL_NAME, "all",
-                            geometry, memberDivisionIds=[item["id"] for item in regions])
+    return division_feature(
+        DIVISION_TYPE,
+        f"{DIVISION_TYPE}:{slug(properties['JURISDICT_LABEL_NM'])}",
+        name,
+        name,
+        repaired_geometry(feature["geometry"]),
+        state="WA",
+    )
 
 
 def main():
@@ -92,7 +55,7 @@ def main():
         raise ValueError("WA DNR region names must be unique")
 
     # listed first; the page also pins it to the top of the option list
-    features = [combined_feature(regions), *regions]
+    features = [combined_feature(DIVISION_TYPE, ALL_NAME, regions, state="WA"), *regions]
     write_collection(OUT / f"{DIVISION_TYPE}.geojson", feature_collection(
         DIVISION_TYPE,
         features,
