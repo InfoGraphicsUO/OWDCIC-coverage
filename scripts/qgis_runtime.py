@@ -191,6 +191,7 @@ def qgis_runtime(
     if platform_name == "darwin":
         prefix = qgis_root
         resources = qgis_root / "Contents/Resources/qgis"
+        proj_data, gdal_data = resources / "proj", resources / "gdal"
         tools = (qgis_root / "Contents/MacOS",)
         # the bundled Python's version changes between QGIS releases
         python_paths = tuple(sorted((qgis_root / "Contents/Resources").glob("python3*/site-packages"))) or (
@@ -239,18 +240,6 @@ def qgis_runtime(
                 prefix / "bin/qgis.exe",
             ]
         )
-
-        return QgisRuntime(
-            qgis_root,
-            prefix,
-            tools,
-            proj_data,
-            gdal_data,
-            python_paths,
-            qt_plugins,
-            executable,
-            platform_name,
-        )
     else:
         prefix = _first_directory((qgis_root / "share/qgis", qgis_root), qgis_root)
         tools = tuple(path for path in (qgis_root / "bin", Path("/usr/bin")) if path.is_dir())
@@ -258,6 +247,7 @@ def qgis_runtime(
             (qgis_root / "share", Path("/usr/share")),
             qgis_root / "share",
         )
+        proj_data, gdal_data = resources / "proj", resources / "gdal"
         python_paths = ()
         qt_plugins = ()
         executable = _first_file([qgis_root / "bin/qgis", Path("/usr/bin/qgis")])
@@ -266,8 +256,8 @@ def qgis_runtime(
         qgis_root,
         prefix,
         tools,
-        resources / "proj",
-        resources / "gdal",
+        proj_data,
+        gdal_data,
         python_paths,
         qt_plugins,
         executable if executable and executable.is_file() else None,
