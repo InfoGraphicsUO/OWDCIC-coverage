@@ -1818,7 +1818,7 @@ function drawExportLegendIcon(ctx, { image, companionImage, size = EXPORT_LEGEND
   ctx.restore();
 }
 
-function drawExportLegendSwatch(ctx, { style, color, split }, x, y) {
+function drawExportLegendSwatch(ctx, { style, color, split, lineWidth = 3 }, x, y) {
   const size = EXPORT_LEGEND_SWATCH_SIZE;
   if (split) {
     // the second color is the same symbol clipped to the lower-right half
@@ -1881,10 +1881,10 @@ function drawExportLegendSwatch(ctx, { style, color, split }, x, y) {
   }
 
   if (style === 'border') {
-    // a selected area is drawn as an outline with no fill
+    // an area is drawn as an outline with no fill: thick for the selection, thin for the others
     ctx.strokeStyle = color || '#777';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(x + 1.5, y + 1.5, size - 3, size - 3);
+    ctx.lineWidth = lineWidth;
+    ctx.strokeRect(x + lineWidth / 2, y + lineWidth / 2, size - lineWidth, size - lineWidth);
     return;
   }
 

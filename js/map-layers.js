@@ -122,6 +122,25 @@ function byZoom(stops) {
 const WHOLE_AREA_FILTER = ['!', ['has', 'partOfDivisionId']];
 
 const SELECTED_BOUNDARY_COLOR = '#f8e109';
+// the unselected outline's export legend swatch: a thin grey border that pairs with the
+// selection's thick yellow one and reads on the dark legend panel
+const OTHER_BOUNDARY_SWATCH = '#b8b8b8';
+// export legend names for the unselected outlines of each type
+const OTHER_AREA_LABELS = Object.freeze({
+  state: 'Other states',
+  county: 'Other counties',
+  house: 'Other state House districts',
+  senate: 'Other state Senate districts',
+  'us-house': 'Other US House districts',
+  'tribal-land': 'Other tribal lands',
+  utility: 'Other utility service areas',
+  'odf-protection-district': 'Other ODF protection districts',
+  rfpa: 'Other RFPAs',
+  'wa-dnr-region': 'Other WA DNR regions',
+  'national-forest': 'Other national forests',
+  'national-park': 'Other national parks',
+  'wildland-fire-unit': 'Other US Wildland Fire Service units',
+});
 // fills the measured part of a selection whose outline is the whole area
 const SELECTED_MEASURED_FILL_OPACITY = 0.3;
 // the same fill over white, for the export legend swatch
@@ -2509,6 +2528,14 @@ function selectionLegendItems(selection) {
         visual: { type: 'swatch', style: 'fill', color: SELECTED_MEASURED_FILL_SWATCH },
       });
     }
+    // the thin outlines around it, when any are in view
+    const otherLabel = OTHER_AREA_LABELS[selection.type];
+    if (otherLabel && otherAreasRendered(activeMap, selection)) {
+      items.push({
+        label: otherLabel,
+        visual: { type: 'swatch', style: 'border', color: OTHER_BOUNDARY_SWATCH, lineWidth: 1.5 },
+      });
+    }
   }
 
   const selectedProvider = selectedCameraName && renderedSelectedViewshedProvider(activeMap);
@@ -2522,6 +2549,19 @@ function selectionLegendItems(selection) {
   }
 
   return items;
+}
+
+// true when the export view shows an unselected outline of the selection's type; a list-only type
+// like Federal land draws none, and an "All" option highlights every member
+function otherAreasRendered(map, selection) {
+  const division = divisionType(selection.type);
+  if (!map || !division?.layerId || !map.getLayer(division.layerId)) return false;
+  if (map.getLayoutProperty(division.layerId, 'visibility') === 'none') return false;
+
+  const { divisionId, memberDivisionIds, partOfDivisionId } = selection.properties ?? {};
+  const selected = new Set([divisionId, partOfDivisionId, ...(memberDivisionIds ?? [])]);
+  return map.queryRenderedFeatures({ layers: [division.layerId] })
+    .some((feature) => !selected.has(feature.properties?.divisionId));
 }
 
 // an unchecked viewshed row or an off-screen camera leaves nothing to label
