@@ -11,6 +11,12 @@
         <link rel="preconnect" href="https://fonts.googleapis.com">
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
         <link rel="icon" href="img/OHAZ-logo.png" type="image/png">
+        <!-- local and LAN dev servers get the rainbow icon so their tabs stand out from the live site -->
+        <script>
+            if (location.protocol === 'file:' || /^(localhost|127\.|\[::1\]$|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|.*\.local$)/.test(location.hostname)) {
+                document.querySelector('link[rel="icon"]').href = 'img/OHAZ-logo-dev.png';
+            }
+        </script>
 
         <link href="https://fonts.googleapis.com/css2?family=Clarity+City:wght@400;500;600;700;800&family=Roboto+Condensed:wght@300;400;600&display=swap" rel="stylesheet">
 
