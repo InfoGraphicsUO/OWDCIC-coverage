@@ -16,7 +16,6 @@ const LAND_MIX_INFO = 'Shares of the land inside camera viewshed coverage. Triba
 
 // square-kilometer to square-mile conversion for displayed area values
 const SQMI_PER_SQKM = 0.3861021585;
-const UTILITY_QUALIFIER = 'Approximate service area boundary';
 
 // the utility filter switches this layer on, so its panel keys the line color too
 const TRANSMISSION_LINES_QUALIFIER = 'Transmission lines';
@@ -34,7 +33,7 @@ const BOUNDARY_QUALIFIERS = Object.freeze({
   house: 'State House district boundary',
   'us-house': 'US House district boundary',
   senate: 'State Senate district boundary',
-  utility: UTILITY_QUALIFIER,
+  utility: 'Approximate service area boundary',
   'national-forest': 'Administrative forest boundary; may include non-federal inholdings.',
   'national-park': 'Park boundary; may include land outside NPS ownership.',
   'federal-land': 'Federal land boundary',
@@ -256,7 +255,7 @@ export function initResultsPanel({
     if (current !== selection) return null;
     return composeExport({
       // resolve live map and legend state only when the user asks to export
-      mapCanvas: await resolveCanvas(getMapCanvas),
+      mapCanvas: await (typeof getMapCanvas === 'function' ? getMapCanvas() : getMapCanvas),
       map: typeof getMap === 'function' ? getMap() : null,
       basemap: typeof getBasemap === 'function' ? getBasemap() : null,
       legendItems: await exportLegendItems(selection),
@@ -658,22 +657,12 @@ function selfLine(text, className = 'results-panel__line') {
 
 function renderPolygon(type, properties, cameraCounts) {
   const wrapper = document.createElement('div');
-  const coverage = coverageFor(properties);
-  const total = finite(properties.landAreaSqKm);
-  const covered = finite(properties.cameraViewshedAreaSqKm);
   const name = properties.name || properties.label || 'selected area';
   wrapper.className = 'results-panel__body';
 
-  wrapper.append(selfLine(coverage == null ? 'Coverage unavailable' : `${formatPercent(coverage)}% covered by fire detection cameras`, 'results-panel__lead'));
-
-  // area totals need valid source values; missing coverage must stay unavailable, not zero
-  if (coverage != null && covered != null && total != null) {
-    wrapper.append(selfLine(
-      `${formatNumber(covered * SQMI_PER_SQKM)} mi² of ${name} is covered by fire detection cameras, out of total ${formatNumber(total * SQMI_PER_SQKM)} mi²`,
-    ));
-  } else if (total != null) {
-    wrapper.append(selfLine(`${formatNumber(total * SQMI_PER_SQKM)} mi² total area`));
-  }
+  const [leadLine, detailLine] = polygonSummaryLines(properties);
+  wrapper.append(selfLine(leadLine, 'results-panel__lead'));
+  if (detailLine) wrapper.append(selfLine(detailLine));
   const cameras = cameraCountBadges(cameraCounts);
   if (cameras) wrapper.append(cameras);
 
@@ -780,7 +769,7 @@ function renderCamera(properties, metrics) {
 
   const area = finite(metrics.landAreaSqKm);
   if (area != null) {
-    wrapper.append(selfLine(`${formatNumber(area * SQMI_PER_SQKM)} mi² camera viewshed`, 'results-panel__lead'));
+    wrapper.append(selfLine(`${formatSqMiles(area)} mi² camera viewshed`, 'results-panel__lead'));
   }
   appendProtectionDistrict(wrapper, properties);
 
@@ -830,7 +819,7 @@ function landMixSection(landMix, chartLabel) {
 function appendLandStats(container, landMix) {
   // filter invalid and sub-1% shares before assigning colors by visible row order
   usableLandMix(landMix).forEach((item, index) => {
-    const label = item.label || item.type || 'Other/unclassified';
+    const label = landMixLabel(item);
     const p = document.createElement('p');
     p.className = 'results-panel__land-stat';
     const swatch = document.createElement('span');
@@ -842,6 +831,10 @@ function appendLandStats(container, landMix) {
     p.append(swatch, text);
     container.append(p);
   });
+}
+
+function landMixLabel(item) {
+  return item.label || item.type || 'Other/unclassified';
 }
 
 function landMixColor(label, index = 0) {
@@ -885,12 +878,12 @@ async function renderDonut(host, landMix) {
   return window.Plotly.newPlot(host, [{
     type: 'pie',
     hole: 0.6,
-    labels: rows.map(x => x.label || x.type || 'Other/unclassified'),
-    values: rows.map(x => x.percentage),
+    labels: rows.map(landMixLabel),
+    values: rows.map((x) => x.percentage),
     textinfo: 'none',
     hoverinfo: reducedMotion ? 'skip' : 'label+percent',
     hovertemplate: reducedMotion ? null : '%{label}: %{percent}<extra></extra>',
-    marker: { colors: rows.map((row, i) => landMixColor(row.label || row.type || 'Other/unclassified', i)) },
+    marker: { colors: rows.map((row, i) => landMixColor(landMixLabel(row), i)) },
     sort: false,
   }], {
     margin: { t: 8, r: 4, b: 4, l: 4 },
@@ -1056,14 +1049,13 @@ async function composeExport({ mapCanvas, map, basemap, legendItems, title, curr
   // reserve chart space only when Plotly produced a raster image
   const statsContent = exportStatsContent(current);
   const statsLayout = layoutStatsPanel({
-    ctx,
     width: EXPORT_STATS_WIDTH,
     title,
     ...statsContent,
     chartHeight: chartImage ? 180 : 0,
   });
 
-  const legendLayout = layoutLegendPanel({ ctx, width: EXPORT_LEGEND_WIDTH, rows: legendRows });
+  const legendLayout = layoutLegendPanel({ width: EXPORT_LEGEND_WIDTH, rows: legendRows });
   // logos are centered on the attribution line, so they reach higher than its text
   const footerHeight = Math.max(18, EXPORT_LOGO_TEXT_OFFSET + EXPORT_LOGO_HEIGHT / 2);
   const stackGap = 12;
@@ -1092,8 +1084,8 @@ async function composeExport({ mapCanvas, map, basemap, legendItems, title, curr
 
 async function createPdfFromImages(pngDataUrls) {
   // each composed image becomes one landscape letter page, fit inside the page
-  const pageWidth = 792;
-  const pageHeight = 612;
+  const pageWidth = REPORT_PAGE_WIDTH;
+  const pageHeight = REPORT_PAGE_HEIGHT;
   const encoder = new TextEncoder();
   const encode = (text) => encoder.encode(text);
   const joinBytes = (parts) => {
@@ -1141,7 +1133,7 @@ async function createPdfFromImages(pngDataUrls) {
         jpegBytes,
         encode('\nendstream\nendobj\n'),
       ]),
-      encode(`${pageId + 2} 0 obj\n<< /Length ${encoder.encode(imageCommand).length} >>\nstream\n${imageCommand}endstream\nendobj\n`),
+      encode(`${pageId + 2} 0 obj\n<< /Length ${encode(imageCommand).length} >>\nstream\n${imageCommand}endstream\nendobj\n`),
     );
   }
 
@@ -1264,7 +1256,7 @@ function drawReportTable(ctx, { heading, group, total, members, top, bottom }) {
   ctx.font = `11px ${EXPORT_FONT}`;
   if (coverage != null && covered != null && area != null) {
     ctx.fillText(
-      `${totalName(total, group)}: ${formatPercent(coverage)}% covered by fire detection cameras, ${formatNumber(covered * SQMI_PER_SQKM)} mi² of ${formatNumber(area * SQMI_PER_SQKM)} mi²`,
+      `${totalName(total, group)}: ${formatPercent(coverage)}% covered by fire detection cameras, ${formatSqMiles(covered)} mi² of ${formatSqMiles(area)} mi²`,
       REPORT_MARGIN, top + 22,
     );
   }
@@ -1335,8 +1327,8 @@ function drawReportTable(ctx, { heading, group, total, members, top, bottom }) {
     ctx.fillStyle = REPORT_TEXT;
     ctx.fillText(rowCoverage == null ? 'n/a' : `${formatPercent(rowCoverage)}%`, columns.bar + columns.barWidth + 8, textY);
     ctx.textAlign = 'right';
-    ctx.fillText(rowCovered == null ? '' : formatNumber(rowCovered * SQMI_PER_SQKM), columns.covered, textY);
-    ctx.fillText(rowArea == null ? '' : formatNumber(rowArea * SQMI_PER_SQKM), columns.total, textY);
+    ctx.fillText(rowCovered == null ? '' : formatSqMiles(rowCovered), columns.covered, textY);
+    ctx.fillText(rowArea == null ? '' : formatSqMiles(rowArea), columns.total, textY);
     ctx.textAlign = 'left';
   });
 }
@@ -1390,7 +1382,7 @@ function drawReportCard(ctx, x, y, width, height, properties) {
   if (covered != null && area != null) {
     ctx.fillStyle = REPORT_MUTED;
     ctx.font = `10px ${EXPORT_FONT}`;
-    ctx.fillText(`${formatNumber(covered * SQMI_PER_SQKM)} mi² covered of ${formatNumber(area * SQMI_PER_SQKM)} mi² total`, x + pad, y + 76);
+    ctx.fillText(`${formatSqMiles(covered)} mi² covered of ${formatSqMiles(area)} mi² total`, x + pad, y + 76);
   }
 
   const landMix = usableLandMix(properties.landMix);
@@ -1404,16 +1396,16 @@ function drawReportCard(ctx, x, y, width, height, properties) {
   const rowStep = 14;
   const maxRows = Math.floor((height - 118) / rowStep);
   landMix.slice(0, maxRows).forEach((item, index) => {
+    const label = landMixLabel(item);
     const rowY = y + 124 + index * rowStep;
-    ctx.fillStyle = landMixColor(item.label, index);
+    ctx.fillStyle = landMixColor(label, index);
     ctx.fillRect(rowsX, rowY - 8, 9, 9);
     ctx.fillStyle = REPORT_TEXT;
     ctx.font = `10px ${EXPORT_FONT}`;
-    ctx.fillText(`${formatPercent(item.percentage)}% ${item.label}`, rowsX + 15, rowY);
+    ctx.fillText(`${formatPercent(item.percentage)}% ${label}`, rowsX + 15, rowY);
   });
 }
 
-// one bar for total coverage; with a provider split it is cut into each provider's segment
 // the text as one line, or split at the last space that lets the first line fit
 function splitToWidth(ctx, text, maxWidth) {
   if (ctx.measureText(text).width <= maxWidth) return [text];
@@ -1436,6 +1428,7 @@ function fitFontSize(ctx, text, maxWidth, size, minSize, weight = '', font = EXP
   return fitted;
 }
 
+// one bar for total coverage; with a provider split it is cut into each provider's segment
 function drawCoverageBar(ctx, x, y, width, height, coverage, segments = null) {
   ctx.fillStyle = REPORT_BAR_TRACK;
   ctx.fillRect(x, y, width, height);
@@ -1480,7 +1473,7 @@ function drawLandMixDonut(ctx, cx, cy, radius, landMix) {
     ctx.moveTo(cx, cy);
     ctx.arc(cx, cy, radius, angle, angle + sweep);
     ctx.closePath();
-    ctx.fillStyle = landMixColor(item.label, index);
+    ctx.fillStyle = landMixColor(landMixLabel(item), index);
     ctx.fill();
     angle += sweep;
   });
@@ -1564,11 +1557,12 @@ function summaryCsv(selection, members) {
     const mix = new Map((Array.isArray(row.landMix) ? row.landMix : []).map((item) => [item.label, item]));
     const covered = finite(row.cameraViewshedAreaSqKm);
     const area = finite(row.landAreaSqKm);
+    const overlap = overlapCoverage(row);
     return [
       row.name || row.label || '',
       csvNumber(coverageFor(row)),
-      csvNumber(covered == null ? null : covered * SQMI_PER_SQKM),
-      csvNumber(area == null ? null : area * SQMI_PER_SQKM),
+      csvNumber(sqMiles(covered)),
+      csvNumber(sqMiles(area)),
       csvNumber(covered),
       csvNumber(area),
       ...COVERAGE_PROVIDERS.flatMap(({ key }) => {
@@ -1579,13 +1573,13 @@ function summaryCsv(selection, members) {
           csvNumber(split?.exclusive), csvNumber(sqMiles(split?.exclusiveCovered)),
         ];
       }),
-      csvNumber(overlapCoverage(row)?.coverage), csvNumber(sqMiles(overlapCoverage(row)?.covered)),
+      csvNumber(overlap?.coverage), csvNumber(sqMiles(overlap?.covered)),
       ...labels.flatMap((label) => {
         const item = mix.get(label);
         const share = finite(item?.areaSqKm);
 
         // a category missing from an area's mix is none of its land, not unknown
-        return [csvNumber(finite(item?.percentage) ?? 0), csvNumber(share == null ? 0 : share * SQMI_PER_SQKM)];
+        return [csvNumber(finite(item?.percentage) ?? 0), csvNumber(sqMiles(share) ?? 0)];
       }),
     ];
   });
@@ -1679,7 +1673,7 @@ function exportFeatureBounds(current) {
   return bounds.every(Number.isFinite) ? bounds : null;
 }
 
-function layoutLegendPanel({ ctx, width, rows }) {
+function layoutLegendPanel({ width, rows }) {
   const padX = 16;
   const padY = 14;
   const padBottom = 30;
@@ -1718,16 +1712,14 @@ function exportStatsContent(current) {
   };
 }
 
-function layoutStatsPanel({ ctx, width, title, leadLine, bodyLines, landMixRows, chartHeight }) {
+function layoutStatsPanel({ width, title, leadLine, bodyLines, landMixRows, chartHeight }) {
   const padX = 16;
   const padY = 16;
   const titleSize = 18;
   const leadSize = 16;
   const bodySize = 14;
   const lineGap = 4;
-  ctx.font = `600 ${titleSize}px ${EXPORT_HEADING_FONT}`;
   const titleLines = wrapExportLines([title], 30);
-  ctx.font = `${bodySize}px ${EXPORT_FONT}`;
 
   // wrap land labels with the same width used when drawing the stats panel
   const landLines = landMixRows.map((row) =>
@@ -2136,7 +2128,27 @@ function traceRoundedRect(ctx, x, y, width, height, radius) {
   ctx.closePath();
 }
 
-function exportSummary({ kind, type, properties, metrics, cameraCounts }) {
+function polygonSummaryLines(properties) {
+  const coverage = coverageFor(properties);
+  const covered = finite(properties?.cameraViewshedAreaSqKm);
+  const total = finite(properties?.landAreaSqKm);
+  const name = properties?.name || properties?.label || 'selected area';
+  const lines = [
+    coverage == null ? 'Coverage unavailable' : `${formatPercent(coverage)}% covered by fire detection cameras`,
+  ];
+
+  // area totals need valid source values; missing coverage must stay unavailable, not zero
+  if (coverage != null && covered != null && total != null) {
+    lines.push(
+      `${formatSqMiles(covered)} mi² of ${name} is covered by fire detection cameras, out of total ${formatSqMiles(total)} mi²`,
+    );
+  } else if (total != null) {
+    lines.push(`${formatSqMiles(total)} mi² total area`);
+  }
+  return lines;
+}
+
+function exportSummary({ kind, properties, metrics, cameraCounts }) {
   if (kind === 'camera') {
     // mirror the on-screen camera summary order and unavailable-state wording
     const lines = [];
@@ -2151,26 +2163,14 @@ function exportSummary({ kind, type, properties, metrics, cameraCounts }) {
     }
 
     const area = finite(metrics?.landAreaSqKm);
-    if (area != null) lines.push(`${formatNumber(area * SQMI_PER_SQKM)} mi² camera viewshed`);
+    if (area != null) lines.push(`${formatSqMiles(area)} mi² camera viewshed`);
     return lines;
   }
 
-  const coverage = coverageFor(properties);
-  const covered = finite(properties.cameraViewshedAreaSqKm);
-  const selected = finite(properties.landAreaSqKm);
-  const name = properties?.name || properties?.label || 'selected area';
-
   // the export legend names the approximate utility boundary instead of a line here
-  const lines = [];
-  lines.push(coverage == null ? 'Coverage unavailable' : `${formatPercent(coverage)}% covered by fire detection cameras`);
-  if (coverage != null && covered != null && selected != null) {
-    lines.push(`${formatNumber(covered * SQMI_PER_SQKM)} mi² of ${name} is covered by fire detection cameras, out of total ${formatNumber(selected * SQMI_PER_SQKM)} mi²`);
-  } else if (selected != null) {
-    lines.push(`${formatNumber(selected * SQMI_PER_SQKM)} mi² total area`);
-  }
+  const lines = polygonSummaryLines(properties);
   const cameras = cameraCountLine(cameraCounts);
   if (cameras) lines.push(cameras);
-
   return lines;
 }
 
@@ -2181,7 +2181,7 @@ function exportLandMixRows({ kind, type, properties, metrics }) {
   if (kind === 'camera' && !cameraCoverageAvailable(metrics)) return [];
   return usableLandMix(mix)
     .map((item) => ({
-      label: item.label || item.type || 'Other/unclassified',
+      label: landMixLabel(item),
       percentage: item.percentage,
     }));
 }
@@ -2200,14 +2200,17 @@ function usableLandMix(landMix) {
     : [];
 }
 
-// separates cameras that have no viewshed from viewsheds whose coverage failed
+function cameraCountHeading(total) {
+  return `${formatNumber(total)} ${total === 1 ? 'camera' : 'cameras'}`;
+}
+
 // e.g. "13 cameras: 11 EnviroVision, 2 ALERTWest", from [provider, count] pairs
 function cameraCountLine(cameraCounts) {
   if (!cameraCounts) return '';
   const total = cameraCounts.reduce((sum, [, count]) => sum + count, 0);
   if (total === 0) return 'No fire detection cameras in this area';
   const providers = cameraCounts.map(([provider, count]) => `${formatNumber(count)} ${provider}`).join(', ');
-  return `${formatNumber(total)} ${total === 1 ? 'camera' : 'cameras'}: ${providers}`;
+  return `${cameraCountHeading(total)}: ${providers}`;
 }
 
 // the panel version of cameraCountLine, each provider tinted with its map marker color
@@ -2216,7 +2219,7 @@ function cameraCountBadges(cameraCounts) {
   const total = cameraCounts.reduce((sum, [, count]) => sum + count, 0);
   if (total === 0) return selfLine(cameraCountLine(cameraCounts));
 
-  const line = selfLine(`${formatNumber(total)} ${total === 1 ? 'camera' : 'cameras'}:`, 'results-panel__line results-panel__camera-counts');
+  const line = selfLine(`${cameraCountHeading(total)}:`, 'results-panel__line results-panel__camera-counts');
   for (const [provider, count] of cameraCounts) {
     const badge = document.createElement('span');
     badge.className = 'results-panel__camera-count';
@@ -2228,6 +2231,7 @@ function cameraCountBadges(cameraCounts) {
   return line;
 }
 
+// separates cameras that have no viewshed from viewsheds whose coverage failed
 function cameraUnavailableMessage(properties, metrics) {
   if (!metrics && !properties?.viewshed_id) {
     return 'Coverage unavailable: no viewshed has been generated for this camera.';
@@ -2267,6 +2271,10 @@ function finite(value) {
 function formatNumber(value) {
   // number formatting is for already validated display values
   return numberFormat.format(Math.round(Number(value) || 0));
+}
+
+function formatSqMiles(sqKm) {
+  return formatNumber(sqKm * SQMI_PER_SQKM);
 }
 
 function formatPercent(value) {
@@ -2444,8 +2452,8 @@ function parseLegendRowFromDom(row) {
     || row.querySelector('.legend-label')?.textContent?.trim();
   if (!label) return null;
   const visualRoot = row.querySelector('.legend-visual');
-  const visual = visualRoot ? parseLegendVisualFromDom(visualRoot) : exportLegendVisualForLabel(label);
-  return { label, visual: visual || exportLegendVisualForLabel(label) };
+  const visual = (visualRoot && parseLegendVisualFromDom(visualRoot)) || exportLegendVisualForLabel(label);
+  return { label, visual };
 }
 
 function parseLegendVisualFromDom(visualRoot) {
@@ -2629,11 +2637,6 @@ function wrapExportLines(lines, maxChars) {
   });
 
   return wrapped;
-}
-
-function resolveCanvas(value) {
-  // callers can pass a canvas or a getter for a changing map
-  return typeof value === 'function' ? value() : value;
 }
 
 // resolves after image load or rejects on a browser load error
