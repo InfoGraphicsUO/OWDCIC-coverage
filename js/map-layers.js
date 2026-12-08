@@ -316,6 +316,19 @@ const CAMERA_LAYER_IDS = Object.freeze(
 
 const NO_DIVISION_SELECTED = '__none__';
 
+// the division copies the map swaps between as it zooms, coarsest first, each drawn below its
+// zoom; tolerances are LOW_ZOOM_COPIES in scripts/data-builders/build-map-divisions.py
+const DIVISION_LEVELS = Object.freeze([
+  Object.freeze({ level: 'far', below: 6.5 }),
+  Object.freeze({ level: 'mid', below: 8 }),
+  Object.freeze({ level: 'detail', below: Infinity }),
+]);
+const COARSEST_DIVISION_LEVEL = DIVISION_LEVELS[0].level;
+
+function divisionLevelAt(zoom) {
+  return DIVISION_LEVELS.find(({ below }) => zoom < below).level;
+}
+
 // only the groups listed in js/visible-content.js reach the filter menu and the map
 const FILTER_TYPES = Object.freeze(visibleFilterTypes(VISIBLE_FILTERS));
 if (FILTER_TYPES.some(({ value, options }) => value === 'camera' && options)) {
@@ -342,7 +355,11 @@ const DIVISION_TYPES = Object.freeze(FILTER_TYPES
       selectedCasingLayerId: `${prefix}-selected-casing`,
       hoverLineLayerId: `${prefix}-hover-line`,
       innerBandLayerId: `${prefix}-inner-band`,
-      dataUrl: `data/live/map-divisions/${value}.geojson`,
+      // the copy drawn at each level in DIVISION_LEVELS; the coarsest also feeds the list and selection
+      levelUrls: Object.freeze(Object.fromEntries(DIVISION_LEVELS.map(({ level }) => [level,
+        level === 'detail'
+          ? `data/live/map-divisions/${value}.geojson`
+          : `data/live/map-divisions/${level}/${value}.geojson`]))),
       // only types with whole-area outlines get these; see DIVISION_OUTLINE_URLS
       ...(outlineUrl && {
         outlineUrl,
@@ -354,6 +371,10 @@ const DIVISION_TYPES = Object.freeze(FILTER_TYPES
 
 // cache in-flight requests separately from parsed features used for selection
 const divisionLoads = new Map();
+// the finer copies, keyed by `${type}:${level}`, only fetched once a type is shown that far in
+const divisionLevelLoads = new Map();
+// which level each type's source holds, or is about to
+const divisionDrawnLevels = new Map();
 const divisionFeatures = new Map();
 let divisionOptionsIndex;
 
@@ -957,6 +978,13 @@ function burnProbabilityPaint() {
 }
 
 function addBoundaryLayers(map) {
+  // swap between the coarse and detailed copies as the zoom crosses each DIVISION_LEVELS step
+  map.on('zoom', () => {
+    for (const division of DIVISION_TYPES) {
+      if (divisionIsShown(map, division)) drawDivisionLevel(map, division);
+    }
+  });
+
   for (const division of DIVISION_TYPES) {
     // label points stay separate so text placement does not depend on polygon shape
     addGeoJSONSource(map, division.sourceId);
@@ -1231,12 +1259,14 @@ async function loadDivisionOptions(map, typeValue) {
   ]);
   if (outlines) setSourceData(map, division.outlineSourceId, outlines);
 
-  // a combined option has no shape of its own on the map, so clicks and labels land on its members
-  const drawn = data.features.filter((feature) => !isCombinedDivision(feature));
-  // keep full geometry for hit testing and selection, labels use compact points;
-  // portions stay in the source only so a state option can outline its own side of the line
-  setSourceData(map, division.sourceId, { ...data, features: drawn });
-  const labelled = drawn.filter((feature) => !isDivisionPortion(feature));
+  // the coarsest copy draws first, then a finer one replaces it if the map is zoomed in
+  if (!divisionDrawnLevels.has(division.value)) {
+    drawDivisionShapes(map, division, data);
+    divisionDrawnLevels.set(division.value, COARSEST_DIVISION_LEVEL);
+  }
+  drawDivisionLevel(map, division);
+  const labelled = data.features
+    .filter((feature) => !isCombinedDivision(feature) && !isDivisionPortion(feature));
 
   // precomputed label points keep text placement independent of polygon geometry
   setSourceData(map, division.labelSourceId, {
@@ -1258,6 +1288,38 @@ async function loadDivisionOptions(map, typeValue) {
   });
 
   return divisionOptions(division, data.features);
+}
+
+function drawDivisionShapes(map, division, data) {
+  // a combined option has no shape of its own on the map, so clicks and labels land on its members;
+  // portions stay in the source only so a state option can outline its own side of the line
+  const drawn = data.features.filter((feature) => !isCombinedDivision(feature));
+  setSourceData(map, division.sourceId, { ...data, features: drawn });
+}
+
+function divisionIsShown(map, division) {
+  return divisionLayerIds(division).some((layerId) =>
+    map.getLayer(layerId) && map.getLayoutProperty(layerId, 'visibility') !== 'none');
+}
+
+// put the copy that fits the current zoom in a type's source, once its coarsest copy has loaded
+async function drawDivisionLevel(map, division) {
+  const drawn = divisionDrawnLevels.get(division.value);
+  if (!drawn) return;
+  const level = divisionLevelAt(map.getZoom());
+  if (drawn === level) return;
+  divisionDrawnLevels.set(division.value, level);
+
+  let data;
+  try {
+    data = await loadDivisionLevel(division, level);
+  } catch {
+    // the previous copy stays drawn and a later zoom retries
+    if (divisionDrawnLevels.get(division.value) === level) divisionDrawnLevels.set(division.value, drawn);
+    return;
+  }
+  // the zoom may have crossed again while the copy downloaded
+  if (divisionDrawnLevels.get(division.value) === level) drawDivisionShapes(map, division, data);
 }
 
 // names-only options for the panel search, so typing never downloads geometry
@@ -1539,12 +1601,38 @@ function showDivisionType(map, typeValue) {
     setDivisionLayerFilter(map, division, NO_DIVISION_SELECTED);
     setDivisionHoverFilter(map, division, NO_DIVISION_SELECTED);
   }
+  // a type loaded at another zoom catches up when it is shown again
+  if (selected) drawDivisionLevel(map, selected);
+}
+
+// a finer copy, only fetched once a type is shown zoomed in; selection keeps the coarsest features
+function loadDivisionLevel(division, level) {
+  if (level === COARSEST_DIVISION_LEVEL) return loadDivisionData(division);
+  const key = `${division.value}:${level}`;
+  if (!divisionLevelLoads.has(key)) {
+    divisionLevelLoads.set(key, fetchJson(division.levelUrls[level], `${division.label} ${level} data`)
+      .then((data) => {
+        if (data?.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
+          throw new Error(`${division.label} ${level} data is not a FeatureCollection`);
+        }
+        const visible = data.features.filter((feature) =>
+          filterOptionIsVisible(division, feature.properties));
+        windRingsInsideRight(visible);
+        return { ...data, features: visible };
+      })
+      .catch((error) => {
+        divisionLevelLoads.delete(key);
+        console.error(`Failed to load ${division.label} ${level} data:`, error);
+        throw error;
+      }));
+  }
+  return divisionLevelLoads.get(key);
 }
 
 function loadDivisionData(division) {
   if (!divisionLoads.has(division.value)) {
     // share one request per category across menu and map interactions
-    const load = fetchJson(division.dataUrl, `${division.label} data`)
+    const load = fetchJson(division.levelUrls[COARSEST_DIVISION_LEVEL], `${division.label} data`)
       .then((data) => {
         if (data?.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
           throw new Error(`${division.label} data is not a FeatureCollection`);
