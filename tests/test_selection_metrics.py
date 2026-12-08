@@ -219,7 +219,7 @@ class SelectionMetricsTests(unittest.TestCase):
             cache.write('\n')
             cache.flush()
             with self.assertRaisesRegex(ValueError, 'hydro cache is empty'):
-                self.module.load_hydro(__import__('pathlib').Path(cache.name))
+                self.module.load_hydro(Path(cache.name))
 
 
 if __name__ == '__main__':
