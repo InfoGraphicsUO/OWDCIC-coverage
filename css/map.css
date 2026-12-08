@@ -244,9 +244,9 @@
     width: calc(100% - (var(--panel-gap) * 2));
     margin: var(--panel-gap);
     padding: 10px 12px;
-    color: var(--ohaz-grey, #2f2e2e);
-    background: var(--ohaz-yellow, #f8e109);
-    border: 1px solid var(--ohaz-yellow, #f8e109);
+    color: var(--ohaz-grey);
+    background: var(--ohaz-yellow);
+    border: 1px solid var(--ohaz-yellow);
     border-radius: var(--ui-radius-sm);
     cursor: pointer;
     font: 600 13px/1.2 "Clarity City", sans-serif;
@@ -255,7 +255,7 @@
 .control-shell__clear:hover:not(:disabled),
 .control-shell__clear:focus-visible:not(:disabled) { background: #fff6a8; }
 .control-shell__clear:focus-visible {
-    outline: 2px solid var(--ohaz-yellow, #f8e109);
+    outline: 2px solid var(--ohaz-yellow);
     outline-offset: 2px;
 }
 
@@ -279,7 +279,7 @@
     /* the fillets read this too, so the whole shape lights up on hover */
     --collapse-bg: var(--ohaz-grey);
     padding: 0;
-    color: #fff;
+    color: var(--control-chrome-text);
     background: var(--collapse-bg);
     border: 0;
     border-radius: 0 var(--ui-radius-sm) var(--ui-radius-sm) 0;
