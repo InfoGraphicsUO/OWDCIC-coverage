@@ -1850,6 +1850,7 @@
         "owner": "Washington DNR",
         "county": "Okanogan",
         "state": "WA",
+        "feed": "https://wadnr.wildfirewatch.com/station/c4e34ce66e5c406bb012e7510e9ffdaa",
         "viewerUrl": "https://wadnr.wildfirewatch.com/",
         "viewerName": "WA DNR Wildfire Watch"
       }

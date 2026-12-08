@@ -17,6 +17,7 @@ from camera_providers import PANO_OWNERS, PROVIDER_LABELS, PROVIDERS, viewshed_p
 EXTERNAL_PROVIDERS = tuple(provider for provider, record in PROVIDERS.items() if 'builtBy' in record)
 # counts in this doc sit between <!-- name --> and <!-- /name --> and are rewritten on every build
 STATUS_DOC = Path(__file__).resolve().parent.parent / 'cameras-without-viewsheds.md'
+SOURCES_DOC = Path(__file__).resolve().parent.parent / 'SOURCES.md'
 
 
 def supplement_sites(by_provider, text, converter, write=True):
@@ -215,10 +216,22 @@ def update_status_doc(published, queued, blocked_count, published_utc):
         'blocked-count': f"Blocked: {blocked_count} {plural(blocked_count)}",
     }
 
-    text = STATUS_DOC.read_text(encoding='utf-8')
+    fill_markers(STATUS_DOC, values)
+
+    # SOURCES.md lists the same counts beside the viewshed tilesets
+    if published_utc:
+        counts = join_words([f"{published[provider]} {PROVIDER_LABELS.get(provider, provider)}" for provider in published])
+        fill_markers(SOURCES_DOC, {'viewshed-counts': f"{counts} as of {format_date(published_utc)}"})
+
+
+def fill_markers(path, values):
+    """replaces the text between each <!-- name --> and <!-- /name --> pair in a doc"""
+    if not path.exists():
+        return
+    text = path.read_text(encoding='utf-8')
     for name, value in values.items():
         text = re.sub(rf'(<!-- {name} -->).*?(<!-- /{name} -->)', lambda match: match[1] + value + match[2], text, flags=re.S)
-    STATUS_DOC.write_text(text, encoding='utf-8')
+    path.write_text(text, encoding='utf-8')
 
 
 def format_date(utc):

@@ -9,8 +9,9 @@ coverage step is run against the local EPSG:5070 product
 """
 from __future__ import annotations
 
-import argparse, json
+import argparse, json, re
 from pathlib import Path
+from urllib.request import urlopen
 
 from division_common import (
     MIN_CLIPPED_AREA_SQKM, OUT, ROOT, arcgis_query, bbox, clip_to_project_boundary, feature_collection, pending_metrics, write_collection,
@@ -23,11 +24,38 @@ CENSUS = "https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb"
 SOURCES = {
     "state": (f"{CENSUS}/State_County/MapServer/0", ORWA, "GEOID,NAME,STATE,INTPTLAT,INTPTLON", "state", "States"),
     "county": (f"{CENSUS}/State_County/MapServer/1", ORWA, "GEOID,NAME,STATE,INTPTLAT,INTPTLON", "county", "Counties"),
-    "house": (f"{CENSUS}/Legislative/MapServer/2", ORWA, "GEOID,NAME,STATE,SLDL,INTPTLAT,INTPTLON", "house", "2026 State Legislative Districts - Lower"),
-    "senate": (f"{CENSUS}/Legislative/MapServer/1", ORWA, "GEOID,NAME,STATE,SLDU,INTPTLAT,INTPTLON", "senate", "2026 State Legislative Districts - Upper"),
-    "us-house": (f"{CENSUS}/Legislative/MapServer/4", ORWA, "GEOID,NAME,STATE,CD119,INTPTLAT,INTPTLON", "us-house", "119th Congressional Districts"),
     "national-forest": ("https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_ForestSystemBoundaries_01/MapServer/0", "1=1", "adminforestid,forestname,region", "national-forest", "Administrative Forest Boundaries - National Extent"),
 }
+
+# TIGERweb adds a layer for each new Congress and legislative vintage and renumbers the
+# others, so these are found by name, newest first, instead of by a fixed layer id
+LEGISLATIVE = {
+    "house": (r"(\d{4}) State Legislative Districts - Lower", "GEOID,NAME,STATE,INTPTLAT,INTPTLON"),
+    "senate": (r"(\d{4}) State Legislative Districts - Upper", "GEOID,NAME,STATE,INTPTLAT,INTPTLON"),
+    "us-house": (r"(\d+)(?:st|nd|rd|th) Congressional Districts", "GEOID,NAME,STATE,INTPTLAT,INTPTLON"),
+}
+DIVISION_TYPES = ("state", "county", "house", "senate", "us-house", "national-forest")
+
+
+def newest_legislative_layer(kind):
+    """returns the url, fields and layer name of the newest TIGERweb layer for a legislative division type"""
+    pattern, fields = LEGISLATIVE[kind]
+    service = f"{CENSUS}/Legislative/MapServer"
+    with urlopen(f"{service}?f=json", timeout=120) as response:
+        layers = json.load(response)["layers"]
+    matches = [(int(match[1]), layer) for layer in layers if (match := re.fullmatch(pattern, layer["name"]))]
+    if not matches:
+        raise SystemExit(f"no TIGERweb layer named like {pattern!r}; check {service}")
+    _, layer = max(matches, key=lambda item: item[0])
+    return f"{service}/{layer['id']}", ORWA, fields, kind, layer["name"]
+
+
+def vintage_of(division_type, layer_name):
+    if division_type in LEGISLATIVE:
+        number = re.match(r"\d+(?:st|nd|rd|th)?", layer_name)[0]
+        return f"{number} Congress" if division_type == "us-house" else number
+    return "current"
+
 
 # listed first in the national forest options; the map highlights its members, not its shape
 ALL_FORESTS_NAME = "All National Forests"
@@ -101,7 +129,7 @@ def normalize(payload, division_type, service_name, url, source_hash):
             features[-1]["properties"].update({"geoid": geoid, "stateName": state_name, "shortName": short, "label": short})
 
     features.sort(key=lambda f: f["id"])
-    vintage = "2026" if division_type in {"house","senate"} else ("119th Congress" if division_type == "us-house" else "current")
+    vintage = vintage_of(division_type, service_name)
 
     return feature_collection(division_type, features, source=url, sourceLayer=service_name,
                               vintage=vintage, sourceSha256=source_hash)
@@ -183,11 +211,11 @@ def state_combined_features(features, division_type, states_path):
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--only", nargs="*"); ap.add_argument("--output", type=Path, default=OUT)
     args = ap.parse_args(); args.output.mkdir(parents=True, exist_ok=True)
-    wanted = args.only or list(SOURCES)
+    wanted = args.only or list(DIVISION_TYPES)
 
     for kind in wanted:
-        if kind not in SOURCES: raise SystemExit(f"unknown division type: {kind}")
-        url, where, fields, dtype, layer = SOURCES[kind]
+        if kind not in DIVISION_TYPES: raise SystemExit(f"unknown division type: {kind}")
+        url, where, fields, dtype, layer = newest_legislative_layer(kind) if kind in LEGISLATIVE else SOURCES[kind]
         payload, query, digest = fetch(url, where, fields, COUNTY_PARAMS if kind == "county" else None)
         result = normalize(payload, dtype, layer, query, digest)
 
