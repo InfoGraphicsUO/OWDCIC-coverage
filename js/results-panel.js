@@ -139,20 +139,13 @@ export function initResultsPanel({
   function clear() {
     // discard the selected feature before async chart work or export can reuse it
     current = null;
-    destroyChart();
-    closeExportModal();
+    setPanelState({ open: false });
 
     // keep an empty panel out of both visual and accessibility navigation
     title.textContent = 'Select an area or camera';
     subtitle.textContent = '';
     replaceContent(emptyState());
     status.textContent = '';
-    exportButton.disabled = true;
-    shareButton.disabled = true;
-    element.classList.remove('results-panel--has-result', 'results-panel--loading');
-    element.hidden = true;
-    element.setAttribute('aria-hidden', 'true');
-    element.removeAttribute('aria-busy');
   }
 
   // cameras lead the title with their operator's marker
@@ -172,36 +165,22 @@ export function initResultsPanel({
   function showLoading(label = 'Loading coverage…', { iconUrl = null } = {}) {
     // a new request immediately invalidates the old selection and its export preview
     current = null;
-    destroyChart();
-    closeExportModal();
-    element.hidden = false;
-    element.removeAttribute('aria-hidden');
-    element.classList.add('results-panel--has-result', 'results-panel--loading');
-    element.setAttribute('aria-busy', 'true');
+    setPanelState({ open: true, loading: true });
     setTitle(label, iconUrl);
     subtitle.textContent = '';
     replaceContent(selfLine('Loading coverage statistics…', 'results-panel__loading'));
     status.textContent = '';
-    exportButton.disabled = true;
-    shareButton.disabled = true;
   }
 
   function showError(message) {
     // clear stale results but leave the failure exposed through the live status region
     current = null;
-    destroyChart();
-    closeExportModal();
-    element.hidden = false;
-    element.removeAttribute('aria-hidden');
-    element.classList.add('results-panel--has-result');
-    element.classList.remove('results-panel--loading');
-    element.removeAttribute('aria-busy');
+    setPanelState({ open: true });
     title.textContent = 'Coverage unavailable';
     subtitle.textContent = '';
-    replaceContent(selfLine(message || 'Coverage statistics could not be loaded.', 'results-panel__error'));
-    status.textContent = message || 'Coverage statistics could not be loaded.';
-    exportButton.disabled = true;
-    shareButton.disabled = true;
+    const text = message || 'Coverage statistics could not be loaded.';
+    replaceContent(selfLine(text, 'results-panel__error'));
+    status.textContent = text;
   }
 
   function showPolygon(type, feature, cameraCounts = null) {
@@ -266,11 +245,7 @@ export function initResultsPanel({
         closeExportModal();
         openMapExport();
       },
-      onClose: () => {
-        exportModal = null;
-        exportButton.disabled = !current;
-        exportButton.focus();
-      },
+      onClose: closeToExportButton,
     });
   }
 
@@ -304,92 +279,90 @@ export function initResultsPanel({
     return dimViewsheds ? rows.map(nameOtherViewshedRow) : rows;
   }
 
-  async function openMapExport() {
-    if (!current) return;
-    const selection = current;
-    const exportTitle = title.textContent;
+  async function downloadPdf(pages, filename, selection) {
+    const modal = exportModal;
+    const pdf = await createPdfFromImages(pages);
+    if (!modal?.overlay.isConnected || current !== selection) return false;
+    downloadBlob(pdf, filename);
+    return true;
+  }
+
+  async function runExportTask(selection, { pendingText, errorText, errorLabel, run }) {
+    if (current !== selection) return;
 
     // hold the panel busy until the preview is ready or export fails
     exportButton.disabled = true;
     element.setAttribute('aria-busy', 'true');
-    status.textContent = 'Preparing preview…';
+    status.textContent = pendingText;
     try {
-      const image = await composeSelectionMap(selection, exportTitle);
-      if (!image || current !== selection) return;
+      const modalOptions = await run();
+      if (!modalOptions || current !== selection) return;
       status.textContent = '';
-      const downloadName = `owdcic-${slugify(exportTitle)}.png`;
-      const pdfDownloadName = `owdcic-${slugify(exportTitle)}.pdf`;
-      exportModal = createExportModal({
-        previewSrcs: [image],
-        downloadName,
-        onDownload: () => {
-          // use the rendered preview so download and preview always match
-          const anchor = document.createElement('a');
-          anchor.download = downloadName;
-          anchor.href = image;
-          anchor.click();
-          if (exportModal?.status) exportModal.status.textContent = 'PNG downloaded.';
-        },
-        onDownloadPdf: async () => {
-          // convert the same preview image so PDF and PNG contain identical results
-          const modal = exportModal;
-          const pdf = await createPdfFromImages([image]);
-          if (!modal?.overlay.isConnected || current !== selection) return false;
-          downloadBlob(pdf, pdfDownloadName);
-          return true;
-        },
-        onClose: closeToExportButton,
-      });
+      exportModal = createExportModal({ ...modalOptions, onClose: closeToExportButton });
     } catch (error) {
       if (current !== selection) return;
 
       // keep the result available for a retry and expose failure in the panel status
-      status.textContent = 'Export preview failed. Try again after the map finishes loading.';
-      console.error('OWDCIC export preview failed', error);
+      status.textContent = errorText;
+      console.error(errorLabel, error);
       exportButton.disabled = false;
       element.removeAttribute('aria-busy');
     }
   }
 
-  async function openSummaryReport(selection, members, exportTitle) {
-    if (current !== selection) return;
-    exportButton.disabled = true;
-    element.setAttribute('aria-busy', 'true');
-    status.textContent = 'Preparing report…';
-    try {
-      const mapImage = await composeSelectionMap(selection, exportTitle);
-      if (!mapImage || current !== selection) return;
-      const pages = await composeSummaryPages({
-        title: exportTitle,
-        group: SUMMARY_REPORT_GROUPS[selection.type],
-        total: selection.properties,
-        members: members.map((feature) => feature.properties || {}),
-        mapImage,
-      });
+  function openMapExport() {
+    if (!current) return;
+    const selection = current;
+    const exportTitle = title.textContent;
+    const slug = slugify(exportTitle);
+    const downloadName = `owdcic-${slug}.png`;
+    const pdfDownloadName = `owdcic-${slug}.pdf`;
+    return runExportTask(selection, {
+      pendingText: 'Preparing preview…',
+      errorText: 'Export preview failed. Try again after the map finishes loading.',
+      errorLabel: 'OWDCIC export preview failed',
+      async run() {
+        const image = await composeSelectionMap(selection, exportTitle);
+        if (!image) return null;
+        return {
+          previewSrcs: [image],
+          downloadName,
+          onDownload: () => {
+            // use the rendered preview so download and preview always match
+            triggerDownload(image, downloadName);
+            if (exportModal?.status) exportModal.status.textContent = 'PNG downloaded.';
+          },
+          // convert the same preview image so PDF and PNG contain identical results
+          onDownloadPdf: () => downloadPdf([image], pdfDownloadName, selection),
+        };
+      },
+    });
+  }
 
-      if (current !== selection) return;
-      status.textContent = '';
-      const pdfDownloadName = `owdcic-${slugify(exportTitle)}-summary-report.pdf`;
-      exportModal = createExportModal({
-        title: 'Summary report preview',
-        previewSrcs: pages,
-        downloadName: pdfDownloadName,
-        onDownloadPdf: async () => {
-          const modal = exportModal;
-          const pdf = await createPdfFromImages(pages);
-          if (!modal?.overlay.isConnected || current !== selection) return false;
-          downloadBlob(pdf, pdfDownloadName);
-          return true;
-        },
-        onClose: closeToExportButton,
-      });
-    } catch (error) {
-      if (current !== selection) return;
-      status.textContent = 'Summary report failed. Try again after the map finishes loading.';
-      console.error('OWDCIC summary report failed', error);
-      exportButton.disabled = false;
-      element.removeAttribute('aria-busy');
-    }
+  function openSummaryReport(selection, members, exportTitle) {
+    const pdfDownloadName = `owdcic-${slugify(exportTitle)}-summary-report.pdf`;
+    return runExportTask(selection, {
+      pendingText: 'Preparing report…',
+      errorText: 'Summary report failed. Try again after the map finishes loading.',
+      errorLabel: 'OWDCIC summary report failed',
+      async run() {
+        const mapImage = await composeSelectionMap(selection, exportTitle);
+        if (!mapImage || current !== selection) return null;
+        const pages = await composeSummaryPages({
+          title: exportTitle,
+          group: SUMMARY_REPORT_GROUPS[selection.type],
+          total: selection.properties,
+          members: members.map((feature) => feature.properties || {}),
+          mapImage,
+        });
+        return {
+          title: 'Summary report preview',
+          previewSrcs: pages,
+          downloadName: pdfDownloadName,
+          onDownloadPdf: () => downloadPdf(pages, pdfDownloadName, selection),
+        };
+      },
+    });
   }
 
   function closeToExportButton() {
@@ -441,7 +414,29 @@ export function initResultsPanel({
   // the caller owns clearing so the filter panel and map reset together
   element.querySelector('[data-results-close]').addEventListener('click', () => onClose());
   clear();
-  return { showPolygon, updatePolygonCameraCounts, showCamera, showLoading, showError, clear, element };
+  return { showPolygon, updatePolygonCameraCounts, showCamera, showLoading, showError, clear };
+
+  function setPanelState({ open = true, loading = false, actionsEnabled = false } = {}) {
+    destroyChart();
+    closeExportModal();
+    element.hidden = !open;
+    if (open) {
+      element.removeAttribute('aria-hidden');
+      element.classList.add('results-panel--has-result');
+    } else {
+      element.setAttribute('aria-hidden', 'true');
+      element.classList.remove('results-panel--has-result');
+    }
+    if (loading) {
+      element.classList.add('results-panel--loading');
+      element.setAttribute('aria-busy', 'true');
+    } else {
+      element.classList.remove('results-panel--loading');
+      element.removeAttribute('aria-busy');
+    }
+    exportButton.disabled = !actionsEnabled;
+    shareButton.disabled = !actionsEnabled;
+  }
 
   function replaceContent(node) {
     // a removed trigger fires no pointerout, so its tooltip would stay on screen
@@ -451,13 +446,7 @@ export function initResultsPanel({
 
   function presentResult(heading, body, detail = '', iconUrl = null) {
     // each result owns at most one chart and one export dialog
-    destroyChart();
-    closeExportModal();
-    element.hidden = false;
-    element.removeAttribute('aria-hidden');
-    element.classList.add('results-panel--has-result');
-    element.classList.remove('results-panel--loading');
-    element.removeAttribute('aria-busy');
+    setPanelState({ open: true, actionsEnabled: true });
     setTitle(heading, iconUrl);
     subtitle.textContent = detail;
     replaceContent(body);
@@ -475,8 +464,6 @@ export function initResultsPanel({
           })
       : Promise.resolve();
     status.textContent = '';
-    exportButton.disabled = false;
-    shareButton.disabled = false;
   }
 
   function destroyChart() {
@@ -502,7 +489,7 @@ export function initResultsPanel({
 function createExportModal({
   title = 'Export preview', previewSrcs, downloadName, onDownload, onDownloadPdf, onClose,
 }) {
-  const { overlay, backdrop, dialog, closeButton, close } = openModal({
+  const { overlay, dialog, closeButton, close } = openModal({
     id: 'results-export',
     title,
     closeLabel: `Close ${title.toLowerCase()}`,
@@ -510,7 +497,6 @@ function createExportModal({
     onClose,
   });
 
-  backdrop.dataset.exportBackdrop = '';
   closeButton.dataset.exportClose = '';
 
   const previewWrap = document.createElement('div');
@@ -528,24 +514,9 @@ function createExportModal({
 
   const actions = document.createElement('div');
   actions.className = 'modal__footer';
-  const downloadButton = onDownload ? document.createElement('button') : null;
-  if (downloadButton) {
-    downloadButton.type = 'button';
-    downloadButton.className = 'modal__button';
-    downloadButton.dataset.exportDownload = '';
-    downloadButton.textContent = 'Download PNG';
-  }
-
-  const pdfDownloadButton = document.createElement('button');
-  pdfDownloadButton.type = 'button';
-  pdfDownloadButton.className = 'modal__button';
-  pdfDownloadButton.dataset.exportPdfDownload = '';
-  pdfDownloadButton.textContent = 'Download PDF';
-  const status = document.createElement('p');
-  status.className = 'modal__status';
-  status.dataset.exportStatus = '';
-  status.setAttribute('role', 'status');
-  status.setAttribute('aria-live', 'polite');
+  const downloadButton = onDownload ? createModalButton('Download PNG', 'exportDownload') : null;
+  const pdfDownloadButton = createModalButton('Download PDF', 'exportPdfDownload');
+  const status = createExportStatus();
   const buttons = document.createElement('div');
   buttons.className = 'modal__buttons';
   buttons.append(...[downloadButton, pdfDownloadButton].filter(Boolean));
@@ -590,11 +561,7 @@ function createExportChooserModal({ group, title, onReport, onCsv, onMap, onClos
 
   const body = document.createElement('div');
   body.className = 'modal__body results-export-chooser__options';
-  const status = document.createElement('p');
-  status.className = 'modal__status';
-  status.dataset.exportStatus = '';
-  status.setAttribute('role', 'status');
-  status.setAttribute('aria-live', 'polite');
+  const status = createExportStatus();
 
   const choices = [
     {
@@ -647,12 +614,34 @@ function createExportChooserModal({ group, title, onReport, onCsv, onMap, onClos
   return { close, status };
 }
 
-function downloadBlob(blob, filename) {
-  const url = URL.createObjectURL(blob);
+function createModalButton(label, dataKey) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'modal__button';
+  button.dataset[dataKey] = '';
+  button.textContent = label;
+  return button;
+}
+
+function createExportStatus() {
+  const status = document.createElement('p');
+  status.className = 'modal__status';
+  status.dataset.exportStatus = '';
+  status.setAttribute('role', 'status');
+  status.setAttribute('aria-live', 'polite');
+  return status;
+}
+
+function triggerDownload(href, filename) {
   const anchor = document.createElement('a');
   anchor.download = filename;
-  anchor.href = url;
+  anchor.href = href;
   anchor.click();
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  triggerDownload(url, filename);
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
@@ -722,7 +711,6 @@ function renderCamera(properties, metrics) {
   const viewer = !pano ? null
     : properties.viewerUrl ? { url: properties.viewerUrl, name: properties.viewerName }
       : PANO_DEFAULT_VIEWER;
-  const isPano = Boolean(viewer);
   const imageUrl = safeHttpsUrl(properties.image);
   const preview = document.createElement('div');
   preview.className = 'results-panel__camera-preview';
@@ -732,7 +720,7 @@ function renderCamera(properties, metrics) {
   unavailable.className = 'results-panel__camera-placeholder';
   // EnviroVision ForestWatch imagery goes to fire agencies and responders, with no public viewer
   const isEnviroVision = properties.provider === 'envirovision' || /^EnviroVision/.test(properties.operator || '');
-  unavailable.textContent = isPano
+  unavailable.textContent = pano
     ? `Camera view available on ${viewer.name}, provided by Pano AI`
     : isEnviroVision ? 'No public camera preview is available. EnviroVision ForestWatch imagery is limited to approved agencies.'
       // ALERTWest keeps these sites out of its API for landowner privacy
@@ -758,11 +746,11 @@ function renderCamera(properties, metrics) {
   const pan = formatPan(properties.pan);
   const overlay = document.createElement('div');
   overlay.className = 'results-panel__camera-overlay';
-  const fallbackFeed = isPano ? viewer.url : properties.id == null ? '' : `https://alertwest.live/cam-console/${encodeURIComponent(String(properties.id))}`;
+  const fallbackFeed = pano ? viewer.url : properties.id == null ? '' : `https://alertwest.live/cam-console/${encodeURIComponent(String(properties.id))}`;
   const feed = safeCameraFeedUrl(properties.feed || properties.url || properties.link || fallbackFeed, viewer);
 
   // a Pano camera without its own page still opens the viewer's front page
-  const feedLabel = isPano && feed === viewer.url ? `Open ${viewer.name}` : 'Open live camera feed';
+  const feedLabel = pano && feed === viewer.url ? `Open ${viewer.name}` : 'Open live camera feed';
   if (feed) {
     // links open separately and cannot reach the parent window through window.opener
     const a = document.createElement('a');
