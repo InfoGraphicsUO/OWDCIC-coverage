@@ -6,10 +6,6 @@
     color: var(--control-chrome-text);
 }
 
-.legend-title {
-    display: none;
-}
-
 .legend-row,
 .legend-group {
     box-sizing: border-box;

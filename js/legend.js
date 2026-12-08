@@ -30,11 +30,6 @@ export function initLegend(items) {
     for (const listener of changeListeners) listener();
   };
 
-  const title = document.createElement('h2');
-  title.className = 'legend-title';
-  title.textContent = 'Map layers';
-  legend.append(title);
-
   const groupBindings = [];
   const sections = [];
   let sectionName;
