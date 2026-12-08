@@ -1,5 +1,5 @@
 import { createDisclosure, idFromLabel } from './disclosure.js';
-import { attachInfoTooltip } from './info-tooltip.js';
+import { attachInfoTooltip, createInfoButton } from './info-tooltip.js';
 
 /**
  * renders controls immediately, then connects them after Mapbox layers exist
@@ -188,18 +188,7 @@ export function initLegend(items) {
     setLoading(label, loading) {
       // keep slow provider loads visible in the layer list
       const visual = findBinding(label)?.visual;
-      if (!visual) return;
-
-      visual.classList.toggle('legend-visual--loading', loading);
-      if (loading) {
-        // announce the provider state through the visual beside its layer label
-        visual.setAttribute('role', 'status');
-        visual.setAttribute('aria-label', `Loading ${label}`);
-      } else if (!visual.classList.contains('legend-visual--error')) {
-        // keep error semantics if a retry clears only the loading state
-        visual.removeAttribute('role');
-        visual.removeAttribute('aria-label');
-      }
+      if (visual) applyLoadingState(visual, loading, label);
     },
 
     setError(label, message) {
@@ -276,7 +265,7 @@ function createLegendGroup(item, getMap, notifyChange) {
 
     syncParent();
   }, notifyChange);
-  
+
   parent.row.classList.add('legend-group__parent');
   element.append(parent.row);
 
@@ -345,7 +334,7 @@ function createLegendRow(item, getMap, onToggle, notifyChange) {
 
   const checkbox = document.createElement('input');
   checkbox.type = 'checkbox';
-  checkbox.id = `legend-${item.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+  checkbox.id = `legend-${idFromLabel(item.label)}`;
   checkbox.checked = item.visible !== false;
   const applyToggle = () => {
     // map setup is deferred, so store checkbox state in the DOM until connect applies it
@@ -388,14 +377,8 @@ function createLegendRow(item, getMap, onToggle, notifyChange) {
 
   let infoButton;
   if (item.infoText !== undefined) {
-    infoButton = document.createElement('button');
-    infoButton.type = 'button';
-    infoButton.className = 'info-button legend-info';
-
     // the button label supplies the provider note to assistive technology
-    infoButton.innerHTML = '<i class="fa-regular fa-circle-info" aria-hidden="true"></i>';
-    infoButton.dataset.tooltip = item.infoText;
-    infoButton.setAttribute('aria-label', item.infoText);
+    infoButton = createInfoButton(item.infoText, 'legend-info');
     infoButton.addEventListener('click', (event) => event.stopPropagation());
   }
 
@@ -483,13 +466,22 @@ function createLegendVisual(icon, loading, label) {
   error.setAttribute('aria-hidden', 'true');
 
   visual.append(icon, loader, error);
-  if (loading) {
-    visual.classList.add('legend-visual--loading');
-    visual.setAttribute('role', 'status');
-    visual.setAttribute('aria-label', `Loading ${label}`);
-  }
+  if (loading) applyLoadingState(visual, true, label);
 
   return visual;
+}
+
+function applyLoadingState(visual, loading, label) {
+  visual.classList.toggle('legend-visual--loading', loading);
+  if (loading) {
+    // announce the provider state through the visual beside its layer label
+    visual.setAttribute('role', 'status');
+    visual.setAttribute('aria-label', `Loading ${label}`);
+  } else if (!visual.classList.contains('legend-visual--error')) {
+    // keep error semantics if a retry clears only the loading state
+    visual.removeAttribute('role');
+    visual.removeAttribute('aria-label');
+  }
 }
 
 // swatch or marker image for a layer, shared with the popups so both show the same symbol

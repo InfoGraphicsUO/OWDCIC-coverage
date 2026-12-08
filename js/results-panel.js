@@ -3,7 +3,7 @@ import {
   CAMERA_PROVIDER_COLORS, LEGEND_LAYERS, MARKER_ICON_URLS, PANO_DEFAULT_VIEWER, dimmedViewshedImage,
   greyedViewshedColor,
 } from './config.js';
-import { attachInfoTooltip } from './info-tooltip.js';
+import { attachInfoTooltip, createInfoButton } from './info-tooltip.js';
 import { shareUrl } from './anchor-links.js';
 import { getSetting } from './settings.js';
 
@@ -822,12 +822,7 @@ function landMixSection(landMix, chartLabel) {
   const title = document.createElement('h3');
   title.className = 'results-panel__land-mix-title';
   title.textContent = LAND_MIX_TITLE;
-  const infoButton = document.createElement('button');
-  infoButton.type = 'button';
-  infoButton.className = 'info-button results-panel__land-info';
-  infoButton.dataset.tooltip = LAND_MIX_INFO;
-  infoButton.setAttribute('aria-label', LAND_MIX_INFO);
-  infoButton.innerHTML = '<i class="fa-regular fa-circle-info" aria-hidden="true"></i>';
+  const infoButton = createInfoButton(LAND_MIX_INFO, 'results-panel__land-info');
   heading.append(title, infoButton);
   const chart = document.createElement('div');
   chart.className = 'results-panel__chart';
