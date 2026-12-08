@@ -703,8 +703,8 @@ const fireHistoryTimeline = initFireHistoryTimeline(document.querySelector('.map
 });
 
 const filterControl = initFilterPanel({
-  types: FILTER_TYPES.map(({ value, label, group }) => ({
-    value, label, group, parent: nestedFilterParent(value, FILTER_TYPES),
+  types: FILTER_TYPES.map(({ value, label, plural, group }) => ({
+    value, label, plural, group, parent: nestedFilterParent(value, FILTER_TYPES),
   })),
   loadOptions: loadFilterOptions,
   searchOptions: searchFilterOptions,

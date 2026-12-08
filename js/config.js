@@ -186,25 +186,25 @@ export const LEGEND_LAYERS = Object.freeze({
   prescribed: 'Prescribed fires (Watch Duty)',
 });
 
-// every filter group the code can build, as [type id, label shown in the panel]
+// every filter group the code can build, as [type id, label shown in the panel, plural for the search field]
 // js/visible-content.js picks which of these the site shows and in what order
 // camera is the only non-polygon type; the others load data/live/map-divisions/<type id>.geojson
 export const FILTER_TYPES = Object.freeze([
-  ['state', 'State'],
-  ['county', 'County'],
-  ['house', 'State House'],
-  ['us-house', 'US House'],
-  ['senate', 'State Senate'],
-  ['utility', 'Utility provider'],
-  ['national-forest', 'National Forest'],
-  ['national-park', 'National Park'],
-  ['federal-land', 'Federal land'],
-  ['tribal-land', 'Tribal land'],
-  ['odf-protection-district', 'ODF protection district'],
-  ['rfpa', 'RFPA'],
-  ['wa-dnr-region', 'WA DNR region'],
-  ['wildland-fire-unit', 'US Wildland Fire Service'],
-  ['camera', 'Camera'],
+  ['state', 'State', 'states'],
+  ['county', 'County', 'counties'],
+  ['house', 'State House', 'State House districts'],
+  ['us-house', 'US House', 'US House districts'],
+  ['senate', 'State Senate', 'State Senate districts'],
+  ['utility', 'Utility provider', 'utility providers'],
+  ['national-forest', 'National Forest', 'National Forests'],
+  ['national-park', 'National Park', 'National Parks'],
+  ['federal-land', 'Federal land', 'federal land managers'],
+  ['tribal-land', 'Tribal land', 'tribal lands'],
+  ['odf-protection-district', 'ODF protection district', 'ODF districts'],
+  ['rfpa', 'RFPA', 'RFPAs'],
+  ['wa-dnr-region', 'WA DNR region', 'WA DNR regions'],
+  ['wildland-fire-unit', 'US Wildland Fire Service', 'USWFS units'],
+  ['camera', 'Camera', 'cameras'],
 ]);
 
 // filter type -> context to show when that type is picked
@@ -268,7 +268,7 @@ function isFilterGroup(value) {
 }
 
 // resolves the editable filter list against every type the code can build
-// returns the listed types in list order as { value, label, options, group }
+// returns the listed types in list order as { value, label, plural, options, group }
 // options is null when every option shows, otherwise a Set of normalized names
 // group is the names of the groups the type sits inside, outermost first, [] at the top level
 export function visibleFilterTypes(visibleFilters, types = FILTER_TYPES, warn = console.warn, group = []) {
@@ -297,6 +297,7 @@ export function visibleFilterTypes(visibleFilters, types = FILTER_TYPES, warn = 
     visible.push({
       value: type[0],
       label: type[1],
+      plural: type[2] ?? type[1],
       options: Array.isArray(options) ? new Set(options.map(normalizeName)) : null,
       group,
     });

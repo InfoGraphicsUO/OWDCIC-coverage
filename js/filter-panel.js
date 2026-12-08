@@ -14,6 +14,10 @@
 import { bindBottomSheet, isPhoneLayout } from './bottom-sheet.js';
 import { createDisclosure, idFromLabel } from './disclosure.js';
 import { attachInfoTooltip } from './info-tooltip.js';
+
+// the first view's search covers every type, so it names reports rather than one kind of area
+const ALL_REPORTS_SEARCH = 'Search all reports...';
+
 export function initFilterPanel({
   types = [],
   loadOptions,
@@ -70,7 +74,7 @@ export function initFilterPanel({
   // the first view searches type names and option names across all categories
   const categoryView = document.createElement('div');
   categoryView.className = 'filter-panel__view';
-  const categorySearch = makeSearch('Search options...', 'filter-category-search');
+  const categorySearch = makeSearch(ALL_REPORTS_SEARCH, 'filter-category-search');
   const categoryList = makeList('filter-category-list', 'Coverage types');
   categoryView.append(categorySearch.wrapper, categoryList);
 
@@ -78,7 +82,7 @@ export function initFilterPanel({
   const optionView = document.createElement('div');
   optionView.className = 'filter-panel__view';
   optionView.hidden = true;
-  const optionSearch = makeSearch('Search options...', 'filter-option-search');
+  const optionSearch = makeSearch(ALL_REPORTS_SEARCH, 'filter-option-search');
   const optionList = makeList('filter-option-list', 'Coverage options');
   optionView.append(optionSearch.wrapper, optionList);
   const viewFade = createPanelFade([categoryView, optionView]);
@@ -98,6 +102,15 @@ export function initFilterPanel({
   const setOptionSearchLabel = (text) => {
     optionSearch.input.placeholder = text;
     optionSearch.input.setAttribute('aria-label', text);
+  };
+
+  // names the open type and, once its options load, how many there are, e.g. "Search 12 ODF districts..."
+  // the combined "All" option is not counted
+  const optionSearchText = () => {
+    if (!activeType) return ALL_REPORTS_SEARCH;
+    const plural = activeType.plural ?? activeType.label;
+    const count = options.filter((option) => !option.combined).length;
+    return count > 1 ? `Search ${count} ${plural}...` : `Search ${plural}...`;
   };
 
   // the type a nested option opens, e.g. National Forest from Federal land
@@ -126,9 +139,7 @@ export function initFilterPanel({
     viewFade.show(optionView, { animate });
 
     // give the search field a useful accessible name for the current category
-    setOptionSearchLabel(
-      activeType ? `Search ${activeType.label} options...` : 'Search options...'
-    );
+    setOptionSearchLabel(optionSearchText());
   };
 
   const ensureOptionsLoaded = async (typeValue) => {
@@ -292,6 +303,7 @@ export function initFilterPanel({
       // selection may have changed while the provider request was in flight
       if (request !== requestId) return;
       options = loaded;
+      setOptionSearchLabel(optionSearchText());
       renderOptions();
       await onTypeSelected(type.value);
 
@@ -336,7 +348,7 @@ export function initFilterPanel({
     optionSearch.input.value = '';
 
     // reset the category-specific search name with the visible category view
-    setOptionSearchLabel('Search options...');
+    setOptionSearchLabel(ALL_REPORTS_SEARCH);
     clearButton.disabled = true;
     optionList.removeAttribute('aria-busy');
     categoryList.removeAttribute('aria-busy');
