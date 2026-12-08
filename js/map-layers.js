@@ -336,7 +336,7 @@ function divisionLevelAt(zoom) {
 }
 
 // zoom levels each copy takes to fade in, and the one it replaces to fade out, past a switch
-const DIVISION_FADE_ZOOMS = 0.75;
+const DIVISION_FADE_ZOOMS = 0.4;
 // a copy starts loading this far before its fade begins, so it is ready when it should show
 const DIVISION_PRELOAD_ZOOMS = 0.5;
 
