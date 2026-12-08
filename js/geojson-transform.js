@@ -123,7 +123,7 @@ export function outsideApiSitesToCameras(sites) {
 }
 
 // live cameras sit within this distance of the viewshed site they were modeled from
-export const VIEWSHED_MATCH_RADIUS_M = 250;
+const VIEWSHED_MATCH_RADIUS_M = 250;
 
 // links live camera points to viewshed ids from manifest
 // join order: explicit ALERTWest site id, then nearest viewshed site within
@@ -301,9 +301,7 @@ export function featurePoint(feature) {
  * returns [key, count] pairs, largest count first
  */
 export function countPointsInGeometry(geojson, geometry, keyOf) {
-  const polygons = geometry?.type === 'Polygon' ? [geometry.coordinates]
-    : geometry?.type === 'MultiPolygon' ? geometry.coordinates
-    : [];
+  const polygons = geometryPolygons(geometry);
   const counts = new Map();
 
   for (const feature of getFeatures(geojson)) {
@@ -320,9 +318,7 @@ export function countPointsInGeometry(geojson, geometry, keyOf) {
 // ring is on its right; a positive Mapbox line-offset then always draws into the polygon
 export function windRingsInsideRight(features) {
   for (const feature of features) {
-    const { type, coordinates } = feature?.geometry ?? {};
-    const polygons = type === 'Polygon' ? [coordinates] : type === 'MultiPolygon' ? coordinates : [];
-    for (const rings of polygons) {
+    for (const rings of geometryPolygons(feature?.geometry)) {
       rings?.forEach((ring, index) => {
         // shoelace sign: positive is counterclockwise in longitude and latitude
         const counterclockwise = signedRingArea(ring) > 0;
@@ -331,6 +327,13 @@ export function windRingsInsideRight(features) {
     }
   }
   return features;
+}
+
+// each polygon's rings, from a Polygon or MultiPolygon; other geometries have none
+function geometryPolygons(geometry) {
+  if (geometry?.type === 'Polygon') return [geometry.coordinates];
+  if (geometry?.type === 'MultiPolygon') return geometry.coordinates;
+  return [];
 }
 
 function signedRingArea(ring) {
