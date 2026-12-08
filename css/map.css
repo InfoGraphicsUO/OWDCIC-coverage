@@ -117,9 +117,6 @@
 /* the tabs stack with no gap, each keeping its own rounded outer corners, split by a divider */
 .control-rail__button + .control-rail__button { --tab-divider-width: 1px; }
 
-/* the open tab sits over its neighbors */
-.control-rail__button.is-active { z-index: 1; }
-
 /* fillets curve the strip's ends and the open tab into the sidebar edge */
 .control-rail__button:is(:first-child, .is-active)::before,
 .control-rail__button:is(:last-child, .is-active)::after {
@@ -168,7 +165,9 @@
     outline-offset: 1px;
 }
 
+/* the open tab sits over its neighbors */
 .control-rail__button.is-active {
+    z-index: 1;
     color: var(--ohaz-yellow);
     box-shadow: inset -3px 0 0 var(--ohaz-yellow), 2px 2px 6px rgba(0, 0, 0, .22);
 }
@@ -176,15 +175,12 @@
 /* the open tab takes the sidebar's solid grey and covers its edge, so tab and menu read
    as one piece. once the sidebar is collapsed there's nothing to join */
 .control-shell:not(.is-collapsed) .control-rail__button.is-active {
-    margin-left: -1px;
-    /* no drop shadow: it would fall back onto the sidebar and show a dark seam */
-    box-shadow: inset -3px 0 0 var(--ohaz-yellow);
-}
-
-.control-shell:not(.is-collapsed) .control-rail__button.is-active {
     --tab-bg: var(--ohaz-grey);
     /* its divider takes its own grey, so nothing cuts between it and its top fillet */
     --tab-divider: var(--ohaz-grey);
+    margin-left: -1px;
+    /* no drop shadow: it would fall back onto the sidebar and show a dark seam */
+    box-shadow: inset -3px 0 0 var(--ohaz-yellow);
 }
 
 .control-rail__icon {
@@ -559,7 +555,8 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
     border-radius: calc(var(--ui-radius) - 1px);
 }
 
-.location-search__toggle i {
+.location-search__toggle i,
+.location-search__close i {
     display: block;
     margin: auto;
     font-size: 15px;
@@ -592,13 +589,6 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
 .mapboxgl-ctrl-top-left .location-search.is-expanded .location-search__close:hover,
 .mapboxgl-ctrl-top-left .location-search.is-expanded .location-search__close:focus-visible {
     opacity: 1;
-}
-
-.location-search__close i {
-    display: block;
-    margin: auto;
-    font-size: 15px;
-    line-height: 20px;
 }
 
 /* collapsed, only the toggle button shows; expanding reveals the input */
@@ -646,20 +636,17 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
     display: none !important;
 }
 
+/* Mapbox stacks bottom controls and inserts new ones first, so a row puts the IGL mark after its logo */
 .mapboxgl-ctrl-bottom-left {
     left: var(--panel-gap) !important;
     bottom: 0 !important;
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
 }
 
 .mapboxgl-ctrl-bottom-left .mapboxgl-ctrl {
     margin-left: 0;
-}
-
-/* Mapbox stacks bottom controls and inserts new ones first, so a row puts the IGL mark after its logo */
-.mapboxgl-ctrl-bottom-left {
-    display: flex;
-    align-items: flex-end;
-    gap: 10px;
 }
 
 /* about the height of the Mapbox lettering, which is shorter than its 23px box */
@@ -675,12 +662,6 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
 .mapboxgl-ctrl-bottom-left .igl-logo.is-moving {
     opacity: 0.35;
     transition-duration: 150ms;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .mapboxgl-ctrl-bottom-left .igl-logo {
-        transition: none;
-    }
 }
 
 .mapboxgl-ctrl-bottom-right {
@@ -720,6 +701,7 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
     .control-shell__collapse,
     .mapboxgl-ctrl-top-left,
     .mapboxgl-ctrl-bottom-left,
+    .mapboxgl-ctrl-bottom-left .igl-logo,
     .location-search,
     .location-search__close,
     .location-search div[class*="--SearchBox"] input {

@@ -121,7 +121,7 @@
     font: var(--sidebar-row-font);
 }
 
-.filter-panel__item:hover { background: rgba(255, 255, 255, .08); }
+.filter-panel__item:hover,
 .filter-panel__item:focus-visible { background: rgba(255, 255, 255, .08); }
 
 .filter-panel__item[aria-selected="true"] {
@@ -175,7 +175,6 @@
     .filter-panel__view.is-entering,
     .filter-panel__view.is-leaving {
         animation: none;
-        transition: none;
     }
 }
 
@@ -189,7 +188,6 @@
 
 .filter-panel__report-icon {
     flex: none;
-    color: #858585;
     cursor: pointer;
 }
 

@@ -22,7 +22,6 @@
     border: 1px solid #444;
     border-radius: var(--ui-radius, 10px);
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38);
-    font-family: "Clarity City", "Segoe UI", sans-serif;
 }
 
 .results-panel[hidden] {
@@ -519,16 +518,11 @@
     .results-panel {
         top: auto;
         left: var(--results-float-gap);
-        right: var(--results-float-gap);
         bottom: calc(var(--results-bottom-clearance) + var(--results-float-gap));
         width: auto;
-        height: auto;
         max-height: min(48vh, 380px);
         padding-bottom: env(safe-area-inset-bottom, 0px);
-        border: 1px solid #444;
         border-top: 4px solid var(--ohaz-yellow, #f8e109);
-        border-radius: var(--ui-radius, 10px);
-        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38);
     }
 
     .results-panel__handle {

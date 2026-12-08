@@ -127,10 +127,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .modal__dialog,
-    .modal__close,
-    .modal__button {
-        transition: none;
+    .modal__dialog {
         animation: none;
     }
 }

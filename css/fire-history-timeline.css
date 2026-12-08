@@ -20,7 +20,7 @@
     column-gap: 12px;
     row-gap: 6px;
     width: min(560px, calc(100% - 2 * var(--panel-gap)));
-    padding: 10px 16px 10px;
+    padding: 10px 16px;
     color: var(--control-chrome-text);
     background: var(--control-chrome-bg);
     -webkit-backdrop-filter: var(--overlay-backdrop);
