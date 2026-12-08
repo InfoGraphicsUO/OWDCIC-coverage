@@ -32,16 +32,18 @@ from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-import camera_inventory as inventory  # noqa: E402
-from camera_providers import PANO_OWNERS  # noqa: E402
-
 ROOT = Path(__file__).resolve().parents[1]
 BUILDERS = ROOT / 'scripts/data-builders'
 DIVISIONS = ROOT / 'data/source/divisions'
 
-METRICS = {'landAreaSqKm', 'cameraViewshedAreaSqKm', 'cameraViewshedCoveragePct', 'landMix', 'providerCoverage'}
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(BUILDERS))
+
+import camera_inventory as inventory  # noqa: E402
+from camera_providers import PANO_OWNERS  # noqa: E402
+from division_common import MIN_CLIPPED_AREA_SQKM, equal_area_transformer, pending_metrics  # noqa: E402
+
+METRICS = set(pending_metrics())
 # recomputed on every build, or service row ids that change without the boundary changing
 IGNORED_PROPERTIES = METRICS | {'labelPoint', 'sourceFeatureId'}
 # rebuilding an unchanged source can reorder vertices, so geometry counts as changed
@@ -153,10 +155,9 @@ def equal_area(geometry):
     """a GeoJSON dict or shapely geometry, repaired and projected to EPSG:5070 so areas come out in m²"""
     import numpy
     import shapely
-    from pyproj import Transformer
     from shapely.geometry import shape
 
-    transformer = Transformer.from_crs(4326, 5070, always_xy=True)
+    transformer = equal_area_transformer()
     geometry = shape(geometry) if isinstance(geometry, dict) else geometry
     # repaired first, since some source rings self-intersect
     return shapely.transform(geometry.buffer(0),
@@ -246,7 +247,6 @@ def qgis_built_changes() -> list[tuple[str, list[str]]]:
 
     spec = importlib.util.spec_from_file_location('utility_federal_land', BUILDERS / 'build-utility-federal-land.py')
     builder = importlib.util.module_from_spec(spec)
-    sys.path.insert(0, str(BUILDERS))
     spec.loader.exec_module(builder)
 
     def polygon(row):
@@ -257,7 +257,11 @@ def qgis_built_changes() -> list[tuple[str, list[str]]]:
     results = []
 
     rows, digest = builder.fetch(*builder.UTILITY_SOURCE)
-    utilities = {f"utility:{row['attributes']['BES_NUM']}": polygon(row).intersection(boundary) for row in rows if polygon(row)}
+    utilities = {
+        f"utility:{row['attributes']['BES_NUM']}": geom.intersection(boundary)
+        for row in rows
+        if (geom := polygon(row)) is not None
+    }
     results.append(('utility', area_changes('utility', utilities, digest)))
 
     rows, digest = builder.fetch(*builder.FEDERAL_SOURCE)
@@ -278,13 +282,14 @@ def area_changes(kind: str, rebuilt: dict, digest: str) -> list[str]:
     if committed['metadata'].get('sourceSha256') == digest:
         return []
     before = {feature['id']: feature for feature in committed['features']}
+    rebuilt_areas = {key: equal_area(geometry).area / 1e6 for key, geometry in rebuilt.items()}
     # clipping drops utilities with next to nothing in OR/WA, so only compare ones with real area
-    after = {key: geometry for key, geometry in rebuilt.items() if equal_area(geometry).area / 1e6 >= 10 or key in before}
+    after = {key: area for key, area in rebuilt_areas.items() if area >= MIN_CLIPPED_AREA_SQKM or key in before}
     changes = [f'added {key.split(":", 1)[1]}' for key in sorted(after.keys() - before.keys())]
     changes += [f"removed {before[key]['properties']['name']}" for key in sorted(before.keys() - after.keys())]
     for key in sorted(before.keys() & after.keys()):
         old_area = equal_area(before[key]['geometry']).area / 1e6
-        new_area = equal_area(after[key]).area / 1e6
+        new_area = after[key]
         # OGR and shapely repair a few rings differently, so allow a sliver more than the plain builders
         if abs(new_area - old_area) > max(MIN_CHANGE_SQKM, old_area * 1e-5):
             changes.append(f"{before[key]['properties']['name']}: area changed by {new_area - old_area:+,.1f} km²")
