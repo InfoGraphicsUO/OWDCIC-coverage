@@ -136,7 +136,6 @@ export const LAYER_IDS = Object.freeze({
   lookouts: 'standing-lookouts',
 });
 
-// legend row labels are the public ids for toggling layers from code
 // every sample viewshed image has a faded copy beside it, for viewsheds dimmed around a selected camera
 export function dimmedViewshedImage(src) {
   return src.replace(/\.png$/, '_dimmed.png');
@@ -144,7 +143,7 @@ export function dimmedViewshedImage(src) {
 
 // dimmed viewsheds also lose half their saturation, pulled toward their own grey so lightness holds
 // the dimmed sample images were made the same way, with ffmpeg's hue=s=0.5
-export const DIMMED_VIEWSHED_SATURATION = 0.5;
+const DIMMED_VIEWSHED_SATURATION = 0.5;
 
 export function greyedViewshedColor(hex) {
   // only plain #rrggbb colors are greyed; anything else passes through unchanged
@@ -157,6 +156,7 @@ export function greyedViewshedColor(hex) {
     .join('')}`;
 }
 
+// legend row labels are the public ids for toggling layers from code
 export const LEGEND_LAYERS = Object.freeze({
   cameras: 'Cameras',
   alertWestCameras: 'ALERTWest cameras',
@@ -222,7 +222,7 @@ export const DIVISION_OUTLINE_URLS = Object.freeze({
 // e.g. Federal land > National Forest > [All National Forests, Mt. Hood National Forest, ...]
 // and Federal land > US Wildland Fire Service > [All USWFS units, Blitzen River Unit, ...]
 // it only nests when the other group is shown too; otherwise it stays a group of its own
-export const NESTED_FILTER_TYPES = Object.freeze({
+const NESTED_FILTER_TYPES = Object.freeze({
   'national-forest': Object.freeze({ type: 'federal-land', option: 'federal-land:USFS' }),
   'wildland-fire-unit': Object.freeze({ type: 'federal-land', option: 'federal-land:DOI' }),
 });
@@ -241,6 +241,11 @@ export function layerPresetForFilter(filterType, presets = FILTER_LAYER_PRESETS)
 // names in the editable lists ignore case and stray spaces
 function normalizeName(name) {
   return `${name}`.trim().toLowerCase();
+}
+
+// the names an option can be listed by: its panel label, its full name, or its divisionId
+function optionNames(properties) {
+  return [properties?.label, properties?.name, properties?.divisionId].filter((name) => name != null);
 }
 
 // a group is blank when it is set to 'none', left empty, or lists no options
@@ -296,8 +301,7 @@ export function visibleFilterTypes(visibleFilters, types = FILTER_TYPES, warn = 
 // an option can be listed by its panel label, its full name, or its divisionId
 export function filterOptionIsVisible(type, properties) {
   if (!type.options) return true;
-  return [properties?.label, properties?.name, properties?.divisionId]
-    .some((name) => name != null && type.options.has(normalizeName(name)));
+  return optionNames(properties).some((name) => type.options.has(normalizeName(name)));
 }
 
 // position of an option in the editable list, so a listed group can keep its list order
@@ -305,8 +309,7 @@ export function filterOptionIsVisible(type, properties) {
 export function filterOptionRank(type, properties) {
   if (!type.options) return 0;
   const listed = [...type.options];
-  const ranks = [properties?.label, properties?.name, properties?.divisionId]
-    .filter((name) => name != null)
+  const ranks = optionNames(properties)
     .map((name) => listed.indexOf(normalizeName(name)))
     .filter((rank) => rank >= 0);
   return ranks.length ? Math.min(...ranks) : listed.length;
@@ -315,10 +318,7 @@ export function filterOptionRank(type, properties) {
 // listed option names that match no feature, so typos can be reported
 export function unmatchedFilterOptions(type, features) {
   if (!type.options) return [];
-  const known = new Set(features.flatMap(({ properties }) =>
-    [properties?.label, properties?.name, properties?.divisionId]
-      .filter((name) => name != null)
-      .map(normalizeName)));
+  const known = new Set(features.flatMap(({ properties }) => optionNames(properties).map(normalizeName)));
   return [...type.options].filter((name) => !known.has(name));
 }
 

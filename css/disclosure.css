@@ -1,6 +1,6 @@
 /* collapsible groups shared by the filter panel and the Layers tab, built by js/disclosure.js */
 .disclosure {
-    border-bottom: 1px solid var(--control-chrome-border, rgba(255, 255, 255, .18));
+    border-bottom: 1px solid var(--control-chrome-border);
 }
 
 .disclosure__toggle {
@@ -32,7 +32,7 @@
 
 .disclosure__toggle::after {
     content: "›";
-    color: var(--control-chrome-muted, rgba(255, 255, 255, .72));
+    color: var(--control-chrome-muted);
     font-size: 18px;
     font-weight: 400;
     transition: transform 150ms ease-in-out;

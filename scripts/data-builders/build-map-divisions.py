@@ -15,9 +15,9 @@ import json
 from pathlib import Path
 
 from shapely import coverage_is_valid, coverage_simplify, set_precision, simplify, to_geojson
-from shapely.geometry import MultiPolygon, Polygon, shape
+from shapely.geometry import MultiPolygon, shape
 
-from division_common import OUT as SOURCE, ROOT, write_collection
+from division_common import OUT as SOURCE, ROOT, extract_polygons, write_collection
 
 DEFAULT_OUTPUT = ROOT / "data" / "live" / "map-divisions"
 
@@ -38,9 +38,7 @@ def is_shared(feature: dict) -> bool:
 
 def polygonal(geometry):
     """drops the points and lines simplification can leave behind"""
-    parts = [part for part in getattr(geometry, "geoms", [geometry])
-             if isinstance(part, (Polygon, MultiPolygon)) and not part.is_empty]
-    polygons = [poly for part in parts for poly in getattr(part, "geoms", [part])]
+    polygons = extract_polygons(geometry)
     return MultiPolygon(polygons) if len(polygons) != 1 else polygons[0]
 
 
@@ -92,8 +90,7 @@ def main():
         before, after = path.stat().st_size, (args.output / path.name).stat().st_size
         print(f"{kind}: {before / 1e6:.1f} MB -> {after / 1e6:.1f} MB")
 
-    (args.output / "options.json").write_text(
-        json.dumps(options, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    write_collection(args.output / "options.json", options)
 
 
 if __name__ == "__main__": main()

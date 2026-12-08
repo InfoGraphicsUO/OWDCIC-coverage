@@ -1,7 +1,7 @@
 // camera to viewshed join must key on id or location, not only display names
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
-import { attachViewshedIds, camerasToGeoJSON, countPointsInGeometry, outsideApiSitesToCameras, providerSitesToCameras, windRingsInsideRight } from '../js/geojson-transform.js';
+import { attachViewshedIds, camerasToGeoJSON, countPointsInGeometry, featureBbox, outsideApiSitesToCameras, providerSitesToCameras, windRingsInsideRight } from '../js/geojson-transform.js';
 
 const manifest = JSON.parse(readFileSync(new URL('../data/live/alertwest-viewshed-manifest.json', import.meta.url), 'utf8'));
 const entry = (id) => manifest.viewsheds.find((item) => item.viewshed_id === id);
@@ -157,3 +157,12 @@ assert.deepEqual(
   assert.deepEqual(polygon.geometry.coordinates, [[...ccwSquare].reverse(), [...cwHole].reverse()]);
   assert.deepEqual(multi.geometry.coordinates, [[[...ccwSquare].reverse()]]);
 }
+
+// bounds come from a usable bbox first, then from every position at any nesting depth
+assert.deepEqual(featureBbox({ bbox: ['-124', '42', '-116', '49'] }), [-124, 42, -116, 49]);
+assert.deepEqual(featureBbox({
+  bbox: [1, 2, 3],
+  geometry: { type: 'MultiPolygon', coordinates: [[[[-122, 44], [-121, 45], [NaN, 50], [-122, 44]]], [[[-120, 43], [-119.5, 43.5], [-120, 43]]]] },
+}), [-122, 43, -119.5, 45]);
+assert.equal(featureBbox({ geometry: { type: 'Polygon', coordinates: [] } }), null);
+assert.equal(featureBbox(null), null);

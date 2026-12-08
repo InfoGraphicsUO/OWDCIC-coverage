@@ -5,7 +5,7 @@
     min-height: 0;
     height: 100%;
     padding: 0 0 8px;
-    color: var(--control-chrome-text, #fff);
+    color: var(--control-chrome-text);
 }
 
 .filter-panel__header {
@@ -43,13 +43,13 @@
 
 .filter-panel__back.is-visible { display: inline-flex; }
 .filter-panel__back:hover,
-.filter-panel__back:focus-visible { color: var(--ohaz-yellow, #f8e109); }
+.filter-panel__back:focus-visible { color: var(--ohaz-yellow); }
 
 .filter-panel__status {
     grid-area: 2 / 1;
     min-height: 0;
     margin: 0 16px 8px;
-    color: var(--control-chrome-muted, rgba(255, 255, 255, .72));
+    color: var(--control-chrome-muted);
     font-size: 13px;
 }
 
@@ -101,7 +101,7 @@
     min-height: 0;
     flex: 1;
     overflow: auto;
-    border-top: 1px solid var(--control-chrome-border, rgba(255, 255, 255, .18));
+    border-top: 1px solid var(--control-chrome-border);
     overscroll-behavior: contain;
 }
 
@@ -115,13 +115,13 @@
     color: inherit;
     background: transparent;
     border: 0;
-    border-bottom: 1px solid var(--control-chrome-border, rgba(255, 255, 255, .18));
+    border-bottom: 1px solid var(--control-chrome-border);
     cursor: pointer;
     text-align: left;
     font: var(--sidebar-row-font);
 }
 
-.filter-panel__item:hover { background: rgba(255, 255, 255, .08); }
+.filter-panel__item:hover,
 .filter-panel__item:focus-visible { background: rgba(255, 255, 255, .08); }
 
 .filter-panel__item[aria-selected="true"] {
@@ -131,7 +131,7 @@
 
 .filter-panel__item--step::after {
     content: "→";
-    color: var(--control-chrome-muted, rgba(255, 255, 255, .72));
+    color: var(--control-chrome-muted);
     font-weight: 400;
 }
 
@@ -140,7 +140,7 @@
 .filter-panel__item-meta {
     display: block;
     margin-top: 3px;
-    color: var(--control-chrome-muted, rgba(255, 255, 255, .72));
+    color: var(--control-chrome-muted);
     font-size: 12px;
     font-weight: 500;
 }
@@ -175,7 +175,6 @@
     .filter-panel__view.is-entering,
     .filter-panel__view.is-leaving {
         animation: none;
-        transition: none;
     }
 }
 
@@ -189,7 +188,6 @@
 
 .filter-panel__report-icon {
     flex: none;
-    color: #858585;
     cursor: pointer;
 }
 

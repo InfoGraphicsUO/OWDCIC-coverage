@@ -14,19 +14,20 @@ scripts/build-selection-metrics.py is run with --only wildland-fire-unit
 from __future__ import annotations
 
 import json
-import re
 
 from shapely import coverage_simplify, set_precision
 from shapely.geometry import mapping, shape
-from shapely.ops import unary_union
 
 from division_common import (
     OUT,
     ROOT,
     arcgis_query,
+    combined_feature,
+    division_feature,
     feature_collection,
-    pending_metrics,
+    geojson_params,
     repaired_geometry,
+    slug,
     write_collection,
 )
 
@@ -37,15 +38,7 @@ QUERY = (
 )
 # the Northwest geographic area holds every OR/WA unit; neighboring areas only
 # touch the state lines with a few km² of edge slivers
-PARAMS = {
-    "where": "GACode = 'NW'",
-    "outFields": "UnitName,GAName,GACode,GlobalID",
-    "orderByFields": "UnitName",
-    "returnGeometry": "true",
-    "outSR": "4326",
-    "geometryPrecision": "5",
-    "f": "geojson",
-}
+PARAMS = geojson_params("UnitName,GAName,GACode,GlobalID", "UnitName", where="GACode = 'NW'")
 EXPECTED_UNITS = 8
 # the whole unit boundaries the map outlines; not a division, so it stays out of
 # data/source/divisions/ and the metrics and option builds
@@ -55,31 +48,6 @@ OUTLINE_TOLERANCE = 0.0001
 OUTLINE_PRECISION = 1e-5
 INTERIOR_ID = "federal-land:DOI"
 ALL_UNITS_NAME = "All USWFS units"
-
-
-def slug(name: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
-
-
-def division_feature(division_id: str, name: str, source_id: str, geometry, **extra) -> dict:
-    # a point guaranteed to fall inside the unit, unlike a bbox center
-    label_point = geometry.representative_point()
-    return {
-        "type": "Feature",
-        "id": division_id,
-        "geometry": mapping(geometry),
-        "bbox": list(geometry.bounds),
-        "properties": {
-            "divisionId": division_id,
-            "divisionType": DIVISION_TYPE,
-            "name": name,
-            "label": name,
-            "labelPoint": [round(label_point.x, 5), round(label_point.y, 5)],
-            "sourceFeatureId": source_id,
-            **pending_metrics(),
-            **extra,
-        },
-    }
 
 
 def unit_state(geometry, states: dict) -> str | None:
@@ -122,8 +90,10 @@ def main():
         division_id = f"{DIVISION_TYPE}:{slug(name)}"
         boundary = repaired_geometry(row["geometry"])
         land = repaired_geometry(mapping(boundary.intersection(interior)))
-        units.append(division_feature(division_id, name, properties["GlobalID"],
-                                      land, state=unit_state(land, states)))
+        units.append(division_feature(
+            DIVISION_TYPE, division_id, name, properties["GlobalID"],
+            land, extra={"state": unit_state(land, states)},
+        ))
         boundaries.append((division_id, boundary))
 
     units.sort(key=lambda item: item["id"])
@@ -131,11 +101,9 @@ def main():
     if len({feature["id"] for feature in units}) != len(units):
         raise ValueError("USWFS unit names must be unique")
 
-    combined = repaired_geometry(mapping(unary_union([shape(item["geometry"]) for item in units])))
     # listed first; the page also pins it to the top of the option list
     features = [
-        division_feature(f"{DIVISION_TYPE}:all", ALL_UNITS_NAME, "all", combined,
-                         state=None, memberDivisionIds=[item["id"] for item in units]),
+        combined_feature(DIVISION_TYPE, ALL_UNITS_NAME, units, extra={"state": None}),
         *units,
     ]
     write_collection(OUT / f"{DIVISION_TYPE}.geojson", feature_collection(

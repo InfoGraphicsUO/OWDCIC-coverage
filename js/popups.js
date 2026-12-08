@@ -177,13 +177,13 @@ class FeaturePopup {
   enableDismissal() {
     this.element
       .querySelector('.feature-popup__close')
-      .addEventListener('click', this.handleCloseClick);
+      .addEventListener('click', this.handleDismiss);
 
     // wait for the feature click to finish before map clicks can dismiss it
     this.mapClickTimer = window.setTimeout(() => {
       this.map
         .getCanvasContainer()
-        .addEventListener('click', this.handleMapClick, { capture: true });
+        .addEventListener('click', this.handleDismiss, { capture: true });
     }, 0);
   }
 
@@ -192,7 +192,7 @@ class FeaturePopup {
     window.clearTimeout(this.mapClickTimer);
     this.map
       .getCanvasContainer()
-      .removeEventListener('click', this.handleMapClick, { capture: true });
+      .removeEventListener('click', this.handleDismiss, { capture: true });
     this.map.off('move', this.schedulePositionUpdate);
     this.map.off('resize', this.schedulePositionUpdate);
     document.removeEventListener('keydown', this.handleKeyDown);
@@ -247,11 +247,7 @@ class FeaturePopup {
     });
   }
 
-  handleMapClick = () => {
-    this.close();
-  };
-
-  handleCloseClick = () => {
+  handleDismiss = () => {
     this.close();
   };
 
@@ -330,15 +326,12 @@ function clamp(value, minimum, maximum) {
 
 // cameras open the results panel on click, so hover only identifies the camera
 function createCameraPreview({ name, state, county, owner, protectionDistrict, protectionUnit }, symbol) {
-  const popup = createPopupContainer(name || 'Camera', symbol);
-
-  const location = cameraLocation({ county, state });
-  if (location) popup.append(createMetaLine(location));
-  if (owner) popup.append(createMetaLine(`Owner: ${owner}`));
-  if (protectionDistrict) popup.append(createMetaLine(`Protection district: ${protectionDistrict}`));
-  if (protectionUnit) popup.append(createMetaLine(`Protection unit: ${protectionUnit}`));
-
-  return popup;
+  return createPopup(name || 'Camera', symbol, [
+    joinParts([county, state]),
+    owner && `Owner: ${owner}`,
+    protectionDistrict && `Protection district: ${protectionDistrict}`,
+    protectionUnit && `Protection unit: ${protectionUnit}`,
+  ]);
 }
 
 function createDigitizedCameraPopup({
@@ -349,25 +342,11 @@ function createDigitizedCameraPopup({
   siteType,
   cameraHeightFeet,
 }, symbol) {
-  const popup = createPopupContainer(name || 'Digitized camera', symbol);
-
-  const operatorStatus = [operator, status].filter(Boolean).join(' · ');
-  if (operatorStatus) popup.append(createMetaLine(operatorStatus));
-
-  if (pointSourceName && pointSourceName !== name) {
-    popup.append(createMetaLine(`Location source: ${pointSourceName}`));
-  }
-
-  const siteDetails = [siteType, cameraHeightFeet && `${cameraHeightFeet} ft`]
-    .filter(Boolean)
-    .join(' · ');
-  if (siteDetails) popup.append(createMetaLine(siteDetails));
-
-  return popup;
-}
-
-function cameraLocation({ county, state }) {
-  return [county, state].filter(Boolean).join(', ');
+  return createPopup(name || 'Digitized camera', symbol, [
+    joinParts([operator, status], ' · '),
+    pointSourceName && pointSourceName !== name && `Location source: ${pointSourceName}`,
+    joinParts([siteType, cameraHeightFeet && `${cameraHeightFeet} ft`], ' · '),
+  ]);
 }
 
 function createFirePopup(properties, symbol) {
@@ -377,69 +356,47 @@ function createFirePopup(properties, symbol) {
     properties.poly_IncidentName ||
     properties.attr_IncidentName ||
     'Fire';
-  const popup = createPopupContainer(title, symbol);
-
   const acres = formatNumber(
     properties.acres ?? properties.IncidentSize ?? properties.poly_GISAcres,
     ACRES_FORMAT
   );
-
-  if (acres != null) popup.append(createMetaLine(`${acres} acres`));
-
   const contained = formatNumber(
     properties.PercentContained ?? properties.attr_PercentContained,
     INTEGER_FORMAT
   );
 
-  if (contained != null) popup.append(createMetaLine(`${contained}% contained`));
-
-  const location = [
-    properties.POOCounty || properties.attr_POOCounty,
-    formatState(properties.POOState || properties.attr_POOState),
-  ]
-    .filter(Boolean)
-    .join(', ');
-  if (location) popup.append(createMetaLine(location));
-
-  return popup;
+  return createPopup(title, symbol, [
+    acres != null && `${acres} acres`,
+    contained != null && `${contained}% contained`,
+    joinParts([
+      properties.POOCounty || properties.attr_POOCounty,
+      formatState(properties.POOState || properties.attr_POOState),
+    ]),
+  ]);
 }
 
 function createFireHistoryPopup(properties, symbol) {
-  const popup = createPopupContainer(properties.name || 'Unnamed fire', symbol);
-
   // ignitions carry a discovery date, perimeters only their year
   const date = properties.date ? DATE_FORMAT.format(new Date(`${properties.date}T12:00:00`)) : null;
-  if (date) popup.append(createMetaLine(`Discovered ${date}`));
-  else if (properties.year) popup.append(createMetaLine(`Burned in ${properties.year}`));
-
   const acres = formatNumber(properties.acres, ACRES_FORMAT);
-  if (acres != null) popup.append(createMetaLine(`${acres} acres`));
 
-  if (properties.cause) popup.append(createMetaLine(`Cause: ${properties.cause}`));
-
-  return popup;
+  return createPopup(properties.name || 'Unnamed fire', symbol, [
+    date ? `Discovered ${date}` : properties.year && `Burned in ${properties.year}`,
+    acres != null && `${acres} acres`,
+    properties.cause && `Cause: ${properties.cause}`,
+  ]);
 }
 
 function createLookoutPopup(properties, symbol) {
-  const popup = createPopupContainer(properties.name || 'Lookout', symbol);
-
-  const location = [properties.County, properties.State].filter(Boolean).join(', ');
-  if (location) popup.append(createMetaLine(location));
-
-  const details = [properties.Type, properties.Status].filter(Boolean).join(' · ');
-  if (details) popup.append(createMetaLine(details));
-
-  const nhlr = properties['NHLR/FFLOS'];
-  if (nhlr) popup.append(createMetaLine(nhlr));
-
-  return popup;
+  return createPopup(properties.name || 'Lookout', symbol, [
+    joinParts([properties.County, properties.State]),
+    joinParts([properties.Type, properties.Status], ' · '),
+    properties['NHLR/FFLOS'],
+  ]);
 }
 
 function createTransmissionLinePopup(properties, symbol) {
-  const popup = createPopupContainer('Transmission line', symbol);
-
   const owner = availableText(properties.OWNER);
-  if (owner) popup.append(createMetaLine(`Owner: ${owner}`));
 
   // the source marks an unknown voltage with a negative placeholder
   const voltage = Number(properties.VOLTAGE) > 0
@@ -448,22 +405,19 @@ function createTransmissionLinePopup(properties, symbol) {
   // TYPE reads like "AC; OVERHEAD"
   const type = availableText(properties.TYPE)?.replace(/;\s*/g, ', ').toLowerCase()
     .replace(/\b[ad]c\b/, (current) => current.toUpperCase());
-  const details = [voltage, type].filter(Boolean).join(' · ');
-  if (details) popup.append(createMetaLine(details));
 
   // unnamed ends carry generated ids like TAP123456 or UNKNOWN123456
   const substations = [properties.SUB_1, properties.SUB_2]
     .map(availableText)
     .filter((name) => name && !/^(TAP|UNKNOWN)\d+$/.test(name));
-  if (substations.length) {
-    const label = substations.length > 1 ? 'Substations' : 'Substation';
-    popup.append(createMetaLine(`${label}: ${substations.join(' to ')}`));
-  }
-
   const status = availableText(properties.STATUS);
-  if (status) popup.append(createMetaLine(`Status: ${status.toLowerCase()}`));
 
-  return popup;
+  return createPopup('Transmission line', symbol, [
+    owner && `Owner: ${owner}`,
+    joinParts([voltage, type], ' · '),
+    substations.length && `${substations.length > 1 ? 'Substations' : 'Substation'}: ${substations.join(' to ')}`,
+    status && `Status: ${status.toLowerCase()}`,
+  ]);
 }
 
 // the transmission line source writes NOT AVAILABLE where a value is unknown
@@ -473,23 +427,21 @@ function availableText(value) {
 }
 
 function createPrescribedPopup(properties, symbol, { hover = false } = {}) {
-  const popup = createPopupContainer(properties.name || 'Prescribed fire', symbol);
-
   const acres = formatNumber(properties.acreage, ACRES_FORMAT);
-  if (acres != null) popup.append(createMetaLine(`${acres} target acres`));
-
   const startDate = formatArcGISDate(properties.prescribed_date_start);
-  if (startDate) popup.append(createMetaLine(`Scheduled: ${startDate}`));
+  const watchDutyUrl = getHttpsUrl(properties.watchduty_url);
 
   // a link cannot be reached in a tooltip that moves with the cursor
-  const watchDutyUrl = getHttpsUrl(properties.watchduty_url);
-  if (watchDutyUrl && hover) popup.append(createMetaLine('Click for the Watch Duty link'));
-  else if (watchDutyUrl) appendExternalLink(popup, watchDutyUrl, 'Open in Watch Duty');
-
+  const popup = createPopup(properties.name || 'Prescribed fire', symbol, [
+    acres != null && `${acres} target acres`,
+    startDate && `Scheduled: ${startDate}`,
+    watchDutyUrl && hover && 'Click for the Watch Duty link',
+  ]);
+  if (watchDutyUrl && !hover) appendExternalLink(popup, watchDutyUrl, 'Open in Watch Duty');
   return popup;
 }
 
-function createPopupContainer(titleText, symbol) {
+function createPopup(titleText, symbol, lines = []) {
   const popup = document.createElement('div');
   popup.className = 'cam-popup';
 
@@ -503,14 +455,20 @@ function createPopupContainer(titleText, symbol) {
   title.textContent = titleText;
   heading.append(title);
   popup.append(heading);
+
+  for (const text of lines) {
+    if (!text) continue;
+    const line = document.createElement('div');
+    line.className = 'cam-meta';
+    line.textContent = text;
+    popup.append(line);
+  }
+
   return popup;
 }
 
-function createMetaLine(text) {
-  const line = document.createElement('div');
-  line.className = 'cam-meta';
-  line.textContent = text;
-  return line;
+function joinParts(parts, separator = ', ') {
+  return parts.filter(Boolean).join(separator);
 }
 
 function appendExternalLink(container, href, text) {

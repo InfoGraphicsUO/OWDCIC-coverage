@@ -12,15 +12,15 @@ from __future__ import annotations
 
 import re
 
-from shapely.geometry import mapping, shape
-from shapely.ops import unary_union
-
 from division_common import (
     OUT,
     arcgis_query,
+    combined_feature,
+    division_feature,
     feature_collection,
-    pending_metrics,
+    geojson_params,
     repaired_geometry,
+    slug,
     write_collection,
 )
 
@@ -29,15 +29,7 @@ QUERY = (
     "https://services.arcgis.com/uUvqNMGPm7axC2dD/arcgis/rest/services/"
     "District_Boundaries/FeatureServer/1/query"
 )
-PARAMS = {
-    "where": "1=1",
-    "outFields": "OBJECTID,ODF_FPD",
-    "orderByFields": "ODF_FPD",
-    "returnGeometry": "true",
-    "outSR": "4326",
-    "geometryPrecision": "5",
-    "f": "geojson",
-}
+PARAMS = geojson_params("OBJECTID,ODF_FPD", "ODF_FPD")
 ALL_DISTRICTS_NAME = "All ODF districts"
 # forest protective associations already carry their own suffix in the source
 ASSOCIATION_SUFFIX = re.compile(r"\bFPA$")
@@ -49,43 +41,16 @@ def display_name(source_name: str) -> str:
     return name if ASSOCIATION_SUFFIX.search(name) else f"{name} District"
 
 
-def slug(source_name: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", source_name.lower()).strip("-")
-
-
-def division_feature(division_id: str, name: str, source_name: str, geometry, **extra) -> dict:
-    # a point guaranteed to fall inside the district, unlike a bbox center
-    label_point = geometry.representative_point()
-    return {
-        "type": "Feature",
-        "id": division_id,
-        "geometry": mapping(geometry),
-        "bbox": list(geometry.bounds),
-        "properties": {
-            "divisionId": division_id,
-            "divisionType": DIVISION_TYPE,
-            "name": name,
-            "label": name,
-            "labelPoint": [round(label_point.x, 5), round(label_point.y, 5)],
-            "state": "OR",
-            "sourceFeatureId": source_name,
-            **pending_metrics(),
-            **extra,
-        },
-    }
-
-
 def normalized_feature(feature: dict) -> dict:
     source_name = feature["properties"]["ODF_FPD"]
-    return division_feature(f"{DIVISION_TYPE}:{slug(source_name)}", display_name(source_name),
-                            source_name, repaired_geometry(feature["geometry"]))
-
-
-def combined_feature(districts: list[dict]) -> dict:
-    """the union of every district; the map highlights the members, not this shape"""
-    geometry = repaired_geometry(mapping(unary_union([shape(item["geometry"]) for item in districts])))
-    return division_feature(f"{DIVISION_TYPE}:all", ALL_DISTRICTS_NAME, "all",
-                            geometry, memberDivisionIds=[item["id"] for item in districts])
+    return division_feature(
+        DIVISION_TYPE,
+        f"{DIVISION_TYPE}:{slug(source_name)}",
+        display_name(source_name),
+        source_name,
+        repaired_geometry(feature["geometry"]),
+        state="OR",
+    )
 
 
 def main():
@@ -98,7 +63,7 @@ def main():
         raise ValueError("ODF district names must be unique")
 
     # listed first; the page also pins it to the top of the option list
-    features = [combined_feature(districts), *districts]
+    features = [combined_feature(DIVISION_TYPE, ALL_DISTRICTS_NAME, districts, state="OR"), *districts]
     write_collection(OUT / f"{DIVISION_TYPE}.geojson", feature_collection(
         DIVISION_TYPE,
         features,

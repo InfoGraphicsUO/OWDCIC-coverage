@@ -123,7 +123,7 @@ export function outsideApiSitesToCameras(sites) {
 }
 
 // live cameras sit within this distance of the viewshed site they were modeled from
-export const VIEWSHED_MATCH_RADIUS_M = 250;
+const VIEWSHED_MATCH_RADIUS_M = 250;
 
 // links live camera points to viewshed ids from manifest
 // join order: explicit ALERTWest site id, then nearest viewshed site within
@@ -278,6 +278,35 @@ export function filterGeoJSONByBounds(geojson, bounds) {
   return { type: 'FeatureCollection', features };
 }
 
+// [west, south, east, north] from a feature's bbox, or from its coordinates when it has none
+export function featureBbox(feature) {
+  const bbox = feature?.bbox;
+  if (Array.isArray(bbox) && bbox.length === 4 && bbox.every((value) => Number.isFinite(Number(value)))) {
+    return bbox.map(Number);
+  }
+
+  const bounds = [Infinity, Infinity, -Infinity, -Infinity];
+  const visit = (node) => {
+    if (!Array.isArray(node) || node.length === 0) return;
+    // a numeric first item marks a position; deeper arrays hold rings or polygons
+    if (typeof node[0] === 'number') {
+      const [lng, lat] = node;
+      // invalid pairs should not poison the running extrema
+      if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
+      bounds[0] = Math.min(bounds[0], lng);
+      bounds[1] = Math.min(bounds[1], lat);
+      bounds[2] = Math.max(bounds[2], lng);
+      bounds[3] = Math.max(bounds[3], lat);
+      return;
+    }
+
+    node.forEach(visit);
+  };
+
+  visit(feature?.geometry?.coordinates);
+  return bounds.every(Number.isFinite) ? bounds : null;
+}
+
 /**
  * returns Point coordinates or the first coordinate from a MultiPoint
  */
@@ -301,9 +330,7 @@ export function featurePoint(feature) {
  * returns [key, count] pairs, largest count first
  */
 export function countPointsInGeometry(geojson, geometry, keyOf) {
-  const polygons = geometry?.type === 'Polygon' ? [geometry.coordinates]
-    : geometry?.type === 'MultiPolygon' ? geometry.coordinates
-    : [];
+  const polygons = geometryPolygons(geometry);
   const counts = new Map();
 
   for (const feature of getFeatures(geojson)) {
@@ -320,9 +347,7 @@ export function countPointsInGeometry(geojson, geometry, keyOf) {
 // ring is on its right; a positive Mapbox line-offset then always draws into the polygon
 export function windRingsInsideRight(features) {
   for (const feature of features) {
-    const { type, coordinates } = feature?.geometry ?? {};
-    const polygons = type === 'Polygon' ? [coordinates] : type === 'MultiPolygon' ? coordinates : [];
-    for (const rings of polygons) {
+    for (const rings of geometryPolygons(feature?.geometry)) {
       rings?.forEach((ring, index) => {
         // shoelace sign: positive is counterclockwise in longitude and latitude
         const counterclockwise = signedRingArea(ring) > 0;
@@ -331,6 +356,13 @@ export function windRingsInsideRight(features) {
     }
   }
   return features;
+}
+
+// each polygon's rings, from a Polygon or MultiPolygon; other geometries have none
+function geometryPolygons(geometry) {
+  if (geometry?.type === 'Polygon') return [geometry.coordinates];
+  if (geometry?.type === 'MultiPolygon') return geometry.coordinates;
+  return [];
 }
 
 function signedRingArea(ring) {

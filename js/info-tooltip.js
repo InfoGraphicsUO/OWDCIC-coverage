@@ -135,6 +135,17 @@ const api = {
   },
 };
 
+/** button that opens the shared tooltip on hover and focus */
+export function createInfoButton(text, className = '') {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = className ? `info-button ${className}` : 'info-button';
+  button.dataset.tooltip = text;
+  button.setAttribute('aria-label', text);
+  button.innerHTML = '<i class="fa-regular fa-circle-info" aria-hidden="true"></i>';
+  return button;
+}
+
 /** delegated hover/focus tooltips for `.info-button` triggers inside `root` */
 export function attachInfoTooltip(root) {
   if (!document.body?.append) return noopTooltip;

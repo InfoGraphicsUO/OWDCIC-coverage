@@ -9,22 +9,22 @@ import csv
 from dataclasses import dataclass
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 
-from camera_providers import PROVIDER_LABELS, output_dir, sites_path
+from camera_providers import PROVIDER_LABELS, ROOT, WEB_PACKAGE, output_dir, sites_path
 from qgis_runtime import find_tippecanoe
 
-ROOT = Path(__file__).resolve().parents[1]
 DEM_TILES = ROOT / 'data/source/or-wa-dems-latest.csv'
 DEFAULT_DEMS = ROOT / 'data/source/dems'
 # where the DEMs lived before data/ was split into live and source folders
 LEGACY_DEMS = ROOT / 'data/dems'
-WEB_PACKAGE = 'mapbox/camera_viewsheds_web_epsg5070.gpkg'
 # where the GitHub CLI installs when a double-clicked launcher's PATH does not include it
-GH_LOCATIONS = (Path('/opt/homebrew/bin/gh'), Path('/usr/local/bin/gh'), Path('C:/Program Files/GitHub CLI/gh.exe'))
+GH_LOCATIONS = (Path('/opt/homebrew/bin/gh'), Path('/usr/local/bin/gh'),
+                Path(os.environ.get('ProgramFiles', 'C:/Program Files')) / 'GitHub CLI/gh.exe')
 BREW_LOCATIONS = (Path('/opt/homebrew/bin/brew'), Path('/usr/local/bin/brew'))
 # the DEMs take about 30 GB and the provider output folders a few more
 MIN_FREE_GB = 10
@@ -145,8 +145,12 @@ def dem_coverage_check(rows: list[dict], radius_miles: float) -> Check:
                  f'from apps.nationalmap.gov to {DEM_TILES.relative_to(ROOT)}.', blocks=('viewsheds',))
 
 
+def find_tool(name: str, locations: tuple[Path, ...]) -> str | None:
+    return shutil.which(name) or next((str(path) for path in locations if path.is_file()), None)
+
+
 def find_brew() -> str | None:
-    return shutil.which('brew') or next((str(path) for path in BREW_LOCATIONS if path.is_file()), None)
+    return find_tool('brew', BREW_LOCATIONS)
 
 
 def tippecanoe_check(platform: str = sys.platform) -> Check:
@@ -172,7 +176,7 @@ def tippecanoe_check(platform: str = sys.platform) -> Check:
 
 
 def find_gh() -> str | None:
-    return shutil.which('gh') or next((str(path) for path in GH_LOCATIONS if path.is_file()), None)
+    return find_tool('gh', GH_LOCATIONS)
 
 
 def gh_check() -> Check:

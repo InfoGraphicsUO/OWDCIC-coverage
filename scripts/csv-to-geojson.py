@@ -23,7 +23,7 @@ import re
 import sys
 from pathlib import Path
 
-from camera_providers import PANO_OWNERS, PROVIDERS, pano_owner, sites_path, viewshed_prefix
+from camera_providers import PANO_OWNERS, PROVIDERS, pano_owner, sites_path, slugify, viewshed_prefix
 
 HERE = Path(__file__).resolve().parent
 LIVE = HERE.parent / "data" / "live"
@@ -306,16 +306,16 @@ def csv_to_geojson(
     if not any(name and name.strip() for name in fieldnames):
         raise ValueError("CSV is empty or has no header")
 
-    lat_field = resolve_field(fieldnames, LAT_ALIASES, lat_column, "latitude", required=False)
-    lon_field = resolve_field(fieldnames, LON_ALIASES, lon_column, "longitude", required=False)
-    coord_field = resolve_field(fieldnames, COORD_ALIASES, None, "coordinates", required=False)
+    lat_field = resolve_field(fieldnames, LAT_ALIASES, lat_column, "latitude")
+    lon_field = resolve_field(fieldnames, LON_ALIASES, lon_column, "longitude")
+    coord_field = resolve_field(fieldnames, COORD_ALIASES, None, "coordinates")
 
     if not ((lat_field and lon_field) or coord_field):
         raise ValueError(
             "could not find latitude/longitude columns; pass --lat and --lon"
         )
 
-    name_field = resolve_field(fieldnames, NAME_ALIASES, name_column, "name", required=False)
+    name_field = resolve_field(fieldnames, NAME_ALIASES, name_column, "name")
     skip = {field for field in (lat_field, lon_field, coord_field) if field}
 
     features = []
@@ -613,11 +613,6 @@ def normalize_site_name(value) -> str:
     return re.sub(r"[^a-z0-9]+", "", str(value or "").lower())
 
 
-def slugify(value: str) -> str:
-    slug = "".join(character.lower() if character.isalnum() else "-" for character in value)
-    return "-".join(part for part in slug.split("-") if part)
-
-
 def distance_m(lon1: float, lat1: float, lon2: float, lat2: float) -> float:
     # equirectangular is accurate to well under a meter at these distances
     meters_per_degree = 111_320.0
@@ -668,18 +663,13 @@ def resolve_field(
     aliases: list[str],
     explicit: str | None,
     label: str,
-    *,
-    required: bool = True,
 ) -> str | None:
     if explicit:
         match = match_field(fieldnames, [explicit.strip().lower()])
         if match is None:
             raise ValueError(f"missing {label} column {explicit!r}")
         return match
-    match = match_field(fieldnames, aliases)
-    if match is None and required:
-        raise ValueError(f"missing {label} column (tried {', '.join(aliases)})")
-    return match
+    return match_field(fieldnames, aliases)
 
 
 def match_field(fieldnames: list[str], aliases: list[str]) -> str | None:

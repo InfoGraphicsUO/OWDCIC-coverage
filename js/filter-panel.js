@@ -421,7 +421,6 @@ export function initFilterPanel({
     selectType,
     reset,
     clearSelection,
-    currentType: () => activeType?.value ?? null,
     setClearEnabled(enabled) {
       clearButton.disabled = !enabled;
     },
@@ -648,11 +647,6 @@ const STATE_SPLIT_TYPES = new Set(['county', 'house', 'senate', 'us-house']);
 // these source labels carry state prefixes so similarly named districts stay distinct
 const STATE_LABEL_PREFIX = /^(OR|WA)\s•\s*(.+)$/;
 
-function displayOptionLabel(option) {
-  const parsed = parseStateLabel(option);
-  return parsed.displayLabel;
-}
-
 function searchResultOptionLabel(option, typeValue) {
   const parsed = parseStateLabel(option);
   if (!parsed.state || !STATE_SPLIT_TYPES.has(typeValue)) return parsed.displayLabel;
@@ -703,22 +697,33 @@ function setOptionLabel(button, label, item) {
   button.append(text, icon);
 }
 
-function renderItems(list, items, selectedValue, onChoose, { stepped = false } = {}) {
+function createOptionButton({ id, selected, focusable, stepped = false, onClick }) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.id = id;
+  button.className = stepped ? 'filter-panel__item filter-panel__item--step' : 'filter-panel__item';
+  button.setAttribute('role', 'option');
+  button.setAttribute('aria-selected', `${selected}`);
+
+  // keep one option in the tab order, preferring the current selection
+  button.tabIndex = focusable ? 0 : -1;
+  button.addEventListener('click', onClick);
+  return button;
+}
+
+function renderItems(list, items, selectedValue, onChoose) {
   // replace old nodes so indices and labels stay aligned with the current filtered array
   list.replaceChildren();
   items.forEach((item, index) => {
     const selected = `${item.value}` === `${selectedValue}`;
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.id = `${list.id}-option-${index}`;
-    button.className = stepped || item.opens ? 'filter-panel__item filter-panel__item--step' : 'filter-panel__item';
-    button.setAttribute('role', 'option');
-    button.setAttribute('aria-selected', `${selected}`);
-
-    // keep one option in the tab order, preferring the current selection
-    button.tabIndex = selected || (selectedValue == null && index === 0) ? 0 : -1;
+    const button = createOptionButton({
+      id: `${list.id}-option-${index}`,
+      selected,
+      focusable: selected || (selectedValue == null && index === 0),
+      stepped: Boolean(item.opens),
+      onClick: () => onChoose(item),
+    });
     setOptionLabel(button, item.displayLabel ?? item.label, item);
-    button.addEventListener('click', () => onChoose(item));
     list.append(button);
   });
 }
@@ -747,25 +752,19 @@ function renderTypeTree(list, types, selectedValue, openFolders, onChoose) {
 
   list.replaceChildren();
   let index = 0;
-  let firstFocusable = null;
   const build = (node, container) => {
     for (const entry of node.entries) {
       if (!entry.folder) {
         const selected = `${entry.type.value}` === `${selectedValue}`;
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.id = `${list.id}-option-${index}`;
+        const button = createOptionButton({
+          id: `${list.id}-option-${index}`,
+          selected,
+          focusable: selected || (selectedValue == null && index === 0),
+          stepped: true,
+          onClick: () => onChoose(entry.type),
+        });
         index += 1;
-        button.className = 'filter-panel__item filter-panel__item--step';
-        button.setAttribute('role', 'option');
-        button.setAttribute('aria-selected', `${selected}`);
-
-        // keep one option in the tab order, preferring the current selection
-        const focusable = selected || (selectedValue == null && !firstFocusable);
-        button.tabIndex = focusable ? 0 : -1;
-        if (focusable && !firstFocusable) firstFocusable = button;
         button.textContent = entry.type.label;
-        button.addEventListener('click', () => onChoose(entry.type));
         container.append(button);
         continue;
       }
@@ -797,19 +796,33 @@ function renderGroupedItems(list, items, selectedValue, onChoose, { query = '' }
 
   for (const item of items) {
     const parsed = parseStateLabel(item);
+    const entry = { ...item, displayLabel: parsed.displayLabel };
     if (item.group) {
       // named groups are added in the order their first option arrives
       if (!groups.has(item.group)) groups.set(item.group, []);
-      groups.get(item.group).push({ ...item, displayLabel: parsed.displayLabel });
+      groups.get(item.group).push(entry);
     } else if (parsed.state && groups.has(parsed.state)) {
-      groups.get(parsed.state).push({ ...item, displayLabel: parsed.displayLabel });
+      groups.get(parsed.state).push(entry);
     } else {
-      ungrouped.push({ ...item, displayLabel: parsed.displayLabel });
+      ungrouped.push(entry);
     }
   }
 
+  // one list-wide counter avoids duplicate ids across groups and trailing ungrouped rows
   let optionIndex = 0;
-  let firstFocusable = null;
+  const appendOption = (container, item) => {
+    const selected = `${item.value}` === `${selectedValue}`;
+    const button = createOptionButton({
+      id: `${list.id}-option-${optionIndex}`,
+      selected,
+      focusable: selected || (selectedValue == null && optionIndex === 0),
+      stepped: Boolean(item.opens),
+      onClick: () => onChoose(item),
+    });
+    optionIndex += 1;
+    setOptionLabel(button, item.displayLabel, item);
+    container.append(button);
+  };
 
   // keep state groups in a stable order even when one has no matches
   for (const [stateName, groupItems] of groups) {
@@ -828,50 +841,12 @@ function renderGroupedItems(list, items, selectedValue, onChoose, { query = '' }
       onToggle: (open) => groupExpandedState.set(stateName, open),
     });
 
-    for (const item of groupItems) {
-      const selected = `${item.value}` === `${selectedValue}`;
-      const button = document.createElement('button');
-      button.type = 'button';
-
-      // one list-wide counter avoids duplicate ids across the two state buckets
-      button.id = `${list.id}-option-${optionIndex}`;
-      optionIndex += 1;
-      button.className = item.opens ? 'filter-panel__item filter-panel__item--step' : 'filter-panel__item';
-      button.setAttribute('role', 'option');
-      button.setAttribute('aria-selected', `${selected}`);
-
-      // prefer the selected row, otherwise start tab navigation at the first option
-      const focusable = selected || (selectedValue == null && !firstFocusable);
-      button.tabIndex = focusable ? 0 : -1;
-      if (focusable && !firstFocusable) firstFocusable = button;
-      setOptionLabel(button, item.displayLabel, item);
-      button.addEventListener('click', () => onChoose(item));
-      group.items.append(button);
-    }
-
+    for (const item of groupItems) appendOption(group.items, item);
     list.append(group.element);
   }
 
-  for (const item of ungrouped) {
-    const selected = `${item.value}` === `${selectedValue}`;
-    const button = document.createElement('button');
-    button.type = 'button';
-
-    // continue the same id sequence after all named state groups
-    button.id = `${list.id}-option-${optionIndex}`;
-    optionIndex += 1;
-    button.className = item.opens ? 'filter-panel__item filter-panel__item--step' : 'filter-panel__item';
-    button.setAttribute('role', 'option');
-    button.setAttribute('aria-selected', `${selected}`);
-
-    // keep unknown or future state labels after the named buckets
-    const focusable = selected || (selectedValue == null && !firstFocusable);
-    button.tabIndex = focusable ? 0 : -1;
-    if (focusable && !firstFocusable) firstFocusable = button;
-    setOptionLabel(button, item.displayLabel, item);
-    button.addEventListener('click', () => onChoose(item));
-    list.append(button);
-  }
+  // keep unknown or future state labels after the named buckets
+  for (const item of ungrouped) appendOption(list, item);
 }
 
 // preserve each bucket choice while option rows rerender during search
@@ -881,18 +856,15 @@ function renderSearchResults(list, items, selectedValue, onChoose) {
   // search results can represent either a category drilldown or a direct option pick
   list.replaceChildren();
   items.forEach((item, index) => {
-    const selected = item.kind === 'option' && `${item.option.value}` === `${selectedValue}`;
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.id = `${list.id}-option-${index}`;
-    button.className = item.kind === 'type'
-      ? 'filter-panel__item filter-panel__item--step'
-      : 'filter-panel__item';
-    button.setAttribute('role', 'option');
-    button.setAttribute('aria-selected', `${selected}`);
-
     // selected state belongs only to an option hit in the current category
-    button.tabIndex = selected || (selectedValue == null && index === 0) ? 0 : -1;
+    const selected = item.kind === 'option' && `${item.option.value}` === `${selectedValue}`;
+    const button = createOptionButton({
+      id: `${list.id}-option-${index}`,
+      selected,
+      focusable: selected || (selectedValue == null && index === 0),
+      stepped: item.kind === 'type',
+      onClick: () => onChoose(item),
+    });
 
     const label = document.createElement('span');
     label.className = 'filter-panel__item-label';
@@ -907,7 +879,6 @@ function renderSearchResults(list, items, selectedValue, onChoose) {
       button.append(meta);
     }
 
-    button.addEventListener('click', () => onChoose(item));
     list.append(button);
   });
 }
@@ -921,7 +892,7 @@ const OPTION_SEARCH_ALIASES = {
 
 function optionMatchesQuery(option, query) {
   const label = `${option.label}`.toLowerCase();
-  const displayLabel = displayOptionLabel(option).toLowerCase();
+  const displayLabel = parseStateLabel(option).displayLabel.toLowerCase();
   const tokens = [label, displayLabel];
 
   // provider abbreviations arent in source labels, so add aliases only for those known names

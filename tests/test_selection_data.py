@@ -2,9 +2,14 @@
 import json
 import math
 from pathlib import Path
+import sys
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts' / 'data-builders'))
+
+import division_common  # noqa: E402
 KINDS = ('state', 'county', 'house', 'us-house', 'senate', 'utility',
          'national-forest', 'national-park', 'federal-land', 'tribal-land',
          'odf-protection-district', 'rfpa', 'wa-dnr-region',
@@ -109,42 +114,28 @@ class SelectionDataTests(unittest.TestCase):
         self.assertNotIn('exact', meta['coverageNote'].lower())
         self.assertEqual(meta['clippedTo'], 'data/source/or-wa-boundary.geojson')
 
-    def test_all_odf_districts_combines_every_district(self):
-        data = json.loads((ROOT / 'data/source/divisions/odf-protection-district.geojson').read_text())
+    def assert_combined_disjoint_members(self, kind: str, combined_name: str):
+        data = json.loads((ROOT / f'data/source/divisions/{kind}.geojson').read_text())
         combined = [f for f in data['features'] if 'memberDivisionIds' in f['properties']]
-        self.assertEqual([f['properties']['name'] for f in combined], ['All ODF districts'])
+        self.assertEqual([f['properties']['name'] for f in combined], [combined_name])
         members = [f for f in data['features'] if f not in combined]
         self.assertEqual(combined[0]['properties']['memberDivisionIds'], [f['id'] for f in members])
 
-        # districts do not overlap, so the union measures the same land as their sum
+        # members do not overlap, so the union measures the same land as their sum
         for key in ('landAreaSqKm', 'cameraViewshedAreaSqKm'):
             self.assertAlmostEqual(combined[0]['properties'][key],
                                    sum(f['properties'][key] for f in members), delta=0.1)
+        return members
+
+    def test_all_odf_districts_combines_every_district(self):
+        self.assert_combined_disjoint_members('odf-protection-district', 'All ODF districts')
 
     def test_all_rfpas_combines_every_association(self):
-        data = json.loads((ROOT / 'data/source/divisions/rfpa.geojson').read_text())
-        combined = [f for f in data['features'] if 'memberDivisionIds' in f['properties']]
-        self.assertEqual([f['properties']['name'] for f in combined], ['All RFPAs'])
-        members = [f for f in data['features'] if f not in combined]
-        self.assertEqual(combined[0]['properties']['memberDivisionIds'], [f['id'] for f in members])
+        members = self.assert_combined_disjoint_members('rfpa', 'All RFPAs')
         self.assertEqual(len({f['properties']['name'] for f in members}), len(members))
 
-        # associations do not overlap, so the union measures the same land as their sum
-        for key in ('landAreaSqKm', 'cameraViewshedAreaSqKm'):
-            self.assertAlmostEqual(combined[0]['properties'][key],
-                                   sum(f['properties'][key] for f in members), delta=0.1)
-
     def test_all_wa_dnr_regions_combines_every_region(self):
-        data = json.loads((ROOT / 'data/source/divisions/wa-dnr-region.geojson').read_text())
-        combined = [f for f in data['features'] if 'memberDivisionIds' in f['properties']]
-        self.assertEqual([f['properties']['name'] for f in combined], ['All WA DNR regions'])
-        members = [f for f in data['features'] if f not in combined]
-        self.assertEqual(combined[0]['properties']['memberDivisionIds'], [f['id'] for f in members])
-
-        # regions do not overlap, so the union measures the same land as their sum
-        for key in ('landAreaSqKm', 'cameraViewshedAreaSqKm'):
-            self.assertAlmostEqual(combined[0]['properties'][key],
-                                   sum(f['properties'][key] for f in members), delta=0.1)
+        self.assert_combined_disjoint_members('wa-dnr-region', 'All WA DNR regions')
 
     def test_all_national_forests_combines_every_forest(self):
         data = json.loads((ROOT / 'data/source/divisions/national-forest.geojson').read_text())
@@ -262,6 +253,73 @@ class SelectionDataTests(unittest.TestCase):
                                  [(f['id'], f['properties']) for f in full])
                 self.assertEqual([entry['divisionId'] for entry in options[kind]],
                                  [f['properties']['divisionId'] for f in full])
+
+
+class DivisionCommonTests(unittest.TestCase):
+    def test_slug_and_geojson_params_preserve_expected_format(self):
+        self.assertEqual(division_common.slug('Central Oregon / East'), 'central-oregon-east')
+        self.assertEqual(division_common.slug('  NW-Unit_01  '), 'nw-unit-01')
+        params = division_common.geojson_params('OBJECTID,NAME', 'NAME', where="GACode = 'NW'")
+        self.assertEqual(list(params.keys()), [
+            'where', 'outFields', 'orderByFields', 'returnGeometry', 'outSR', 'geometryPrecision', 'f',
+        ])
+        self.assertEqual(params['where'], "GACode = 'NW'")
+        self.assertEqual(params['f'], 'geojson')
+
+    def test_polygon_coords_and_point_in_ring(self):
+        ring = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0], [0.0, 0.0]]
+        self.assertEqual(division_common.polygon_coords({'type': 'Polygon', 'coordinates': [ring]}), [[ring]])
+        self.assertEqual(division_common.polygon_coords({'type': 'MultiPolygon', 'coordinates': [[ring]]}), [[ring]])
+        self.assertTrue(division_common.point_in_ring((5.0, 5.0), ring))
+        self.assertFalse(division_common.point_in_ring((15.0, 5.0), ring))
+
+    def test_arcgis_post_query_retries_transient_errors(self):
+        class FakeResponse:
+            def __init__(self, payload):
+                self._payload = payload
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                return json.dumps(self._payload).encode()
+
+        calls = []
+
+        def fake_urlopen(request, timeout=0):
+            calls.append((request.full_url, request.data, timeout))
+            if len(calls) == 1:
+                raise OSError('temporary drop')
+            return FakeResponse({'features': [{'id': 1}]})
+
+        with mock.patch.object(division_common, 'urlopen', side_effect=fake_urlopen), \
+                mock.patch.object(division_common.time, 'sleep') as sleep:
+            result = division_common.arcgis_post_query('https://example.test/query', {'where': '1=1'})
+
+        self.assertEqual(result, {'features': [{'id': 1}]})
+        self.assertEqual(len(calls), 2)
+        sleep.assert_called_once_with(1)
+
+    @unittest.skipIf(shape is None, 'QGIS Shapely runtime not available')
+    def test_division_and_combined_feature_preserve_property_order(self):
+        from shapely.geometry import box
+
+        first = division_common.division_feature('test-type', 'test-type:a', 'A', 'src-a', box(0, 0, 1, 1), state='OR')
+        second = division_common.division_feature('test-type', 'test-type:b', 'B', 'src-b', box(1, 0, 2, 1), state='OR')
+        combined = division_common.combined_feature('test-type', 'All test', [first, second], state='OR')
+        self.assertEqual(list(combined['properties'].keys()), [
+            'divisionId', 'divisionType', 'name', 'label', 'labelPoint', 'state', 'sourceFeatureId',
+            'landAreaSqKm', 'cameraViewshedAreaSqKm', 'cameraViewshedCoveragePct', 'landMix', 'providerCoverage',
+            'memberDivisionIds',
+        ])
+        self.assertEqual(combined['properties']['memberDivisionIds'], ['test-type:a', 'test-type:b'])
+
+        # wildland-fire-unit places state after pending_metrics via extra
+        unit = division_common.division_feature('wildland-fire-unit', 'wildland-fire-unit:u', 'U', 'gid', box(0, 0, 1, 1), extra={'state': 'WA'})
+        self.assertEqual(list(unit['properties'].keys())[-1], 'state')
 
 
 if __name__ == '__main__':

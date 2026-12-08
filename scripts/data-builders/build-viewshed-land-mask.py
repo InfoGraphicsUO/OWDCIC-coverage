@@ -6,13 +6,11 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-from urllib.parse import urlencode
-from urllib.request import urlopen
 
 from osgeo import ogr
 
+from division_common import ROOT as PROJECT_ROOT, arcgis_query
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OUTPUT = PROJECT_ROOT / "data/source/pacific-northwest-land-mask.geojson"
 SOURCE_LAYER = (
     "https://services.arcgis.com/P3ePLMYs2RVChkJx/ArcGIS/rest/services/"
@@ -33,7 +31,8 @@ def parse_args() -> argparse.Namespace:
 
 def fetch_country_features() -> list[dict]:
     """downloads matching US and Canadian land geometries"""
-    query = urlencode(
+    payload, _, _ = arcgis_query(
+        f"{SOURCE_LAYER}/query",
         {
             "where": "ISO IN ('US','CA')",
             "outFields": "ISO,COUNTRY",
@@ -41,11 +40,9 @@ def fetch_country_features() -> list[dict]:
             "outSR": "4326",
             "geometryPrecision": "6",
             "f": "geojson",
-        }
+        },
+        timeout=60,
     )
-
-    with urlopen(f"{SOURCE_LAYER}/query?{query}", timeout=60) as response:
-        payload = json.load(response)
 
     features = payload.get("features", [])
     if len(features) != 2:

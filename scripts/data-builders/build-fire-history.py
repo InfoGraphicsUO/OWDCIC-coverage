@@ -13,11 +13,9 @@ import argparse
 from datetime import datetime, timezone
 import json
 from pathlib import Path
-import time
-from urllib.parse import urlencode
-from urllib.request import Request, urlopen
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+from division_common import REGION_BOUNDS, ROOT as PROJECT_ROOT, arcgis_post_query, point_in_ring, polygon_coords
+
 SERVICES = 'https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services'
 HISTORY_URL = f'{SERVICES}/InterAgencyFirePerimeterHistory_All_Years_View/FeatureServer/0/query'
 PERIMETERS_URL = f'{SERVICES}/WFIGS_Interagency_Perimeters/FeatureServer/0/query'
@@ -36,29 +34,10 @@ LAST_HISTORY_YEAR = 2019
 # maps them, so keeping them would make fire activity look like it jumped in 2020
 MIN_ACRES = 100
 
-# matches REGION_DATA_BOUNDS in js/config.js
-REGION_BOUNDS = (-124.85, 41.99, -116.4, 49.01)
 # degrees; about 100 m of simplification and 10 m of precision keeps the file small
 MAX_OFFSET = '0.001'
 PRECISION = '4'
 PAGE_SIZE = 500
-
-
-def query(url: str, params: dict) -> dict:
-    body = urlencode({'f': 'geojson', **params}).encode()
-    # the service drops requests now and then, so retry with 1, 2, 4, 8 s waits
-    for attempt in range(5):
-        try:
-            with urlopen(Request(url, body), timeout=180) as response:
-                result = json.load(response)
-            if 'error' in result:
-                raise RuntimeError(result['error'])
-            return result
-        except Exception:
-            if attempt == 4:
-                raise
-            time.sleep(2 ** attempt)
-    raise AssertionError('unreachable')
 
 
 def fetch_all(url: str, where: str, fields: list[str], polygons: bool) -> list[dict]:
@@ -81,7 +60,7 @@ def fetch_all(url: str, where: str, fields: list[str], polygons: bool) -> list[d
 
     features: list[dict] = []
     while True:
-        page = query(url, {**params, 'resultOffset': str(len(features))})['features']
+        page = arcgis_post_query(url, {**params, 'resultOffset': str(len(features))})['features']
         features.extend(page)
         if len(page) < PAGE_SIZE:
             return features
@@ -95,20 +74,13 @@ def load_states() -> list[list[list[list[float]]]]:
     for feature in region['features']:
         if feature['properties'].get('STATE') not in STATE_IDS:
             continue
-        geometry = feature['geometry']
-        coords = geometry['coordinates']
-        polygons.extend([coords] if geometry['type'] == 'Polygon' else coords)
+        polygons.extend(polygon_coords(feature['geometry']))
     return polygons
 
 
 def point_in_rings(x: float, y: float, rings: list[list[list[float]]]) -> bool:
     # even-odd ray casting, so holes count as outside
-    inside = False
-    for ring in rings:
-        for (x1, y1), (x2, y2) in zip(ring, ring[1:]):
-            if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
-                inside = not inside
-    return inside
+    return sum(point_in_ring((x, y), ring) for ring in rings) % 2 == 1
 
 
 def in_states(points: list[list[float]], states: list) -> bool:
@@ -116,9 +88,7 @@ def in_states(points: list[list[float]], states: list) -> bool:
 
 
 def outer_points(geometry: dict) -> list[list[float]]:
-    coords = geometry['coordinates']
-    polygons = [coords] if geometry['type'] == 'Polygon' else coords
-    return [point for polygon in polygons for point in polygon[0]]
+    return [point for polygon in polygon_coords(geometry) for point in polygon[0]]
 
 
 def year_of(milliseconds: int | None) -> int | None:

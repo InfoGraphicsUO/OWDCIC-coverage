@@ -25,6 +25,15 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def style_fill(layer, fill: tuple[int, ...], stroke: tuple[int, ...], width: float) -> None:
+    from qgis.PyQt.QtGui import QColor
+
+    symbol = layer.renderer().symbol()
+    symbol.setColor(QColor(*fill))
+    symbol.symbolLayer(0).setStrokeColor(QColor(*stroke))
+    symbol.symbolLayer(0).setStrokeWidth(width)
+
+
 def configure_qgis(qgis_root: Path) -> QgisRuntime:
     runtime = qgis_runtime(qgis_root)
     os.environ.update(runtime.environment())
@@ -52,7 +61,6 @@ def main() -> int:
         raise FileNotFoundError(f"combined viewshed layer not found: {args.gpkg}")
 
     runtime = configure_qgis(args.qgis_app)
-    from qgis.PyQt.QtGui import QColor
     from qgis.core import (
         QgsApplication,
         QgsCoordinateReferenceSystem,
@@ -71,10 +79,7 @@ def main() -> int:
         project.clear()
         project.setCrs(QgsCoordinateReferenceSystem("EPSG:3857"))
 
-        coverage = None
-        individuals = None
-        exact = None
-        boundary = None
+        coverage = individuals = exact = boundary = None
 
         if args.boundary:
             boundary = QgsVectorLayer(
@@ -86,10 +91,7 @@ def main() -> int:
             if not boundary.isValid():
                 raise RuntimeError(f"QGIS could not load {args.boundary}")
 
-            boundary_symbol = boundary.renderer().symbol()
-            boundary_symbol.setColor(QColor(0, 0, 0, 0))
-            boundary_symbol.symbolLayer(0).setStrokeColor(QColor(190, 45, 45, 255))
-            boundary_symbol.symbolLayer(0).setStrokeWidth(0.7)
+            style_fill(boundary, (0, 0, 0, 0), (190, 45, 45, 255), 0.7)
 
         if args.web_gpkg:
             coverage = QgsVectorLayer(
@@ -106,15 +108,8 @@ def main() -> int:
             if not coverage.isValid() or not individuals.isValid():
                 raise RuntimeError(f"QGIS could not load {args.web_gpkg}")
 
-            coverage_symbol = coverage.renderer().symbol()
-            coverage_symbol.setColor(QColor(0, 164, 214, 88))
-            coverage_symbol.symbolLayer(0).setStrokeColor(QColor(0, 91, 127, 230))
-            coverage_symbol.symbolLayer(0).setStrokeWidth(0.45)
-
-            individual_symbol = individuals.renderer().symbol()
-            individual_symbol.setColor(QColor(248, 225, 9, 45))
-            individual_symbol.symbolLayer(0).setStrokeColor(QColor(248, 225, 9, 210))
-            individual_symbol.symbolLayer(0).setStrokeWidth(0.65)
+            style_fill(coverage, (0, 164, 214, 88), (0, 91, 127, 230), 0.45)
+            style_fill(individuals, (248, 225, 9, 45), (248, 225, 9, 210), 0.65)
 
         if args.gpkg:
             exact = QgsVectorLayer(
@@ -126,10 +121,7 @@ def main() -> int:
             if not exact.isValid():
                 raise RuntimeError(f"QGIS could not load {args.gpkg}")
 
-            exact_symbol = exact.renderer().symbol()
-            exact_symbol.setColor(QColor(0, 164, 214, 35))
-            exact_symbol.symbolLayer(0).setStrokeColor(QColor(0, 91, 127, 150))
-            exact_symbol.symbolLayer(0).setStrokeWidth(0.25)
+            style_fill(exact, (0, 164, 214, 35), (0, 91, 127, 150), 0.25)
 
         osm_uri = (
             "type=xyz&url=https://tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -153,12 +145,10 @@ def main() -> int:
         root = project.layerTreeRoot()
 
         if exact:
-            exact_node = root.insertLayer(0, exact)
-            exact_node.setItemVisibilityChecked(False)
+            root.insertLayer(0, exact).setItemVisibilityChecked(False)
 
         if individuals:
-            individual_node = root.insertLayer(0, individuals)
-            individual_node.setItemVisibilityChecked(False)
+            root.insertLayer(0, individuals).setItemVisibilityChecked(False)
 
         if coverage:
             root.insertLayer(0, coverage)

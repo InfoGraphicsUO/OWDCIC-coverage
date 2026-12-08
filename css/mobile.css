@@ -58,11 +58,6 @@
         text-overflow: ellipsis;
     }
 
-    .site-banner__region {
-        display: inline;
-        margin-left: 0.15em;
-    }
-
     .site-banner__about {
         flex: none;
         width: 44px;
@@ -124,7 +119,6 @@
     .control-menu__title {
         padding-top: 4px;
         padding-bottom: 12px;
-        font-size: 20px;
     }
 
     /* the collapse tab becomes a grab handle laid over the top of the sheet */
@@ -139,7 +133,6 @@
         height: var(--sheet-handle-height);
         padding-top: 9px;
         background: transparent;
-        border: 0;
         border-radius: var(--sheet-radius) var(--sheet-radius) 0 0;
         cursor: grab;
         touch-action: none;
@@ -214,7 +207,6 @@
         flex-direction: row;
         width: auto;
         padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
-        gap: 0;
         background: var(--ohaz-grey);
         border-top: 1px solid var(--control-chrome-border);
         transform: none;
@@ -226,7 +218,6 @@
         justify-content: center;
         gap: 4px;
         height: var(--tabbar-content-height);
-        margin: 0;
         padding: 4px 0 0;
         color: var(--control-chrome-muted);
         background-color: transparent;
@@ -242,19 +233,15 @@
     .control-rail__button::before,
     .control-rail__button::after { display: none; }
 
-    .control-rail__button:hover { background-color: transparent; }
-
     /* while the sheet is hidden no tab reads as open */
     .control-shell:not(.is-collapsed) .control-rail__button.is-active {
         color: var(--ohaz-yellow);
-        border: 0;
         box-shadow: inset 0 3px 0 var(--ohaz-yellow);
         margin: 0;
     }
 
     .control-shell.is-collapsed .control-rail__button.is-active {
         color: var(--control-chrome-muted);
-        border: 0;
         box-shadow: none;
     }
 
@@ -285,18 +272,17 @@
     .filter-panel__search input::-webkit-search-cancel-button { -webkit-appearance: none; }
 
     /* layers: rows switch on and off; the switch stands in for the selected tint */
-    .control-menu .legend-row:has(> input[type="checkbox"]:checked),
-    .control-menu .legend-group:has(input[type="checkbox"]:checked) {
+    .legend-row:has(> input[type="checkbox"]:checked),
+    .legend-group:has(input[type="checkbox"]:checked) {
         background: transparent;
         box-shadow: none;
     }
 
-    .control-menu .legend-group:has(input[type="checkbox"]:checked) .legend-group__children {
+    .legend-group:has(input[type="checkbox"]:checked) .legend-group__children {
         border-left-color: var(--control-chrome-border);
     }
 
-    .control-menu .legend-row input[type="checkbox"],
-    .control-menu .legend-group__parent input[type="checkbox"] {
+    .legend-row input[type="checkbox"] {
         order: 10;
         position: relative;
         flex: 0 0 var(--switch-width);
@@ -308,8 +294,7 @@
         appearance: none;
     }
 
-    .control-menu .legend-row input[type="checkbox"]::after,
-    .control-menu .legend-group__parent input[type="checkbox"]::after {
+    .legend-row input[type="checkbox"]::after {
         content: "";
         position: absolute;
         top: 3px;
@@ -322,33 +307,28 @@
         transition: transform 160ms ease;
     }
 
-    .control-menu .legend-row input[type="checkbox"]:checked,
-    .control-menu .legend-group__parent input[type="checkbox"]:checked {
+    .legend-row input[type="checkbox"]:checked {
         background: var(--ohaz-yellow);
     }
 
-    .control-menu .legend-row input[type="checkbox"]:checked::after,
-    .control-menu .legend-group__parent input[type="checkbox"]:checked::after {
+    .legend-row input[type="checkbox"]:checked::after {
         transform: translateX(calc(var(--switch-width) - var(--switch-height)));
     }
 
-    .control-menu .legend-row input[type="checkbox"]:indeterminate {
+    .legend-row input[type="checkbox"]:indeterminate {
         background: color-mix(in srgb, var(--ohaz-yellow) 50%, transparent);
     }
 
-    .control-menu .legend-row input[type="checkbox"]:indeterminate::after {
+    .legend-row input[type="checkbox"]:indeterminate::after {
         transform: translateX(calc((var(--switch-width) - var(--switch-height)) / 2));
     }
 
-    .control-menu .legend-group__children { margin-left: 16px; }
+    .legend-group__children { margin-left: 16px; }
 
-    .control-menu .legend-group__child {
-        padding-left: 16px;
-        padding-right: 16px;
-    }
+    .legend-group__child { padding-left: 16px; }
 
     /* the info dot stays small but takes a fingertip sized tap */
-    .control-menu .legend-info {
+    .legend-info {
         width: 32px;
         height: 32px;
         margin: -8px 0;
@@ -356,7 +336,7 @@
     }
 
     /* the symbology switch also gets a taller tap area without growing its row */
-    .control-menu .legend-switch {
+    .legend-switch {
         padding: 10px 0;
         margin: -10px 0 -10px auto;
     }
@@ -407,8 +387,6 @@
         align-items: flex-end;
         transform: none;
     }
-
-    .mapboxgl-ctrl-top-left .mapboxgl-ctrl { margin-bottom: var(--panel-gap); }
 
     .mapboxgl-ctrl-top-left .mapboxgl-ctrl-group button {
         width: 40px;
@@ -526,9 +504,6 @@
         font-size: 12px;
         text-align: left;
     }
-
-    /* popups open over the compass and home buttons rather than under them */
-    .mapboxgl-popup { z-index: 3; }
 
     .feature-popup__close {
         top: 2px;

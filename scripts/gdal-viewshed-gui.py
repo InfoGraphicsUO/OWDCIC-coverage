@@ -68,7 +68,7 @@ except ImportError:
         QWidget,
     )
 
-from camera_providers import PROVIDER_LABELS, output_dir, sites_path
+from camera_providers import EXACT_PACKAGE, PROVIDER_LABELS, ROOT as PROJECT_ROOT, WEB_PACKAGE, output_dir, sites_path
 from qgis_runtime import default_jobs, default_qgis_root, find_tippecanoe, physical_memory_bytes, qgis_runtime
 import run_errors
 import setup_checks
@@ -89,9 +89,10 @@ MESSAGE_YES = qt_enum(QMessageBox, "StandardButton", "Yes")
 PROCESS_FAILED_TO_START = qt_enum(QProcess, "ProcessError", "FailedToStart")
 MESSAGE_CANCEL = qt_enum(QMessageBox, "StandardButton", "Cancel")
 MESSAGE_ACCEPT_ROLE = qt_enum(QMessageBox, "ButtonRole", "AcceptRole")
+FIELDS_GROW = qt_enum(QFormLayout, "FieldGrowthPolicy", "AllNonFixedFieldsGrow")
+SELECTABLE_TEXT = qt_enum(Qt, "TextInteractionFlag", "TextSelectableByMouse")
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
 RUNNER = PROJECT_ROOT / "scripts/gdal-camera-viewsheds.py"
 QGIS_PROJECT_BUILDER = PROJECT_ROOT / "scripts/build-qgis-viewshed-project.py"
 RELEASE_BUILDER = PROJECT_ROOT / "scripts/build-data-release.py"
@@ -118,7 +119,6 @@ RELEASES_URL = "https://github.com/InfoGraphicsUO/OWDCIC-coverage/releases"
 DEFAULT_QGIS_ROOT = default_qgis_root()
 DEFAULT_CLIP_BOUNDARY = PROJECT_ROOT / "data/source/pacific-northwest-land-mask.geojson"
 DEFAULT_JOBS = default_jobs()
-DEFAULT_DEMS = PROJECT_ROOT / "data/source/dems"
 PROGRESS_PREFIX = "@@PROGRESS@@"
 # the provider choice that runs every provider in turn, finishing the shared steps once
 ALL_PROVIDERS = "all"
@@ -271,6 +271,20 @@ def sheet_summary(changes: dict) -> tuple[str, bool]:
         paragraphs.append(f"{plural(len(blocked), 'camera')} can't be built yet: {name_list(reasons)}.")
 
     return "\n\n".join(paragraphs), changed
+
+
+def script_result(output: str, exit_code: int) -> tuple[dict | None, str]:
+    """the JSON a script prints last when it succeeds, and the problem its ERROR: line names"""
+    lines = output.strip().splitlines()
+
+    try:
+        result = json.loads(lines[-1]) if exit_code == 0 and lines else None
+    except json.JSONDecodeError:
+        result = None
+
+    problem = next((line for line in reversed(lines) if line.startswith("ERROR:")), "")
+
+    return result, problem.removeprefix("ERROR:").strip()
 
 
 def provider_output(provider: str, test: bool) -> Path:
@@ -794,7 +808,7 @@ class ViewshedWindow(QMainWindow):
         group_layout = QVBoxLayout(group)
         self.setup_rows = QFormLayout()
         self.setup_rows.setSpacing(10)
-        self.setup_rows.setFieldGrowthPolicy(qt_enum(QFormLayout, "FieldGrowthPolicy", "AllNonFixedFieldsGrow"))
+        self.setup_rows.setFieldGrowthPolicy(FIELDS_GROW)
         group_layout.addLayout(self.setup_rows)
         buttons = QHBoxLayout()
         self.check_again_button = QPushButton("Check again")
@@ -849,13 +863,12 @@ class ViewshedWindow(QMainWindow):
 
             value = QLabel(f"<qt>{text}</qt>")
             value.setWordWrap(True)
-            value.setTextInteractionFlags(qt_enum(Qt, "TextInteractionFlag", "TextSelectableByMouse"))
+            value.setTextInteractionFlags(SELECTABLE_TEXT)
             self.setup_rows.addRow(QLabel(check.name), self.with_fix(value, check.action))
 
         problems = sum(check.status == "problem" for check in checks)
         warnings = sum(check.status == "warning" for check in checks)
-        counts = [f"{count} {word}{'' if count == 1 else 's'}"
-                  for count, word in ((problems, "problem"), (warnings, "warning")) if count]
+        counts = [plural(count, word) for count, word in ((problems, "problem"), (warnings, "warning")) if count]
         self.settings.setTabText(0, f"Setup ({', '.join(counts)})" if counts else "Setup")
         # a ready machine opens on its inputs instead, unless the user already moved on
         if self.open_on_problems:
@@ -914,10 +927,12 @@ class ViewshedWindow(QMainWindow):
         if self.standalone == "metrics":
             return {"metrics"}
 
-        full_run = self.products.currentData() is None
-        packaging = full_run and (self.publish_sites.isChecked() or self.combined.isChecked())
+        return {"viewsheds", "tilesets"} if self.builds_tilesets() else {"viewsheds"}
 
-        return {"viewsheds", "tilesets"} if packaging else {"viewsheds"}
+    def builds_tilesets(self) -> bool:
+        """publishing and the combined coverage package Mapbox tilesets, which need tippecanoe"""
+        full_run = self.products.currentData() is None
+        return full_run and (self.publish_sites.isChecked() or self.combined.isChecked())
 
     def setup_blocks_run(self) -> bool:
         """points at the Setup tab instead of starting a run that would fail"""
@@ -945,7 +960,7 @@ class ViewshedWindow(QMainWindow):
         group = QGroupBox("Preset")
         form = QFormLayout(group)
         form.setSpacing(10)
-        form.setFieldGrowthPolicy(qt_enum(QFormLayout, "FieldGrowthPolicy", "AllNonFixedFieldsGrow"))
+        form.setFieldGrowthPolicy(FIELDS_GROW)
         self.preset = QComboBox()
 
         for key, label, _description, _values in PRESETS:
@@ -1011,7 +1026,7 @@ class ViewshedWindow(QMainWindow):
         destination.setWordWrap(True)
 
         for label in (self.release_sources, destination):
-            label.setTextInteractionFlags(qt_enum(Qt, "TextInteractionFlag", "TextSelectableByMouse"))
+            label.setTextInteractionFlags(SELECTABLE_TEXT)
 
         form.addRow(with_help("Published viewsheds", self.release_sources,
             "The viewsheds listed in each provider's manifest in the data folder, which are the "
@@ -1031,7 +1046,7 @@ class ViewshedWindow(QMainWindow):
         destination.setWordWrap(True)
 
         for label in (self.metrics_sources, destination):
-            label.setTextInteractionFlags(qt_enum(Qt, "TextInteractionFlag", "TextSelectableByMouse"))
+            label.setTextInteractionFlags(SELECTABLE_TEXT)
 
         form.addRow(with_help("Published viewsheds", self.metrics_sources,
             "The metrics measure each provider's saved coverage and stop if it does not match "
@@ -1132,7 +1147,7 @@ class ViewshedWindow(QMainWindow):
         group = QGroupBox("Camera list")
         form = QFormLayout(group)
         form.setSpacing(10)
-        form.setFieldGrowthPolicy(qt_enum(QFormLayout, "FieldGrowthPolicy", "AllNonFixedFieldsGrow"))
+        form.setFieldGrowthPolicy(FIELDS_GROW)
         self.sheet_counts = QLabel()
         self.import_sheet_button = QPushButton("Import new sheet…")
         self.import_sheet_button.clicked.connect(self.choose_sheet)
@@ -1188,17 +1203,11 @@ class ViewshedWindow(QMainWindow):
     def sheet_previewed(self, exit_code: int, _status: QProcess.ExitStatus) -> None:
         self.import_sheet_button.setEnabled(True)
         self.import_sheet_button.setText("Import new sheet…")
-        lines = bytes(self.sheet_preview.readAll()).decode("utf-8", errors="replace").strip().splitlines()
-
-        try:
-            changes = json.loads(lines[-1]) if exit_code == 0 and lines else None
-        except json.JSONDecodeError:
-            changes = None
+        output = bytes(self.sheet_preview.readAll()).decode("utf-8", errors="replace")
+        changes, problem = script_result(output, exit_code)
 
         if changes is None:
-            problem = next((line for line in reversed(lines) if line.startswith("ERROR:")), "")
-            QMessageBox.warning(self, "Cannot import this sheet",
-                problem.removeprefix("ERROR:").strip() or self.sheet_preview.errorString())
+            QMessageBox.warning(self, "Cannot import this sheet", problem or self.sheet_preview.errorString())
             return
 
         summary, changed = sheet_summary(changes)
@@ -1261,7 +1270,7 @@ class ViewshedWindow(QMainWindow):
         group = QGroupBox("Inputs and outputs")
         form = QFormLayout(group)
         form.setSpacing(10)
-        form.setFieldGrowthPolicy(qt_enum(QFormLayout, "FieldGrowthPolicy", "AllNonFixedFieldsGrow"))
+        form.setFieldGrowthPolicy(FIELDS_GROW)
         self.provider = QComboBox()
 
         for provider, label in PROVIDER_LABELS.items():
@@ -1272,7 +1281,7 @@ class ViewshedWindow(QMainWindow):
         self.test_outputs = True
         self.paths_hidden = False
         self.sites = PathRow(sites_path("alertwest"), False)
-        self.dems = PathRow(DEFAULT_DEMS, True)
+        self.dems = PathRow(setup_checks.DEFAULT_DEMS, True)
         # the window opens on the test run preset
         self.output = PathRow(provider_output("alertwest", True), True)
         self.provider.currentIndexChanged.connect(self.choose_provider)
@@ -1321,7 +1330,7 @@ class ViewshedWindow(QMainWindow):
         provider = self.provider.currentData()
         chosen = {
             "sites": self.sites.path() != sites_path(provider),
-            "dems": self.dems.path() != DEFAULT_DEMS,
+            "dems": self.dems.path() != setup_checks.DEFAULT_DEMS,
             "output": self.output.path() not in PROVIDER_OUTPUTS,
         }
         saved = saved_settings()
@@ -1360,7 +1369,7 @@ class ViewshedWindow(QMainWindow):
         group = QGroupBox("Run settings")
         form = QFormLayout(group)
         form.setSpacing(10)
-        form.setFieldGrowthPolicy(qt_enum(QFormLayout, "FieldGrowthPolicy", "AllNonFixedFieldsGrow"))
+        form.setFieldGrowthPolicy(FIELDS_GROW)
         self.mode = QComboBox()
 
         if DEV:
@@ -1474,8 +1483,7 @@ class ViewshedWindow(QMainWindow):
         advanced_layout.addStretch(1)
         # repeat-run choices matter to everyone, so they stay on the run settings tab
         self.files_group = QGroupBox("Files and repeat runs")
-        files_group = self.files_group
-        files_layout = QVBoxLayout(files_group)
+        files_layout = QVBoxLayout(self.files_group)
         files_layout.addWidget(with_help(self.exact, self.exact,
             "Also saves shapes that follow the 10 m analysis grid without the map's smoothing. Uncheck to skip these files in a full run. Exact shapefile runs always create them."))
         files_layout.addWidget(with_help(self.keep_dems, self.keep_dems,
@@ -1501,7 +1509,7 @@ class ViewshedWindow(QMainWindow):
         self.status = QLabel(READY_TEXT)
         self.status.setWordWrap(True)
         # a failed run names its saved log here, ready to copy
-        self.status.setTextInteractionFlags(qt_enum(Qt, "TextInteractionFlag", "TextSelectableByMouse"))
+        self.status.setTextInteractionFlags(SELECTABLE_TEXT)
         self.overall = QProgressBar()
         self.overall.setRange(0, 1000)
         self.overall.setValue(0)
@@ -1641,9 +1649,7 @@ class ViewshedWindow(QMainWindow):
         if not self.qgis_runtime.root.is_dir():
             problems.append(f"QGIS not found: {self.qgis_runtime.root}")
 
-        full_run = self.products.currentData() is None
-        packaging = full_run and (self.publish_sites.isChecked() or self.combined.isChecked())
-        if packaging and not find_tippecanoe():
+        if self.builds_tilesets() and not find_tippecanoe():
             problems.append(
                 "tippecanoe not found; publishing and the combined coverage need it to build "
                 "the Mapbox tilesets. Install it with: brew install tippecanoe"
@@ -1739,17 +1745,10 @@ class ViewshedWindow(QMainWindow):
             self.status.setText(self.status_before_plan)
             return
 
-        lines = self.plan_output.strip().splitlines()
-
-        try:
-            plan = json.loads(lines[-1]) if exit_code == 0 and lines else None
-        except json.JSONDecodeError:
-            plan = None
-
         # the run would likely stop on the same problem, so name it before starting
-        problem = next((line for line in reversed(lines) if line.startswith("ERROR:")), "")
+        plan, problem = script_result(self.plan_output, exit_code)
         provider, _ = self.plan_runs[len(self.plans)]
-        self.plans.append((provider, plan, problem.removeprefix("ERROR:").strip()))
+        self.plans.append((provider, plan, problem))
 
         if len(self.plans) < len(self.plan_runs):
             self.next_plan()
@@ -2165,8 +2164,7 @@ class ViewshedWindow(QMainWindow):
         self.start_button.setEnabled(idle)
         self.cancel_button.setEnabled(not idle)
         self.open_output_button.setEnabled(idle and self.output_folder().exists())
-        exact = self.output.path() / "camera_viewsheds_exact_epsg5070.gpkg"
-        web = self.output.path() / "mapbox/camera_viewsheds_web_epsg5070.gpkg"
+        exact, web = self.review_packages()
         building = self.qgis_builder is not None and self.qgis_builder.state() != PROCESS_NOT_RUNNING
         self.open_qgis_button.setEnabled(
             idle and not building and not self.standalone and not self.all_providers() and (exact.exists() or web.exists())
@@ -2176,9 +2174,12 @@ class ViewshedWindow(QMainWindow):
         self.output_folder().mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.output_folder())))
 
+    def review_packages(self) -> tuple[Path, Path]:
+        """the exact and web GeoPackages the review map shows from the output folder"""
+        return self.output.path() / EXACT_PACKAGE, self.output.path() / WEB_PACKAGE
+
     def open_in_qgis(self) -> None:
-        combined = self.output.path() / "camera_viewsheds_exact_epsg5070.gpkg"
-        web = self.output.path() / "mapbox/camera_viewsheds_web_epsg5070.gpkg"
+        combined, web = self.review_packages()
         review_project = self.output.path() / "camera_viewsheds_review.qgz"
 
         if not combined.exists() and not web.exists():

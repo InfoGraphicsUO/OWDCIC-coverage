@@ -8,7 +8,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 # what a publishing run or a metrics run writes for the map and the release
-DATA_PATHS = ("data", "cameras-without-viewsheds.md")
+DATA_PATHS = ("data", "docs/cameras-without-viewsheds.md")
 
 
 def new_tilesets(since: float, root: Path = ROOT) -> list[Path]:
@@ -52,7 +52,7 @@ def manual_steps(sites_published: bool, since: float, root: Path = ROOT) -> list
             )
 
         steps.append(
-            "Add a note to cameras-without-viewsheds.md for any camera that needed a judgment call, "
+            "Add a note to docs/cameras-without-viewsheds.md for any camera that needed a judgment call, "
             "such as an estimated height, a moved location or a row held out of the map."
         )
         steps.append("Add the sheet's date and the cameras it added to SOURCES.md.")

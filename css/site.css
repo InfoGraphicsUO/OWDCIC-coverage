@@ -1,7 +1,6 @@
 :root {
     --ohaz-grey: #2f2e2e;
     --ohaz-yellow: #f8e109;
-    --ohaz-green: #3c6b03;
     --banner-height: 81px;
     --font-heading: "Roboto Condensed", "Clarity City", sans-serif;
     /* how solid and how blurred everything floating over the map is */
@@ -12,8 +11,6 @@
     --overlay-dark-bg: color-mix(in srgb, var(--ohaz-grey) var(--overlay-opacity), transparent);
     --overlay-dark-bg-hover: color-mix(in srgb, #3a3939 var(--overlay-opacity), transparent);
     --overlay-light-bg: color-mix(in srgb, #fff var(--overlay-light-opacity), transparent);
-    --panel-background: var(--overlay-light-bg);
-    --panel-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
     --ui-radius: 10px;
     --ui-radius-sm: 6px;
     --ui-radius-lg: 14px;
@@ -259,10 +256,6 @@ textarea {
     gap: 32px;
 }
 
-.about-modal__partners .about-modal__section + .about-modal__section {
-    margin-top: 0;
-}
-
 .about-modal__partners .about-modal__heading {
     text-decoration: none;
 }
@@ -278,13 +271,18 @@ textarea {
     margin-top: 22px;
 }
 
+.about-modal__heading,
 .about-modal__source-heading {
-    margin: 0 0 8px;
+    margin: 0 0 12px;
     color: #fff;
     font-size: 18px;
     font-weight: 700;
     text-decoration: underline var(--ohaz-yellow) 2px;
     text-underline-offset: 5px;
+}
+
+.about-modal__source-heading {
+    margin-bottom: 8px;
 }
 
 .about-modal__citations {
@@ -335,11 +333,6 @@ textarea {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 26px 32px;
     align-items: start;
-}
-
-/* the grid gap spaces the sections here */
-.about-modal__data .about-modal__section + .about-modal__section {
-    margin-top: 0;
 }
 
 .about-modal__diagram {
@@ -396,19 +389,6 @@ textarea {
     border-bottom: 1px solid #444;
     font-size: 19px;
     line-height: 1.6;
-}
-
-.about-modal__section + .about-modal__section {
-    margin-top: 26px;
-}
-
-.about-modal__heading {
-    margin: 0 0 12px;
-    color: #fff;
-    font-size: 18px;
-    font-weight: 700;
-    text-decoration: underline var(--ohaz-yellow) 2px;
-    text-underline-offset: 5px;
 }
 
 .about-modal__section p {
@@ -541,13 +521,6 @@ textarea {
     height: 50px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .site-banner__about,
-    .about-modal__tab {
-        transition: none;
-    }
-}
-
 @media (max-width: 760px) {
     .about-modal__partners,
     .about-modal__data {
@@ -615,6 +588,8 @@ textarea {
 }
 
 @media (prefers-reduced-motion: reduce) {
+    .site-banner__about,
+    .about-modal__tab,
     .scrollbar,
     .scrollbar__thumb {
         transition: none;

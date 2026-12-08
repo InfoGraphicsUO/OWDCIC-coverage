@@ -54,7 +54,6 @@ class FakeNode {
   getAttribute(name) { return this.attributes[name] ?? null; }
   removeAttribute(name) {
     delete this.attributes[name];
-    if (name === 'aria-busy') delete this.attributes['aria-busy'];
     if (name === 'aria-hidden') this.hidden = false;
   }
   // attached nodes trace their parents back to the document body
@@ -127,7 +126,6 @@ class FakeNode {
       fillText: (value) => { (this.drawnText ??= []).push(value); },
       strokeText: noop,
       arc: noop,
-      closePath: noop,
       createLinearGradient() {
         return { addColorStop: noop };
       },
@@ -495,7 +493,6 @@ api.showCamera({ name: 'Camera One' }, null, {
 await exportButton._listeners.click[0]();
 assert.deepEqual(projectedCoordinates.at(-1), [-120, 44], 'camera export should center on the camera point');
 
-const modal2 = body.querySelector('.results-export-modal');
 const escHandler = globalThis.document._docListeners.keydown.at(-1);
 
 // escape key follows the same teardown path as the close button

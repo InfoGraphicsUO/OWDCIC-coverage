@@ -1,7 +1,7 @@
 #results-panel,
 .results-panel {
     --results-width: min(360px, 31vw);
-    --results-float-gap: var(--panel-gap, 12px);
+    --results-float-gap: var(--panel-gap);
     --results-bottom-clearance: 52px;
     position: absolute;
     z-index: 3;
@@ -20,9 +20,8 @@
     -webkit-backdrop-filter: var(--overlay-backdrop);
     backdrop-filter: var(--overlay-backdrop);
     border: 1px solid #444;
-    border-radius: var(--ui-radius, 10px);
+    border-radius: var(--ui-radius);
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38);
-    font-family: "Clarity City", "Segoe UI", sans-serif;
 }
 
 .results-panel[hidden] {
@@ -40,7 +39,7 @@
     justify-content: space-between;
     gap: 10px;
     padding: 16px 18px 14px;
-    border-bottom: 4px solid var(--ohaz-yellow, #f8e109);
+    border-bottom: 4px solid var(--ohaz-yellow);
 }
 
 /* title and subtitle wrap together, leaving the header row free for actions */
@@ -109,11 +108,11 @@
 .results-panel__share {
     flex: 1 1 0;
     min-width: 0;
-    border: 1px solid var(--ohaz-yellow, #f8e109);
+    border: 1px solid var(--ohaz-yellow);
     padding: 10px 12px;
     color: var(--ohaz-grey, #2f2e2e);
-    background: var(--ohaz-yellow, #f8e109);
-    border-radius: var(--ui-radius-sm, 6px);
+    background: var(--ohaz-yellow);
+    border-radius: var(--ui-radius-sm);
     font: 600 13px/1.2 "Clarity City", sans-serif;
     cursor: pointer;
 }
@@ -127,7 +126,7 @@
 
 .results-panel__export:focus-visible,
 .results-panel__share:focus-visible {
-    outline: 2px solid var(--ohaz-yellow, #f8e109);
+    outline: 2px solid var(--ohaz-yellow);
     outline-offset: 2px;
 }
 
@@ -196,7 +195,7 @@
     width: 14px;
     height: 14px;
     margin-top: 1px;
-    border: 2.5px solid var(--ohaz-yellow, #f8e109);
+    border: 2.5px solid var(--ohaz-yellow);
 }
 
 /* the first key row carries the divider under the coverage figures */
@@ -338,7 +337,7 @@
     overflow: hidden;
     background: #1a1a1a;
     border: 1px solid #444;
-    border-radius: var(--ui-radius-sm, 6px);
+    border-radius: var(--ui-radius-sm);
 }
 
 .results-panel__camera-image {
@@ -361,7 +360,7 @@
     color: #fff;
     font-weight: 600;
     text-decoration-thickness: 2px;
-    text-decoration-color: var(--ohaz-yellow, #f8e109);
+    text-decoration-color: var(--ohaz-yellow);
 }
 
 .results-panel__camera-overlay {
@@ -401,13 +400,13 @@
     margin-bottom: -5px;
     text-decoration: underline;
     text-decoration-thickness: 2px;
-    text-decoration-color: var(--ohaz-yellow, #f8e109);
+    text-decoration-color: var(--ohaz-yellow);
     text-underline-offset: 3px;
 }
 
 .results-panel__feed i {
     flex: 0 0 auto;
-    color: var(--ohaz-yellow, #f8e109);
+    color: var(--ohaz-yellow);
 }
 
 .results-panel__camera-pan {
@@ -432,7 +431,7 @@
 }
 
 .results-panel__camera a:focus-visible {
-    outline: 2px solid var(--ohaz-yellow, #f8e109);
+    outline: 2px solid var(--ohaz-yellow);
     outline-offset: 2px;
 }
 
@@ -476,7 +475,7 @@
     color: #fff;
     background: #3a3939;
     border: 1px solid #555;
-    border-radius: var(--ui-radius-sm, 6px);
+    border-radius: var(--ui-radius-sm);
     font: 13px/1.4 "Clarity City", sans-serif;
     text-align: left;
     cursor: pointer;
@@ -484,18 +483,18 @@
 
 .results-export-chooser__option:hover,
 .results-export-chooser__option:focus-visible {
-    border-color: var(--ohaz-yellow, #f8e109);
+    border-color: var(--ohaz-yellow);
 }
 
 .results-export-chooser__option:focus-visible {
-    outline: 2px solid var(--ohaz-yellow, #f8e109);
+    outline: 2px solid var(--ohaz-yellow);
     outline-offset: 2px;
 }
 
 .results-export-chooser__option > i {
     width: 20px;
     margin-top: 2px;
-    color: var(--ohaz-yellow, #f8e109);
+    color: var(--ohaz-yellow);
     font-size: 18px;
     text-align: center;
 }
@@ -519,16 +518,11 @@
     .results-panel {
         top: auto;
         left: var(--results-float-gap);
-        right: var(--results-float-gap);
         bottom: calc(var(--results-bottom-clearance) + var(--results-float-gap));
         width: auto;
-        height: auto;
         max-height: min(48vh, 380px);
         padding-bottom: env(safe-area-inset-bottom, 0px);
-        border: 1px solid #444;
-        border-top: 4px solid var(--ohaz-yellow, #f8e109);
-        border-radius: var(--ui-radius, 10px);
-        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38);
+        border-top: 4px solid var(--ohaz-yellow);
     }
 
     .results-panel__handle {
