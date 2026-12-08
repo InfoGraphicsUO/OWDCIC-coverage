@@ -1,7 +1,7 @@
 // side-view sketch of one camera's viewshed for the about modal's data process tab;
 // the orange matches the map's shared viewshed fill on the outdoors basemap
 const DIAGRAM_MARKUP = `
-<svg viewBox="0 100 360 122"role="img" aria-labelledby="viewshed-diagram-title viewshed-diagram-desc">
+<svg viewBox="0 100 360 122" role="img" aria-labelledby="viewshed-diagram-title viewshed-diagram-desc">
   <title id="viewshed-diagram-title">Side view of a camera viewshed</title>
   <desc id="viewshed-diagram-desc">A camera on a mast looks across a valley. The near slope and the ridge top are in view. The valley behind the ridge is hidden until the far slope rises back into view, up to the 12 mile limit.</desc>
 

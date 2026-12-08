@@ -16,10 +16,6 @@ const INSET = 3;
 
 const instances = new Map();
 
-function sideFor(element) {
-  return SCROLLERS.find(({ selector }) => element.matches(selector))?.side;
-}
-
 function attach(scroller, side) {
   if (instances.has(scroller)) return;
 
@@ -147,7 +143,7 @@ function scan(root) {
   if (!(root instanceof Element)) return;
   for (const { selector, side } of SCROLLERS) {
     if (root.matches(selector)) attach(root, side);
-    for (const element of root.querySelectorAll(selector)) attach(element, sideFor(element));
+    for (const element of root.querySelectorAll(selector)) attach(element, side);
   }
 }
 
@@ -171,7 +167,7 @@ function flush() {
   for (const root of roots) if (root.isConnected) scan(root);
 }
 
-export function initScrollbars() {
+function initScrollbars() {
   scan(document.body);
   new MutationObserver((records) => {
     for (const record of records) {
