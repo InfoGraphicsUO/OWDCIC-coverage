@@ -1083,7 +1083,7 @@ function addBoundaryLayers(map) {
       paint: {
         'line-color': SELECTION_CASING_COLOR,
         'line-opacity': SELECTION_CASING_OPACITY,
-        'line-width': byZoom([[5, 4.7], [9, 6.3], [13, 7.9]]),
+        'line-width': byZoom([[5, 3.8], [9, 5.0], [13, 6.3]]),
       },
     });
 
@@ -1097,7 +1097,7 @@ function addBoundaryLayers(map) {
       paint: {
         'line-color': SELECTED_BOUNDARY_COLOR,
         'line-opacity': 1,
-        'line-width': byZoom([[5, 2.2], [9, 3.3], [13, 4.4]]),
+        'line-width': byZoom([[5, 1.8], [9, 2.6], [13, 3.5]]),
         'line-emissive-strength': 1,
       },
     });
