@@ -285,18 +285,17 @@
     .filter-panel__search input::-webkit-search-cancel-button { -webkit-appearance: none; }
 
     /* layers: rows switch on and off; the switch stands in for the selected tint */
-    .control-menu .legend-row:has(> input[type="checkbox"]:checked),
-    .control-menu .legend-group:has(input[type="checkbox"]:checked) {
+    .legend-row:has(> input[type="checkbox"]:checked),
+    .legend-group:has(input[type="checkbox"]:checked) {
         background: transparent;
         box-shadow: none;
     }
 
-    .control-menu .legend-group:has(input[type="checkbox"]:checked) .legend-group__children {
+    .legend-group:has(input[type="checkbox"]:checked) .legend-group__children {
         border-left-color: var(--control-chrome-border);
     }
 
-    .control-menu .legend-row input[type="checkbox"],
-    .control-menu .legend-group__parent input[type="checkbox"] {
+    .legend-row input[type="checkbox"] {
         order: 10;
         position: relative;
         flex: 0 0 var(--switch-width);
@@ -308,8 +307,7 @@
         appearance: none;
     }
 
-    .control-menu .legend-row input[type="checkbox"]::after,
-    .control-menu .legend-group__parent input[type="checkbox"]::after {
+    .legend-row input[type="checkbox"]::after {
         content: "";
         position: absolute;
         top: 3px;
@@ -322,33 +320,28 @@
         transition: transform 160ms ease;
     }
 
-    .control-menu .legend-row input[type="checkbox"]:checked,
-    .control-menu .legend-group__parent input[type="checkbox"]:checked {
+    .legend-row input[type="checkbox"]:checked {
         background: var(--ohaz-yellow);
     }
 
-    .control-menu .legend-row input[type="checkbox"]:checked::after,
-    .control-menu .legend-group__parent input[type="checkbox"]:checked::after {
+    .legend-row input[type="checkbox"]:checked::after {
         transform: translateX(calc(var(--switch-width) - var(--switch-height)));
     }
 
-    .control-menu .legend-row input[type="checkbox"]:indeterminate {
+    .legend-row input[type="checkbox"]:indeterminate {
         background: color-mix(in srgb, var(--ohaz-yellow) 50%, transparent);
     }
 
-    .control-menu .legend-row input[type="checkbox"]:indeterminate::after {
+    .legend-row input[type="checkbox"]:indeterminate::after {
         transform: translateX(calc((var(--switch-width) - var(--switch-height)) / 2));
     }
 
-    .control-menu .legend-group__children { margin-left: 16px; }
+    .legend-group__children { margin-left: 16px; }
 
-    .control-menu .legend-group__child {
-        padding-left: 16px;
-        padding-right: 16px;
-    }
+    .legend-group__child { padding-left: 16px; }
 
     /* the info dot stays small but takes a fingertip sized tap */
-    .control-menu .legend-info {
+    .legend-info {
         width: 32px;
         height: 32px;
         margin: -8px 0;
@@ -356,7 +349,7 @@
     }
 
     /* the symbology switch also gets a taller tap area without growing its row */
-    .control-menu .legend-switch {
+    .legend-switch {
         padding: 10px 0;
         margin: -10px 0 -10px auto;
     }

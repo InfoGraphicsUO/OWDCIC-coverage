@@ -1,36 +1,62 @@
 .legend {
     box-sizing: border-box;
     width: 100%;
-    padding: 10px 12px;
-    background: var(--panel-background);
-    -webkit-backdrop-filter: var(--overlay-backdrop);
-    backdrop-filter: var(--overlay-backdrop);
-    border-radius: var(--ui-radius);
-    box-shadow: var(--panel-shadow);
-    font: 13px/1.4 "Clarity City", "Segoe UI", sans-serif;
+    min-height: 0;
+    flex: 1;
+    color: var(--control-chrome-text);
 }
 
 .legend-title {
-    margin: 0 0 8px;
-    color: #444;
-    font-size: 15px;
-    font-weight: 700;
-    letter-spacing: 0.04em;
+    display: none;
+}
+
+.legend-row,
+.legend-group {
+    box-sizing: border-box;
+    margin: 0;
+    cursor: pointer;
+    user-select: none;
+    font: var(--sidebar-row-font);
 }
 
 .legend-row {
     display: flex;
     align-items: center;
-    gap: 8px;
-    margin: 0;
-    padding: 3px 0;
-    cursor: pointer;
-    user-select: none;
+    gap: 12px;
+    padding: var(--sidebar-row-padding);
+    border: 0;
+    border-bottom: 1px solid var(--control-chrome-border);
 }
 
 .legend-group {
-    margin: 2px 0;
-    padding: 2px 0 4px;
+    display: block;
+    padding: 0;
+    border-bottom: 1px solid var(--control-chrome-border);
+}
+
+.legend-row:hover {
+    background: rgba(255, 255, 255, .08);
+}
+
+.legend-row:has(> input[type="checkbox"]:checked),
+.legend-group:has(input[type="checkbox"]:checked) {
+    background: var(--sidebar-selected-bg);
+    box-shadow: var(--sidebar-selected-bar);
+}
+
+/* a group that's on highlights as one block, so its rows don't stack their own tint and bar */
+.legend-group .legend-row:has(> input[type="checkbox"]:checked) {
+    background: transparent;
+    box-shadow: none;
+}
+
+.legend-group .legend-row:hover {
+    background: rgba(255, 255, 255, .06);
+}
+
+/* a group reads as one row with its children hanging off a thin guide, divided only from its neighbors */
+.legend-group__parent {
+    border-bottom: 0;
 }
 
 .legend-group__parent .legend-visual {
@@ -43,21 +69,50 @@
     display: grid;
 }
 
+/* section headings are styled in css/disclosure.css, shared with the filter panel's groups */
+/* the last row leaves the dividing line to the section's own border */
+.legend-section .disclosure__items > :last-child {
+    border-bottom: 0;
+}
+
+.legend-row input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    flex: 0 0 18px;
+    margin: 0;
+    accent-color: var(--ohaz-yellow);
+    cursor: pointer;
+}
+
+/* the guide runs down from the parent checkbox's center */
 .legend-group__children {
-    padding-left: 19px;
+    margin: 0 0 6px 24px;
+    border-left: 1px solid var(--control-chrome-border);
+}
+
+/* the tinted block brightens the guide so it still reads */
+.legend-group:has(input[type="checkbox"]:checked) .legend-group__children {
+    border-left-color: rgba(248, 225, 9, .45);
 }
 
 .legend-group__child {
-    font-size: 12px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+    padding-left: 31px;
+    /* a tighter gap leaves the longest provider label room on one line */
+    gap: 8px;
+    border-bottom: 0;
 }
 
 .legend-group__key {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
-    margin: 1px 0 2px 46px;
-    color: #666;
-    font-size: 10px;
+    gap: 8px 12px;
+    margin: 0;
+    padding: 0 16px 6px 37px;
+    color: var(--control-chrome-muted);
+    font-size: 11px;
     line-height: 1.25;
 }
 
@@ -116,12 +171,26 @@
 }
 
 .legend-label {
-    flex: 0 0 auto;
+    flex: 1;
+    color: var(--control-chrome-text);
+    font-weight: 400;
     cursor: pointer;
 }
 
 .legend-info {
     margin-left: -5px;
+    color: var(--control-chrome-muted);
+}
+
+.legend-info:hover,
+.legend-info:focus-visible {
+    color: #fff;
+}
+
+/* only keyboard focus outlines a row, not the checkbox someone just clicked */
+.legend-row:has(:focus-visible) {
+    outline: 2px solid var(--ohaz-yellow);
+    outline-offset: -2px;
 }
 
 .legend-visual {
@@ -350,13 +419,6 @@
     background-position: center;
     background-size: contain;
     background-repeat: no-repeat;
-}
-
-@media (max-width: 520px) {
-    .legend {
-        font-size: 12px;
-    }
-
 }
 
 @media (prefers-reduced-motion: reduce) {
