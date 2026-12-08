@@ -28,6 +28,12 @@ def output_dir(provider):
     return ROOT / f'outputs/gdal_viewsheds_{provider}'
 
 
+def slugify(value):
+    """viewshed ids: lowercase letters and digits, everything else folded into single hyphens"""
+    slug = ''.join(character.lower() if character.isalnum() else '-' for character in value)
+    return '-'.join(part for part in slug.split('-') if part)
+
+
 def viewshed_prefix(provider):
     return '' if provider == 'alertwest' else f'{provider}-'
 

@@ -42,7 +42,7 @@ else:
     # trusted generated viewsheds can exceed GDAL 3.12's single-object limit
     gdal.SetConfigOption("OGR_GEOJSON_MAX_OBJ_SIZE", "0")
 
-from camera_providers import EXACT_PACKAGE, PROVIDERS, ROOT as PROJECT_ROOT, WEB_PACKAGE, output_dir, sites_path
+from camera_providers import EXACT_PACKAGE, PROVIDERS, ROOT as PROJECT_ROOT, WEB_PACKAGE, output_dir, sites_path, slugify
 from qgis_runtime import default_jobs, default_qgis_root, find_tippecanoe, qgis_runtime
 
 # paths to default files and directories
@@ -345,11 +345,6 @@ def check_output_provider(output_dir: Path, name: str) -> None:
             f"{output_dir} already holds another provider's viewsheds ({', '.join(others)}); "
             "choose this provider's own output folder"
         )
-
-
-def slugify(value: str) -> str:
-    slug = "".join(character.lower() if character.isalnum() else "-" for character in value)
-    return "-".join(part for part in slug.split("-") if part)
 
 
 def format_duration(seconds: float) -> str:

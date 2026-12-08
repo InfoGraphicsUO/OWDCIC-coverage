@@ -23,7 +23,7 @@ import re
 import sys
 from pathlib import Path
 
-from camera_providers import PANO_OWNERS, PROVIDERS, pano_owner, sites_path, viewshed_prefix
+from camera_providers import PANO_OWNERS, PROVIDERS, pano_owner, sites_path, slugify, viewshed_prefix
 
 HERE = Path(__file__).resolve().parent
 LIVE = HERE.parent / "data" / "live"
@@ -611,11 +611,6 @@ def site_names(site: dict) -> set[str]:
 
 def normalize_site_name(value) -> str:
     return re.sub(r"[^a-z0-9]+", "", str(value or "").lower())
-
-
-def slugify(value: str) -> str:
-    slug = "".join(character.lower() if character.isalnum() else "-" for character in value)
-    return "-".join(part for part in slug.split("-") if part)
 
 
 def distance_m(lon1: float, lat1: float, lon2: float, lat2: float) -> float:
