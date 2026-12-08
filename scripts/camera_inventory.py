@@ -11,12 +11,10 @@ import json
 import math
 import re
 import time
-from pathlib import Path
 from urllib.request import Request, urlopen
 
-from camera_providers import PANO_OWNERS
+from camera_providers import PANO_OWNERS, ROOT as PROJECT_ROOT
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
 LIVE = PROJECT_ROOT / 'data/live'
 SOURCE = PROJECT_ROOT / 'data/source'
 PANO_LINKS = SOURCE / 'pano-camera-links.csv'

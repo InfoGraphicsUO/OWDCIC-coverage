@@ -14,10 +14,9 @@ import shutil
 import subprocess
 import sys
 
-from camera_providers import PROVIDER_LABELS, WEB_PACKAGE, output_dir, sites_path
+from camera_providers import PROVIDER_LABELS, ROOT, WEB_PACKAGE, output_dir, sites_path
 from qgis_runtime import find_tippecanoe
 
-ROOT = Path(__file__).resolve().parents[1]
 DEM_TILES = ROOT / 'data/source/or-wa-dems-latest.csv'
 DEFAULT_DEMS = ROOT / 'data/source/dems'
 # where the DEMs lived before data/ was split into live and source folders

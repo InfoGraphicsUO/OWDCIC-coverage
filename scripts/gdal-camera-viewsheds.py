@@ -42,11 +42,10 @@ else:
     # trusted generated viewsheds can exceed GDAL 3.12's single-object limit
     gdal.SetConfigOption("OGR_GEOJSON_MAX_OBJ_SIZE", "0")
 
-from camera_providers import EXACT_PACKAGE, PROVIDERS, WEB_PACKAGE, output_dir, sites_path
+from camera_providers import EXACT_PACKAGE, PROVIDERS, ROOT as PROJECT_ROOT, WEB_PACKAGE, output_dir, sites_path
 from qgis_runtime import default_jobs, default_qgis_root, find_tippecanoe, qgis_runtime
 
 # paths to default files and directories
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_QGIS_ROOT = default_qgis_root()
 DEFAULT_SITES = sites_path("alertwest")
 DEFAULT_DEMS = PROJECT_ROOT / "data/source/dems"
@@ -2436,9 +2435,9 @@ def main() -> int:
     analysis_changed = previous_config.get("analysis_hash") != config["analysis_hash"]
     emitter.progress(0, "preparing", 0.0, f"loaded {len(selected)} cameras and {len(dem_files)} DEMs")
 
-    if legacy_sites_hash(previous_config):
+    if legacy_sha256 := legacy_sites_hash(previous_config):
         # kept until it matches, so returning to the old settings still recovers old states
-        config["legacy_sites_sha256"] = legacy_sites_hash(previous_config)
+        config["legacy_sites_sha256"] = legacy_sha256
 
     legacy_upgraded, mtime_upgraded = upgrade_states(args.output_dir, args, dem_files, config, previous_config)
 

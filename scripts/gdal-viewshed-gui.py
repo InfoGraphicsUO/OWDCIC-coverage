@@ -68,7 +68,7 @@ except ImportError:
         QWidget,
     )
 
-from camera_providers import EXACT_PACKAGE, PROVIDER_LABELS, WEB_PACKAGE, output_dir, sites_path
+from camera_providers import EXACT_PACKAGE, PROVIDER_LABELS, ROOT as PROJECT_ROOT, WEB_PACKAGE, output_dir, sites_path
 from qgis_runtime import default_jobs, default_qgis_root, find_tippecanoe, physical_memory_bytes, qgis_runtime
 import run_errors
 import setup_checks
@@ -93,7 +93,6 @@ FIELDS_GROW = qt_enum(QFormLayout, "FieldGrowthPolicy", "AllNonFixedFieldsGrow")
 SELECTABLE_TEXT = qt_enum(Qt, "TextInteractionFlag", "TextSelectableByMouse")
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
 RUNNER = PROJECT_ROOT / "scripts/gdal-camera-viewsheds.py"
 QGIS_PROJECT_BUILDER = PROJECT_ROOT / "scripts/build-qgis-viewshed-project.py"
 RELEASE_BUILDER = PROJECT_ROOT / "scripts/build-data-release.py"
