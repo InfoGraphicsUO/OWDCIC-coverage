@@ -306,16 +306,16 @@ def csv_to_geojson(
     if not any(name and name.strip() for name in fieldnames):
         raise ValueError("CSV is empty or has no header")
 
-    lat_field = resolve_field(fieldnames, LAT_ALIASES, lat_column, "latitude", required=False)
-    lon_field = resolve_field(fieldnames, LON_ALIASES, lon_column, "longitude", required=False)
-    coord_field = resolve_field(fieldnames, COORD_ALIASES, None, "coordinates", required=False)
+    lat_field = resolve_field(fieldnames, LAT_ALIASES, lat_column, "latitude")
+    lon_field = resolve_field(fieldnames, LON_ALIASES, lon_column, "longitude")
+    coord_field = resolve_field(fieldnames, COORD_ALIASES, None, "coordinates")
 
     if not ((lat_field and lon_field) or coord_field):
         raise ValueError(
             "could not find latitude/longitude columns; pass --lat and --lon"
         )
 
-    name_field = resolve_field(fieldnames, NAME_ALIASES, name_column, "name", required=False)
+    name_field = resolve_field(fieldnames, NAME_ALIASES, name_column, "name")
     skip = {field for field in (lat_field, lon_field, coord_field) if field}
 
     features = []
@@ -668,18 +668,13 @@ def resolve_field(
     aliases: list[str],
     explicit: str | None,
     label: str,
-    *,
-    required: bool = True,
 ) -> str | None:
     if explicit:
         match = match_field(fieldnames, [explicit.strip().lower()])
         if match is None:
             raise ValueError(f"missing {label} column {explicit!r}")
         return match
-    match = match_field(fieldnames, aliases)
-    if match is None and required:
-        raise ValueError(f"missing {label} column (tried {', '.join(aliases)})")
-    return match
+    return match_field(fieldnames, aliases)
 
 
 def match_field(fieldnames: list[str], aliases: list[str]) -> str | None:
