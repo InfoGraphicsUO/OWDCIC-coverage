@@ -36,6 +36,7 @@ import {
   attachViewshedIds,
   camerasToGeoJSON,
   countPointsInGeometry,
+  featureBbox,
   filterGeoJSONByBounds,
   outsideApiSitesToCameras,
   providerSitesToCameras,
@@ -1860,51 +1861,8 @@ function afterPanelLayout(callback) {
 }
 
 function featureBounds(feature) {
-  const bbox = feature?.bbox;
-  if (
-    Array.isArray(bbox) &&
-    bbox.length === 4 &&
-    bbox.every((value) => Number.isFinite(Number(value)))
-  ) {
-    // GeoJSON bbox order is west, south, east, north
-    const [west, south, east, north] = bbox.map(Number);
-    return [[west, south], [east, north]];
-  }
-
-  // derive bounds when the feature has no usable bbox
-  const coords = [];
-  // handle Polygon and MultiPolygon nesting without assuming a fixed depth
-  collectCoordinates(feature?.geometry?.coordinates, coords);
-  if (!coords.length) return null;
-
-  // reduce every coordinate to the outermost longitude and latitude
-  let west = Infinity;
-  let south = Infinity;
-  let east = -Infinity;
-  let north = -Infinity;
-
-  for (const [lng, lat] of coords) {
-    // invalid pairs should not poison the running extrema
-    if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
-    if (lng < west) west = lng;
-    if (lat < south) south = lat;
-    if (lng > east) east = lng;
-    if (lat > north) north = lat;
-  }
-
-  if (!Number.isFinite(west) || !Number.isFinite(south)) return null;
-  return [[west, south], [east, north]];
-}
-
-function collectCoordinates(node, out) {
-  if (!Array.isArray(node) || node.length === 0) return;
-  // a numeric first item marks a coordinate pair; deeper arrays hold rings or polygons
-  if (typeof node[0] === 'number') {
-    out.push(node);
-    return;
-  }
-
-  for (const child of node) collectCoordinates(child, out);
+  const bbox = featureBbox(feature);
+  return bbox && [[bbox[0], bbox[1]], [bbox[2], bbox[3]]];
 }
 
 const VIEWSHED_TILE_RETRY_LIMIT = 1;

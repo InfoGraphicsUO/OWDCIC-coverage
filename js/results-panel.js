@@ -5,6 +5,7 @@ import {
 } from './config.js';
 import { attachInfoTooltip, createInfoButton } from './info-tooltip.js';
 import { shareUrl } from './anchor-links.js';
+import { featureBbox } from './geojson-transform.js';
 import { getSetting } from './settings.js';
 
 // only the land status donut uses Plotly, so it loads the first time a donut shows
@@ -1623,7 +1624,7 @@ function exportFocusPoint(map, current, mapCanvas, image) {
   let coordinates = null;
   if (current?.kind === 'polygon') {
     // polygon bounds avoid biasing the crop toward the first ring coordinate
-    const bounds = exportFeatureBounds(current);
+    const bounds = featureBbox(current);
     if (bounds) coordinates = [(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2];
   } else if (
     Array.isArray(current?.geometry?.coordinates)
@@ -1646,31 +1647,6 @@ function exportFocusPoint(map, current, mapCanvas, image) {
   const x = point?.x * image.width / clientWidth;
   const y = point?.y * image.height / clientHeight;
   return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : fallback;
-}
-
-function exportFeatureBounds(current) {
-  if (Array.isArray(current.bbox) && current.bbox.length === 4 && current.bbox.every(Number.isFinite)) {
-    return current.bbox;
-  }
-
-  // walk nested GeoJSON coordinates without assuming geometry type
-  const bounds = [Infinity, Infinity, -Infinity, -Infinity];
-  const visit = (node) => {
-    if (!Array.isArray(node)) return;
-    if (typeof node[0] === 'number' && typeof node[1] === 'number') {
-      // GeoJSON positions begin with longitude and latitude; ignore later dimensions
-      bounds[0] = Math.min(bounds[0], node[0]);
-      bounds[1] = Math.min(bounds[1], node[1]);
-      bounds[2] = Math.max(bounds[2], node[0]);
-      bounds[3] = Math.max(bounds[3], node[1]);
-      return;
-    }
-
-    node.forEach(visit);
-  };
-
-  visit(current.geometry?.coordinates);
-  return bounds.every(Number.isFinite) ? bounds : null;
 }
 
 function layoutLegendPanel({ width, rows }) {

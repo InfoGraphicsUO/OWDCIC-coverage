@@ -281,6 +281,35 @@ export function filterGeoJSONByBounds(geojson, bounds) {
 /**
  * returns Point coordinates or the first coordinate from a MultiPoint
  */
+// [west, south, east, north] from a feature's bbox, or from its coordinates when it has none
+export function featureBbox(feature) {
+  const bbox = feature?.bbox;
+  if (Array.isArray(bbox) && bbox.length === 4 && bbox.every((value) => Number.isFinite(Number(value)))) {
+    return bbox.map(Number);
+  }
+
+  const bounds = [Infinity, Infinity, -Infinity, -Infinity];
+  const visit = (node) => {
+    if (!Array.isArray(node) || node.length === 0) return;
+    // a numeric first item marks a position; deeper arrays hold rings or polygons
+    if (typeof node[0] === 'number') {
+      const [lng, lat] = node;
+      // invalid pairs should not poison the running extrema
+      if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
+      bounds[0] = Math.min(bounds[0], lng);
+      bounds[1] = Math.min(bounds[1], lat);
+      bounds[2] = Math.max(bounds[2], lng);
+      bounds[3] = Math.max(bounds[3], lat);
+      return;
+    }
+
+    node.forEach(visit);
+  };
+
+  visit(feature?.geometry?.coordinates);
+  return bounds.every(Number.isFinite) ? bounds : null;
+}
+
 export function featurePoint(feature) {
   const geometry = feature?.geometry;
 
