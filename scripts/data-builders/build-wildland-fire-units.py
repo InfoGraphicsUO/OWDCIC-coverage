@@ -22,6 +22,7 @@ from division_common import (
     OUT,
     ROOT,
     arcgis_query,
+    band_radii,
     combined_feature,
     division_feature,
     feature_collection,
@@ -62,8 +63,9 @@ def write_outlines(boundaries: list[tuple[str, object]], source: str) -> None:
     write_collection(OUTLINES, {
         "type": "FeatureCollection",
         "features": [
-            {"type": "Feature", "geometry": mapping(set_precision(geometry, OUTLINE_PRECISION)),
-             "properties": {"divisionId": division_id}}
+            {"type": "Feature", "geometry": (outline := mapping(set_precision(geometry, OUTLINE_PRECISION))),
+             # the map's inner band traces these outlines, see band_radii
+             "properties": {"divisionId": division_id, "bandRadii": band_radii(outline)}}
             for (division_id, _), geometry in zip(boundaries, shapes)
         ],
         "metadata": {"source": source, "simplifyToleranceDegrees": OUTLINE_TOLERANCE},

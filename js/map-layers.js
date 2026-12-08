@@ -106,11 +106,17 @@ const HOVER_FILL_PEAK_OPACITY = 0.3;
 const HOVER_PULSE_RISE_MS = 220;
 const HOVER_PULSE_FADE_MS = 1400;
 
+// map pixels per web mercator meter at zoom 0; the map is 512 px wide there
+const PIXELS_PER_MERCATOR_METER = 512 / (2 * Math.PI * 6378137);
+
 // line width by zoom, plus the matching offset that puts the whole line inside the polygon
-// rings are wound with the inside on the right, see windRingsInsideRight
+// rings are wound with the inside on the right, see windRingsInsideRight. a part narrower than
+// the band gets a band only as wide as the biggest circle inside it (its bandRadius, in mercator
+// meters), so the bands from opposite edges never overlap and spill past the outline
 function innerBandPaint(widths) {
-  const scaled = (scale) => byZoom(widths.map(([zoom, width]) => [zoom, width * scale]));
-  return { 'line-width': scaled(1), 'line-offset': scaled(0.5) };
+  const fitted = (scale) => byZoom(widths.map(([zoom, width]) => [zoom, ['*', scale, ['min', width,
+    ['*', ['coalesce', ['get', 'bandRadius'], 1e9], PIXELS_PER_MERCATOR_METER * 2 ** zoom]]]]));
+  return { 'line-width': fitted(1), 'line-offset': fitted(0.5) };
 }
 
 // a value eased linearly between [zoom, value] stops
@@ -355,6 +361,8 @@ const DIVISION_TYPES = Object.freeze(FILTER_TYPES
       selectedCasingLayerId: `${prefix}-selected-casing`,
       hoverLineLayerId: `${prefix}-hover-line`,
       innerBandLayerId: `${prefix}-inner-band`,
+      // one feature per polygon part, so each part's band fits that part
+      bandSourceId: `${prefix}-band-source`,
       // the copy drawn at each level in DIVISION_LEVELS; the coarsest also feeds the list and selection
       levelUrls: Object.freeze(Object.fromEntries(DIVISION_LEVELS.map(({ level }) => [level,
         level === 'detail'
@@ -993,6 +1001,7 @@ function addBoundaryLayers(map) {
     // while hover and the selection fill stay on the measured part
     const outlineSource = division.outlineSourceId ?? division.sourceId;
     if (division.outlineSourceId) addGeoJSONSource(map, division.outlineSourceId);
+    addGeoJSONSource(map, division.bandSourceId);
 
     map.addLayer({
       id: division.fillLayerId,
@@ -1055,8 +1064,7 @@ function addBoundaryLayers(map) {
     map.addLayer({
       id: division.innerBandLayerId,
       type: 'line',
-      source: outlineSource,
-      filter: WHOLE_AREA_FILTER,
+      source: division.bandSourceId,
       layout: { visibility: 'none', 'line-join': 'round' },
       paint: {
         'line-color': BOUNDARY_SYMBOLOGY.outdoors.lineColor,
@@ -1257,7 +1265,10 @@ async function loadDivisionOptions(map, typeValue) {
     loadDivisionData(division),
     division.outlineUrl ? loadDivisionOutlines(division) : null,
   ]);
-  if (outlines) setSourceData(map, division.outlineSourceId, outlines);
+  if (outlines) {
+    setSourceData(map, division.outlineSourceId, outlines);
+    setSourceData(map, division.bandSourceId, bandParts(outlines.features));
+  }
 
   // the coarsest copy draws first, then a finer one replaces it if the map is zoomed in
   if (!divisionDrawnLevels.has(division.value)) {
@@ -1295,6 +1306,30 @@ function drawDivisionShapes(map, division, data) {
   // portions stay in the source only so a state option can outline its own side of the line
   const drawn = data.features.filter((feature) => !isCombinedDivision(feature));
   setSourceData(map, division.sourceId, { ...data, features: drawn });
+  // a type with whole-area outlines draws its band along those instead
+  if (!division.outlineSourceId) setSourceData(map, division.bandSourceId, bandParts(drawn));
+}
+
+// whole areas split into one polygon per part, each carrying its bandRadius from the build
+function bandParts(features) {
+  return {
+    type: 'FeatureCollection',
+    features: features
+      .filter((feature) => !isCombinedDivision(feature) && !isDivisionPortion(feature))
+      .flatMap((feature) => {
+        const { geometry, properties } = feature;
+        const parts = geometry?.type === 'MultiPolygon' ? geometry.coordinates
+          : geometry?.type === 'Polygon' ? [geometry.coordinates] : [];
+        return parts.map((coordinates, index) => {
+          const radius = properties?.bandRadii?.[index];
+          return {
+            type: 'Feature',
+            geometry: { type: 'Polygon', coordinates },
+            properties: { divisionId: properties?.divisionId, ...(Number.isFinite(radius) && { bandRadius: radius }) },
+          };
+        });
+      }),
+  };
 }
 
 function divisionIsShown(map, division) {
