@@ -15,7 +15,7 @@ from camera_providers import PANO_OWNERS, PROVIDER_LABELS, PROVIDERS, ROOT, view
 # providers built outside the sheet, such as EnviroVision from ODF's geodatabase
 EXTERNAL_PROVIDERS = tuple(provider for provider, record in PROVIDERS.items() if 'builtBy' in record)
 # counts in this doc sit between <!-- name --> and <!-- /name --> and are rewritten on every build
-STATUS_DOC = ROOT / 'cameras-without-viewsheds.md'
+STATUS_DOC = ROOT / 'docs/cameras-without-viewsheds.md'
 SOURCES_DOC = ROOT / 'SOURCES.md'
 
 

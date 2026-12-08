@@ -1,14 +1,14 @@
 # Project Sources
 
-This will function as a source repository so I can keep track of what sources I'm using to provide data
+Where every dataset on the map comes from, how it was processed, and how to rebuild it. [docs/data-maintenance.csv](docs/data-maintenance.csv) lists how often each one needs updating.
 
 ## Camera and lookout records
 
 The About page's Data Sources tab (`DATA_SOURCE_GROUPS` in [js/about.js](js/about.js)) lists the public version of these sources; update it when a map layer's source changes.
 
-- **October 2026 site additions:** [camera-site-supplements.json](data/source/camera-site-supplements.json) resolves digitized ids first, then archived ALERTWest API and PGE camera points from the OHAZ network folder. The converter applies this supplement to the canonical sheet and builds provider-specific GDAL queues. [Sites still without viewsheds and how to add them](cameras-without-viewsheds.md). Tower-height candidates are retained separately from confirmed camera heights; existing PGE viewshed polygons have not been imported.
+- **October 2026 site additions:** [camera-site-supplements.json](data/source/camera-site-supplements.json) resolves digitized ids first, then archived ALERTWest API and PGE camera points from the OHAZ network folder. The converter applies this supplement to the canonical sheet and builds provider-specific GDAL queues. [Sites still without viewsheds and how to add them](docs/cameras-without-viewsheds.md). Tower-height candidates are retained separately from confirmed camera heights; existing PGE viewshed polygons have not been imported.
 
-- **November 2026 site sheet update:** the November 9, 2026 sheet adds ALERTWest sites Table Mountain (Jackson) and Stukel Mountain. Table Mountain (Jackson) is placed on the digitized lookout through [camera-site-supplements.json](data/source/camera-site-supplements.json); see the [location notes](cameras-without-viewsheds.md#location-notes-for-modeled-sites).
+- **November 2026 site sheet update:** the November 9, 2026 sheet adds ALERTWest sites Table Mountain (Jackson) and Stukel Mountain. Table Mountain (Jackson) is placed on the digitized lookout through [camera-site-supplements.json](data/source/camera-site-supplements.json); see the [location notes](docs/cameras-without-viewsheds.md#location-notes-for-modeled-sites).
 
 - **December 2026 WA DNR update:** WA DNR's December 2025 camera location file matches the sheet's 26 installed WA DNR sites exactly, so none moved. The December 2, 2026 sheet adds the two newly installed sites, Mount Olive and Deer Creek Flat (80 ft, marked estimated). The file's seven "planned 1-2 years out" sites are not mapped.
 
@@ -66,7 +66,7 @@ The About page's Data Sources tab (`DATA_SOURCE_GROUPS` in [js/about.js](js/abou
 
 ## Rebuilding local data
 
-[data-maintenance.csv](data-maintenance.csv) lists every dataset, whether the map pulls it live, updates itself, or is updated by hand, and what tells you a manual one needs refreshing.
+[docs/data-maintenance.csv](docs/data-maintenance.csv) lists every dataset, whether the map pulls it live, updates itself, or is updated by hand, and what tells you a manual one needs refreshing.
 
 Two GitHub Actions workflows keep most of it current without anyone checking by hand:
 

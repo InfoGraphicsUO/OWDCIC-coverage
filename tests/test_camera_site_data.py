@@ -233,7 +233,7 @@ class SheetPreviewTests(unittest.TestCase):
 
     def written_files(self):
         paths = [*(ROOT / 'data/live').glob('*-sites.geojson'), *(ROOT / 'data/source').glob('*-sites-needing-viewsheds.geojson'),
-                 ROOT / 'data/source/camera-viewsheds-blocked.json', ROOT / 'cameras-without-viewsheds.md']
+                 ROOT / 'data/source/camera-viewsheds-blocked.json', ROOT / 'docs/cameras-without-viewsheds.md']
         return {path: path.read_bytes() for path in paths}
 
     def test_the_current_sheet_changes_nothing_and_writes_nothing(self):
