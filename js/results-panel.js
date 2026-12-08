@@ -1,6 +1,6 @@
 import { openModal } from './modal.js';
 import {
-  CAMERA_PROVIDER_COLORS, LEGEND_LAYERS, MARKER_ICON_URLS, PANO_DEFAULT_VIEWER, dimmedViewshedImage,
+  CAMERA_PROVIDER_COLORS, CURRENT_FIRE_PERIMETER_STYLE, LAYER_IDS, LEGEND_LAYERS, MARKER_ICON_URLS, PANO_DEFAULT_VIEWER, dimmedViewshedImage,
   greyedViewshedColor,
 } from './config.js';
 import { attachInfoTooltip, createInfoButton } from './info-tooltip.js';
@@ -274,7 +274,9 @@ export function initResultsPanel({
     // the map dims the other viewsheds around a selected camera, so their rows dim too
     const basemap = typeof getBasemap === 'function' ? getBasemap() : null;
     const dimViewsheds = selectionRows.some(isSelectedViewshedRow);
-    const layerRows = await resolveLegendRowsForExport(getLegendItems, basemap, { dimViewsheds });
+    // the fire markers' row stands in for the layer, so perimeters only get a row when one is in view
+    const firePerimeters = layerRendered(typeof getMap === 'function' ? getMap() : null, LAYER_IDS.perimetersFill);
+    const layerRows = await resolveLegendRowsForExport(getLegendItems, basemap, { dimViewsheds, firePerimeters });
     const rows = placeSelectedViewshedRow(layerRows, selectionRows);
     return dimViewsheds ? rows.map(nameOtherViewshedRow) : rows;
   }
@@ -938,6 +940,17 @@ const EXPORT_LEGEND_VISUALS = Object.freeze({
   'Transmission lines': { type: 'swatch', style: 'line', color: '#c2188f' },
   'Current fires (NIFC)': { type: 'icon', src: 'img/fire-marker.svg' },
   'Prescribed fires (Watch Duty)': { type: 'icon', src: 'img/prescribed-marker.svg' },
+});
+
+const EXPORT_FIRE_PERIMETER_ROW = Object.freeze({
+  label: 'Current fire perimeters (NIFC)',
+  visual: Object.freeze({
+    type: 'swatch',
+    style: 'outline',
+    color: CURRENT_FIRE_PERIMETER_STYLE.lineColor,
+    fillColor: CURRENT_FIRE_PERIMETER_STYLE.fillColor,
+    fillOpacity: CURRENT_FIRE_PERIMETER_STYLE.fillOpacity,
+  }),
 });
 
 // the export names viewsheds without repeating "camera" on every row
@@ -1818,7 +1831,7 @@ function drawExportLegendIcon(ctx, { image, companionImage, size = EXPORT_LEGEND
   ctx.restore();
 }
 
-function drawExportLegendSwatch(ctx, { style, color, split, lineWidth = 3 }, x, y) {
+function drawExportLegendSwatch(ctx, { style, color, split, lineWidth = 3, fillColor, fillOpacity = 0.24 }, x, y) {
   const size = EXPORT_LEGEND_SWATCH_SIZE;
   if (split) {
     // the second color is the same symbol clipped to the lower-right half
@@ -1888,7 +1901,8 @@ function drawExportLegendSwatch(ctx, { style, color, split, lineWidth = 3 }, x, 
     return;
   }
 
-  ctx.fillStyle = colorToRgba(color || '#777', 0.24);
+  // an outline fills with its own color unless the layer fills with another
+  ctx.fillStyle = colorToRgba(fillColor || color || '#777', fillOpacity);
   ctx.fillRect(x, y, size, size);
   ctx.strokeStyle = color || '#777';
   ctx.lineWidth = 2;
@@ -2295,7 +2309,13 @@ function safeCameraFeedUrl(value, viewer) {
   }
 }
 
-async function resolveLegendRowsForExport(getLegendItems, basemap, { dimViewsheds = false } = {}) {
+// true when the map draws at least one feature of the layer in the current view
+function layerRendered(map, layerId) {
+  if (!map?.getLayer?.(layerId)) return false;
+  return map.queryRenderedFeatures({ layers: [layerId] }).length > 0;
+}
+
+async function resolveLegendRowsForExport(getLegendItems, basemap, { dimViewsheds = false, firePerimeters = false } = {}) {
   // current DOM state wins so hidden and unchecked layers stay out of the image
   const domRows = readLegendRowsFromDom();
   const rows = domRows.length
@@ -2307,7 +2327,9 @@ async function resolveLegendRowsForExport(getLegendItems, basemap, { dimViewshed
 
   const viewshedIcon = EXPORT_VIEWSHED_ICONS[basemap] ?? EXPORT_VIEWSHED_ICONS.outdoors;
   const viewshedOutline = EXPORT_VIEWSHED_OUTLINES[basemap] ?? EXPORT_VIEWSHED_OUTLINES.outdoors;
-  return condensed.map((row) => {
+  return condensed.flatMap((row) => {
+    // the current fires row turns on the perimeters too, so they follow the fire markers
+    if (row.label === LEGEND_LAYERS.fires && firePerimeters) return [row, EXPORT_FIRE_PERIMETER_ROW];
     // sites kept out of the ALERTWest API draw a slashed camera, shown beside the provider's own
     if (row.label === LEGEND_LAYERS.alertWestCameras && row.visual?.type === 'icon') {
       return { ...row, visual: { ...row.visual, companionSrc: MARKER_ICON_URLS.privateCamera } };

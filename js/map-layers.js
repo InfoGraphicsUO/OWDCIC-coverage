@@ -3,6 +3,7 @@ import {
   BURN_PROBABILITY_MIN,
   CAMERA_API,
   CAMERA_PROVIDER_COLORS,
+  CURRENT_FIRE_PERIMETER_STYLE,
   DATA_URLS,
   DIGITIZED_CAMERA_ICON_URLS,
   DIVISION_OUTLINE_URLS,
@@ -2840,8 +2841,8 @@ function addPerimeterLayers(map) {
     type: 'fill',
     source: LAYER_IDS.perimetersSource,
     paint: {
-      'fill-color': '#d64545',
-      'fill-opacity': 0.28,
+      'fill-color': CURRENT_FIRE_PERIMETER_STYLE.fillColor,
+      'fill-opacity': CURRENT_FIRE_PERIMETER_STYLE.fillOpacity,
     },
   });
 
@@ -2850,7 +2851,7 @@ function addPerimeterLayers(map) {
     type: 'line',
     source: LAYER_IDS.perimetersSource,
     paint: {
-      'line-color': '#b42318',
+      'line-color': CURRENT_FIRE_PERIMETER_STYLE.lineColor,
       'line-width': 2,
     },
   });
