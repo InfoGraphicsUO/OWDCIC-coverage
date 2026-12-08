@@ -311,3 +311,28 @@ def clip_to_project_boundary(features):
         clipped.append(feature)
 
     return clipped, dropped
+
+
+# web mercator meters per degree of longitude, the units the map's pixels scale from
+_MERCATOR_RADIUS = 6378137.0
+
+
+def band_radii(geometry_json: dict) -> list[int]:
+    """the radius in web mercator meters of the biggest circle inside each polygon part, in the
+    order the GeoJSON lists them; the map narrows a part's inner band so it never outgrows this"""
+    import numpy as np
+    from shapely import maximum_inscribed_circle, transform
+    from shapely.geometry import shape
+
+    def mercator(coords):
+        lon, lat = np.radians(coords[:, 0]), np.radians(np.clip(coords[:, 1], -85, 85))
+        return np.column_stack((_MERCATOR_RADIUS * lon, _MERCATOR_RADIUS * np.log(np.tan(np.pi / 4 + lat / 2))))
+
+    geometry = shape(geometry_json)
+    parts = list(geometry.geoms) if geometry.geom_type == "MultiPolygon" else [geometry]
+    radii = []
+    for part in parts:
+        projected = transform(part, mercator)
+        # a tolerance of a few meters is far finer than a pixel at any zoom the band is drawn
+        radii.append(round(maximum_inscribed_circle(projected, 5).length) if not projected.is_empty else 0)
+    return radii

@@ -17,7 +17,7 @@ from pathlib import Path
 from shapely import coverage_is_valid, coverage_simplify, set_precision, simplify, to_geojson
 from shapely.geometry import MultiPolygon, shape
 
-from division_common import OUT as SOURCE, ROOT, extract_polygons, write_collection
+from division_common import OUT as SOURCE, ROOT, band_radii, extract_polygons, write_collection
 
 DEFAULT_OUTPUT = ROOT / "data" / "live" / "map-divisions"
 
@@ -78,6 +78,12 @@ def write_copy(kind: str, collection: dict, source: list[dict], tolerance: float
     features = collection["features"]
     for feature, geometry in zip(features, simplified(source, tolerance, min_area)):
         feature["geometry"] = json.loads(to_geojson(geometry))
+        # how thick each part is, so the map's inner band fits inside small parts;
+        # combined options and portions never draw the band
+        if is_shared(feature):
+            feature["properties"].pop("bandRadii", None)
+        else:
+            feature["properties"]["bandRadii"] = band_radii(feature["geometry"])
 
     collection.setdefault("metadata", {})["mapCopy"] = {
         "source": f"data/source/divisions/{kind}.geojson",
