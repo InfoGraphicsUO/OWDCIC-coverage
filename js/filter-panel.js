@@ -10,6 +10,8 @@
  * e.g. names without geometry; it defaults to loadOptions
  * a type with parent { type, option } opens from that option of its parent type
  * instead of listing on its own, and its back button returns to the parent
+ * onOptionHover(type, id) names the option row under the mouse or keyboard focus,
+ * and gets a null id once no row is hovered, so the map can preview it
  */
 import { bindBottomSheet, isPhoneLayout } from './bottom-sheet.js';
 import { createDisclosure, idFromLabel } from './disclosure.js';
@@ -25,6 +27,7 @@ export function initFilterPanel({
   onTypeSelected = () => {},
   onSelection = () => {},
   onClear = () => {},
+  onOptionHover = () => {},
 } = {}) {
   const root = document.getElementById('filter-panel');
   if (!root) throw new Error('Filter panel container #filter-panel is missing');
@@ -87,6 +90,28 @@ export function initFilterPanel({
   optionView.append(optionSearch.wrapper, optionList);
   const viewFade = createPanelFade([categoryView, optionView]);
 
+  // the option row the map is previewing, so repeat events do not restart its glow
+  let hoveredValue = null;
+  const reportHover = (value) => {
+    if (value === hoveredValue) return;
+    hoveredValue = value;
+    if (activeType) onOptionHover(activeType.value, value);
+  };
+  const rowValue = (target) => target?.closest?.('.filter-panel__item[data-value]')?.dataset.value ?? null;
+
+  // a touch has no hover, so only a mouse previews; group headers and gaps clear it
+  optionList.addEventListener('pointerover', (event) => {
+    if (event.pointerType === 'mouse') reportHover(rowValue(event.target));
+  });
+  optionList.addEventListener('pointerleave', (event) => {
+    if (event.pointerType === 'mouse') reportHover(null);
+  });
+  // keyboard focus previews the same way as a mouse
+  optionList.addEventListener('focusin', (event) => reportHover(rowValue(event.target)));
+  optionList.addEventListener('focusout', (event) => {
+    if (!optionList.contains(event.relatedTarget)) reportHover(null);
+  });
+
   // use the page-level clear control when the layout already provides one
   const clearButton = document.getElementById('filter-clear') ?? makeClearButton();
   if (!clearButton.id) root.append(header, status, categoryView, optionView, clearButton);
@@ -122,6 +147,7 @@ export function initFilterPanel({
     : null);
 
   const showCategoryView = ({ animate = true } = {}) => {
+    reportHover(null);
     title.textContent = 'Coverage report by...';
     backButton.classList.remove('is-visible');
     tooltip.hide();
@@ -248,8 +274,9 @@ export function initFilterPanel({
   };
 
   const renderOptions = () => {
-    // the rows under an open tooltip are about to be replaced
+    // the rows under an open tooltip are about to be replaced, and a pick takes over from the preview
     tooltip.hide();
+    reportHover(null);
     const query = optionSearch.input.value.trim().toLowerCase();
     const visible = options.filter((option) => optionMatchesQuery(option, query))
       .map((option) => (nestedType(option) ? { ...option, opens: true } : option));
@@ -279,6 +306,8 @@ export function initFilterPanel({
 
     // invalidate older category loads before changing the visible selection
     const request = ++requestId;
+    // the old type's preview clears before the type changes
+    reportHover(null);
     activeType = type;
     activeId = null;
     options = [];
@@ -693,6 +722,8 @@ function normalizeStateAbbreviation(state) {
 
 // "All" options with a full summary report show bold with a grey PDF icon after the name
 function setOptionLabel(button, label, item) {
+  // the list's hover preview reads the option back from its row
+  button.dataset.value = `${item.value}`;
   if (!item.report) {
     button.textContent = label;
     return;

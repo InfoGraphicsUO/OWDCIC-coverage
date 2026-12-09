@@ -711,6 +711,7 @@ const filterControl = initFilterPanel({
   onTypeSelected: typeSelected,
   onSelection: optionSelected,
   onClear: clearFilter,
+  onOptionHover: optionHovered,
 });
 
 // wait for the base style before registering application layers
@@ -1999,29 +2000,66 @@ function pulseHoverFill(map, division, pulse) {
   pulse.frame = requestAnimationFrame(step);
 }
 
-function bindDivisionInteractions(map, division) {
-  // mousemove fires constantly, so only pulse when the pointer reaches a new area
-  const pulse = { divisionId: null, frame: 0, opacity: HOVER_FILL_REST_OPACITY };
+// each type's hover flash, shared by the map and its option list so they never both run
+const divisionHoverPulses = new Map();
 
+// glow one area, or several for a combined option, or clear the glow with null
+function hoverDivision(map, division, divisionIds) {
+  if (!divisionHoverPulses.has(division.value)) {
+    divisionHoverPulses.set(division.value, { key: null, frame: 0, opacity: HOVER_FILL_REST_OPACITY });
+  }
+  const pulse = divisionHoverPulses.get(division.value);
+
+  if (!divisionIds) {
+    cancelAnimationFrame(pulse.frame);
+    pulse.key = null;
+    pulse.opacity = HOVER_FILL_REST_OPACITY;
+    setDivisionHoverFilter(map, division, NO_DIVISION_SELECTED);
+    return;
+  }
+
+  setDivisionHoverFilter(map, division, divisionIds);
+  // mousemove fires constantly, so only pulse when the glow reaches a new area
+  const key = [].concat(divisionIds).join('|');
+  if (key !== pulse.key) {
+    pulse.key = key;
+    pulseHoverFill(map, division, pulse);
+  }
+}
+
+// option list types whose rows preview their area on the map
+const LIST_HOVER_TYPES = new Set(['odf-protection-district']);
+
+// a hovered or focused option row glows its area the way hovering it on the map does
+function optionHovered(type, id) {
+  if (!activeMap || !LIST_HOVER_TYPES.has(type)) return;
+  const division = divisionType(type);
+  if (!division) return;
+  if (id == null) {
+    hoverDivision(activeMap, division, null);
+    return;
+  }
+
+  const feature = divisionFeatures.get(type)?.get(id);
+  if (!feature) return;
+  // a combined option glows every member, as selecting it does
+  hoverDivision(activeMap, division,
+    isCombinedDivision(feature) ? feature.properties.memberDivisionIds : id);
+}
+
+function bindDivisionInteractions(map, division) {
   map.on('mousemove', division.fillLayerId, (event) => {
     const divisionId = event.features?.[0]?.properties?.divisionId;
     // empty space inside a polygon can still return no feature during transitions
     if (!divisionId) return;
 
     map.getCanvas().style.cursor = 'pointer';
-    setDivisionHoverFilter(map, division, divisionId);
-    if (divisionId !== pulse.divisionId) {
-      pulse.divisionId = divisionId;
-      pulseHoverFill(map, division, pulse);
-    }
+    hoverDivision(map, division, divisionId);
   });
 
   map.on('mouseleave', division.fillLayerId, () => {
     map.getCanvas().style.cursor = '';
-    cancelAnimationFrame(pulse.frame);
-    pulse.divisionId = null;
-    pulse.opacity = HOVER_FILL_REST_OPACITY;
-    setDivisionHoverFilter(map, division, NO_DIVISION_SELECTED);
+    hoverDivision(map, division, null);
   });
 
   map.on('click', division.fillLayerId, (event) => {
