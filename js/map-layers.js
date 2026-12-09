@@ -674,7 +674,7 @@ const resultsControl = initResultsPanel({
   getBasemap,
   getMapCanvas: () => activeMap?.getCanvas(),
   // set layers and frame the map before it's exported
-  configureMapExport: () => openExportConfig({ map: activeMap }),
+  configureMapExport: (options) => openExportConfig({ map: activeMap, ...options }),
   getLegendItems: () => [...document.querySelectorAll('#legend .legend-row')]
     .filter((row) => row.querySelector('input[type="checkbox"]')?.checked)
     .filter((row) => !row.hidden && !row.closest('.legend-group[hidden]'))

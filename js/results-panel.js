@@ -103,8 +103,8 @@ const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 }
  */
 export function initResultsPanel({
   getMapCanvas, getMap, getBasemap, getLegendItems, getSelectionLegendItems, getMemberFeatures,
-  // lets the user set layers and frame the map before a map export; done resolves to
-  // { crop } in map canvas CSS pixels, or null when they cancel
+  // lets the user set layers and frame the map before a map export; it gets renderOverlay to
+  // preview the export's cards, and done resolves to { crop } in map canvas CSS pixels, or null
   configureMapExport = () => ({ close() {}, done: Promise.resolve({}) }),
   onClose = () => {},
 } = {}) {
@@ -255,7 +255,27 @@ export function initResultsPanel({
   async function frameMapExport(selection) {
     exportButton.disabled = true;
     status.textContent = '';
-    const framing = configureMapExport();
+    const exportTitle = title.textContent;
+    let assets = null;
+    const framing = configureMapExport({
+      // the cards the export will draw, so the frame shows how they sit over the map
+      renderOverlay: async ({ sourceWidth, sourceHeight }) => {
+        await chartReady.catch(() => {});
+        assets ??= loadOverlayAssets(chart);
+        const { width, height } = exportCanvasSize(sourceWidth, sourceHeight);
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        await drawExportOverlays(canvas.getContext('2d'), width, height, {
+          assets: await assets,
+          legendItems: await exportLegendItems(selection),
+          basemap: typeof getBasemap === 'function' ? getBasemap() : null,
+          title: exportTitle,
+          current: selection,
+        });
+        return canvas;
+      },
+    });
     exportModal = framing;
     const result = await framing.done;
     if (exportModal === framing) exportModal = null;
@@ -1036,10 +1056,32 @@ async function composeExport({ mapCanvas, basemap, mapCrop, legendItems, title, 
     throw new Error('Map canvas unavailable');
   }
 
+  const assets = await loadOverlayAssets(chart);
+  const mapImage = await loadImage(mapCanvas.toDataURL('image/png'));
+
+  const source = exportMapSource(mapImage, mapCanvas, mapCrop);
+  const { width, height } = exportCanvasSize(source.width, source.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(mapImage, source.x, source.y, source.width, source.height, 0, 0, width, height);
+  await drawExportOverlays(ctx, width, height, { assets, legendItems, basemap, title, current });
+  return canvas.toDataURL('image/png');
+}
+
+// the export's size for a map raster of this size: its aspect ratio, at a readable minimum width
+function exportCanvasSize(sourceWidth, sourceHeight) {
+  const width = Math.max(1000, sourceWidth || 1000);
+  const height = Math.round((sourceHeight || 600) * width / (sourceWidth || width));
+  return { width, height };
+}
+
+// fonts, logos, and the land chart raster that the cards drawn over the map need
+async function loadOverlayAssets(chart) {
   await loadExportFonts();
   // a logo that fails to load is left out rather than failing the whole export
   const logos = (await Promise.all(EXPORT_LOGOS.map((src) => loadImage(src).catch(() => null)))).filter(Boolean);
-  const mapImage = await loadImage(mapCanvas.toDataURL('image/png'));
   let chartImage = null;
   if (chart && typeof window.Plotly?.toImage === 'function') {
     try {
@@ -1061,27 +1103,25 @@ async function composeExport({ mapCanvas, basemap, mapCrop, legendItems, title, 
       chartImage = await loadImage(await window.Plotly.toImage(figure, { format: 'png', width: 500, height: 300, scale: 2 }));
     } catch (_) { /* text rows still carry the land shares when rasterization fails */ }
   }
+  return { logos, chartImage };
+}
 
-  // preserve the framed aspect ratio while enforcing a readable minimum export width
-  const source = exportMapSource(mapImage, mapCanvas, mapCrop);
-  const width = Math.max(1000, source.width || 1000);
-  const height = Math.round((source.height || 600) * width / (source.width || width));
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  ctx.drawImage(mapImage, source.x, source.y, source.width, source.height, 0, 0, width, height);
+// the legend and results cards, attribution, and logos, drawn over a map of this pixel size
+// the export draws them over the map; the framing step draws them alone over its window
+async function drawExportOverlays(ctx, width, height, { assets, legendItems, basemap, title, current }) {
+  const { logos, chartImage } = assets;
 
   // map canvas dimensions use device pixels while overlays use CSS pixels
   // 1200 CSS px is the overlay design width; larger map rasters scale the cards up
   const overlayScale = Math.max(1, width / 1200);
   const frameWidth = width / overlayScale;
   const frameHeight = height / overlayScale;
-  ctx.save();
-  ctx.scale(overlayScale, overlayScale);
 
   // resolve legend visuals before layout so loaded icons and labels share one pass
   const legendRows = await preloadLegendVisuals((legendItems || []).filter((row) => row?.label));
+
+  ctx.save();
+  ctx.scale(overlayScale, overlayScale);
 
   // reserve chart space only when Plotly produced a raster image
   const statsContent = exportStatsContent(current);
@@ -1116,7 +1156,6 @@ async function composeExport({ mapCanvas, basemap, mapCrop, legendItems, title, 
   drawExportAttribution(ctx, frameWidth, frameHeight, basemap);
   drawExportLogos(ctx, frameWidth, frameHeight, logos);
   ctx.restore();
-  return canvas.toDataURL('image/png');
 }
 
 async function createPdfFromImages(pngDataUrls) {

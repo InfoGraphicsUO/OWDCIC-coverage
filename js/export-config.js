@@ -9,10 +9,11 @@ const FRAMING_CLASS = 'is-framing-export';
  *
  * the dialog leaves a window open onto the live map, so the user drags and zooms the real map
  * to frame the export, and its switches drive the Layers tab's own checkboxes
+ * renderOverlay draws the export's cards for a map raster size, shown over the window as they'll sit
  * Export resolves done with the window's rectangle on the map canvas; Cancel, Escape and the
  * close button put the layers and view back and resolve null
  */
-export function openExportConfig({ map, legend = document.getElementById('legend') }) {
+export function openExportConfig({ map, renderOverlay, legend = document.getElementById('legend') }) {
   const canvas = map.getCanvas();
   const savedView = {
     center: map.getCenter(),
@@ -40,10 +41,18 @@ export function openExportConfig({ map, legend = document.getElementById('legend
       window.removeEventListener('resize', cutWindow);
       resizeObserver.disconnect();
       stopSync();
+      map.off('moveend', drawCards);
       if (!result) restore();
       resolveDone(result);
     },
   });
+
+  // the export's legend and results cards, over the window but outside the clipped dialog
+  const cards = document.createElement('div');
+  cards.className = 'export-config__cards';
+  cards.setAttribute('aria-hidden', 'true');
+  overlay.append(cards);
+  let cardsRequest = 0;
 
   const body = document.createElement('div');
   body.className = 'export-config__body';
@@ -54,7 +63,7 @@ export function openExportConfig({ map, legend = document.getElementById('legend
   const featuresHeading = document.createElement('h3');
   featuresHeading.id = 'export-config-features';
   featuresHeading.textContent = 'Features on map';
-  const { list, stopSync } = buildToggleList(legend, toggles);
+  const { list, stopSync } = buildToggleList(legend, toggles, () => drawCards());
   features.append(featuresHeading, list);
 
   const extent = document.createElement('section');
@@ -118,6 +127,9 @@ export function openExportConfig({ map, legend = document.getElementById('legend
   dialog.addEventListener('animationend', cutWindow);
   cutWindow();
 
+  // the legend can gain a row as the view changes, like current fire perimeters coming into view
+  map.on('moveend', drawCards);
+
   function blockMapClicks(event) {
     if (canvas.parentElement?.contains(event.target)) event.stopPropagation();
   }
@@ -127,6 +139,35 @@ export function openExportConfig({ map, legend = document.getElementById('legend
     const box = frame.getBoundingClientRect();
     backdrop.style.clipPath = clipAround(box, overlay.getBoundingClientRect());
     dialog.style.clipPath = clipAround(box, dialog.getBoundingClientRect());
+    Object.assign(cards.style, {
+      left: `${box.left}px`,
+      top: `${box.top}px`,
+      width: `${box.width}px`,
+      height: `${box.height}px`,
+    });
+    drawCards();
+  }
+
+  // redraws the cards at the export's own pixel size, then shrinks them to the window, so they
+  // take the same share of the map as in the export; later calls replace earlier ones
+  function drawCards() {
+    if (typeof renderOverlay !== 'function') return;
+    const request = ++cardsRequest;
+    requestAnimationFrame(async () => {
+      if (request !== cardsRequest || !overlay.isConnected) return;
+      const box = frame.getBoundingClientRect();
+      const scale = canvas.width / (canvas.clientWidth || canvas.width);
+      try {
+        const image = await renderOverlay({
+          sourceWidth: Math.round(box.width * scale),
+          sourceHeight: Math.round(box.height * scale),
+        });
+        if (request !== cardsRequest || !image) return;
+        cards.replaceChildren(image);
+      } catch (error) {
+        console.error('OWDCIC export card preview failed', error);
+      }
+    });
   }
 
   // the frame on the map canvas, in the canvas's CSS pixels
@@ -171,17 +212,21 @@ function legendToggles(legend) {
 }
 
 // mirrors the Layers tab: its sections, then a switch for each layer and group
-function buildToggleList(legend, toggles) {
+function buildToggleList(legend, toggles, onSync) {
   const list = document.createElement('div');
   list.className = 'export-config__list';
   const switches = [];
   const sync = () => {
     // a group with only some layers on sits halfway, as its switch does in Layers on a phone
+    let changed = false;
     for (const { input, toggle, refresh } of switches) {
+      if (toggle.checked !== input.checked || toggle.indeterminate !== input.indeterminate) changed = true;
       toggle.checked = input.checked;
       toggle.indeterminate = input.indeterminate;
-      refresh();
+      if (refresh()) changed = true;
     }
+    // writing only on a change keeps other scripts watching the page, like the icon kit, quiet
+    if (changed) onSync();
   };
 
   const byRow = new Map(toggles.map((toggle) => [toggle.row, toggle]));
@@ -189,7 +234,11 @@ function buildToggleList(legend, toggles) {
     for (const row of source.querySelectorAll('.legend-row')) {
       const entry = byRow.get(row);
       if (!entry) continue;
-      const item = createToggleRow(entry, sync);
+      // a layer switched here changes what the export's legend lists
+      const item = createToggleRow(entry, () => {
+        sync();
+        onSync();
+      });
       switches.push({ input: entry.input, ...item });
       container.append(item.row);
     }
@@ -225,7 +274,12 @@ function buildToggleList(legend, toggles) {
       sync();
     });
   });
-  observer.observe(legend, { subtree: true, childList: true, characterData: true, attributes: true });
+  observer.observe(legend, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributeFilter: ['style', 'class', 'src', 'aria-checked', 'data-export-label'],
+  });
   return { list, stopSync: () => observer.disconnect() };
 }
 
@@ -250,15 +304,24 @@ function createToggleRow({ row: source, input, children }, onChange) {
   const visual = source.querySelector(':scope > .legend-visual');
   const sourceLabel = source.querySelector('.legend-label');
   let symbol = null;
+  let symbolSource = '';
   const label = document.createElement('span');
   label.className = 'export-config__label';
+  // copies the row's current name and symbol; true when either changed
   const refresh = () => {
-    label.textContent = sourceLabel?.textContent.trim() ?? '';
-    if (!visual || children) return;
+    let changed = false;
+    const text = sourceLabel?.textContent.trim() ?? '';
+    if (label.textContent !== text) {
+      label.textContent = text;
+      changed = true;
+    }
+    if (!visual || children || visual.outerHTML === symbolSource) return changed;
+    symbolSource = visual.outerHTML;
     const next = copySymbol(visual);
     if (symbol) symbol.replaceWith(next);
     else label.before(next);
     symbol = next;
+    return true;
   };
   labelled.append(label);
   refresh();
