@@ -17,6 +17,13 @@
     height: min(780px, 100%);
 }
 
+/* titled like the About and Settings dialogs */
+.export-config__dialog .modal__header h2 {
+    font-family: var(--font-heading);
+    font-size: 24px;
+    font-weight: 600;
+}
+
 /* the map's own panels and controls would show through the frame but never reach the export */
 body.is-framing-export .map-panels,
 body.is-framing-export .mapboxgl-control-container,
