@@ -216,3 +216,12 @@ body.is-framing-export .zoom-viewer {
     width: 100%;
     height: 100%;
 }
+
+/* the grey-out switch lines up with the frame's edge, under it */
+.export-config__grey-out {
+    margin-top: 8px;
+}
+
+.export-config__grey-out:hover {
+    background: none;
+}

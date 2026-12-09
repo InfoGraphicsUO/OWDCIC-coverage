@@ -258,6 +258,7 @@ export function initResultsPanel({
     const exportTitle = title.textContent;
     let assets = null;
     const framing = configureMapExport({
+      selection,
       // the cards the export will draw, so the frame shows how they sit over the map
       renderOverlay: async ({ sourceWidth, sourceHeight }) => {
         await chartReady.catch(() => {});
@@ -279,7 +280,10 @@ export function initResultsPanel({
     exportModal = framing;
     const result = await framing.done;
     if (exportModal === framing) exportModal = null;
-    if (current !== selection) return null;
+    if (current !== selection) {
+      result?.finish?.();
+      return null;
+    }
     if (!result) {
       closeToExportButton();
       return null;
@@ -350,6 +354,15 @@ export function initResultsPanel({
     }
   }
 
+  // the map keeps the framing step's look, like the grey-out, until the export has drawn it
+  async function runFramedExport(selection, framing, task) {
+    try {
+      return await runExportTask(selection, task);
+    } finally {
+      framing.finish?.();
+    }
+  }
+
   async function openMapExport() {
     if (!current) return;
     const selection = current;
@@ -359,7 +372,7 @@ export function initResultsPanel({
     const slug = slugify(exportTitle);
     const downloadName = `owdcic-${slug}.png`;
     const pdfDownloadName = `owdcic-${slug}.pdf`;
-    return runExportTask(selection, {
+    return runFramedExport(selection, framing, {
       pendingText: 'Preparing preview…',
       errorText: 'Export preview failed. Try again after the map finishes loading.',
       errorLabel: 'OWDCIC export preview failed',
@@ -385,7 +398,7 @@ export function initResultsPanel({
     const framing = await frameMapExport(selection);
     if (!framing) return;
     const pdfDownloadName = `owdcic-${slugify(exportTitle)}-summary-report.pdf`;
-    return runExportTask(selection, {
+    return runFramedExport(selection, framing, {
       pendingText: 'Preparing report…',
       errorText: 'Summary report failed. Try again after the map finishes loading.',
       errorLabel: 'OWDCIC summary report failed',

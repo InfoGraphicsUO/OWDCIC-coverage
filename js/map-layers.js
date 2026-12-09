@@ -674,7 +674,11 @@ const resultsControl = initResultsPanel({
   getBasemap,
   getMapCanvas: () => activeMap?.getCanvas(),
   // set layers and frame the map before it's exported
-  configureMapExport: (options) => openExportConfig({ map: activeMap, ...options }),
+  configureMapExport: ({ selection, ...options }) => openExportConfig({
+    map: activeMap,
+    outsideMask: outsideMaskControl(activeMap, selection),
+    ...options,
+  }),
   getLegendItems: () => [...document.querySelectorAll('#legend .legend-row')]
     .filter((row) => row.querySelector('input[type="checkbox"]')?.checked)
     .filter((row) => !row.hidden && !row.closest('.legend-group[hidden]'))
@@ -2767,6 +2771,12 @@ function selectionLegendItems(selection) {
         visual: { type: 'swatch', style: 'border', color: OTHER_BOUNDARY_SWATCH, lineWidth: 1.5 },
       });
     }
+    if (outsideMaskShown(activeMap)) {
+      items.push({
+        label: `Outside ${name}`,
+        visual: { type: 'swatch', style: 'fill', color: OUTSIDE_MASK_SWATCH },
+      });
+    }
   }
 
   const selectedProvider = selectedCameraName && renderedSelectedViewshedProvider(activeMap);
@@ -2780,6 +2790,192 @@ function selectionLegendItems(selection) {
   }
 
   return items;
+}
+
+// the export's grey-out: a grey sheet over everything but the selected area, with the selected
+// border drawn again on top so it stays sharp
+const OUTSIDE_MASK_IDS = Object.freeze({
+  maskSource: 'export-outside-mask-source',
+  borderSource: 'export-outside-border-source',
+  fill: 'export-outside-mask',
+  casing: 'export-outside-casing',
+  line: 'export-outside-line',
+});
+const OUTSIDE_MASK_COLOR = '#7a7a7a';
+const OUTSIDE_MASK_OPACITY = 0.6;
+// the legend sits on a dark panel, so its swatch shows the grey as it looks over the basemap
+const OUTSIDE_MASK_SWATCH = '#9a9a9a';
+const WORLD_RING = Object.freeze([[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]]);
+// with terrain on, markers and labels draw after every fill, so the grey can't cover them; the
+// ones outside fade to this share of their opacity instead
+const OUTSIDE_SYMBOL_OPACITY = 0.35;
+const SYMBOL_OPACITY_PROPERTIES = Object.freeze({
+  symbol: ['icon-opacity', 'text-opacity'],
+  circle: ['circle-opacity', 'circle-stroke-opacity'],
+});
+
+// the grey-out switch for an area selection, or null when the selection has no area
+function outsideMaskControl(map, selection) {
+  const division = selection?.kind === 'polygon' && divisionType(selection.type);
+  if (!map || !division) return null;
+  let shown = false;
+  let drawnLevel = null;
+  let request = 0;
+  // each faded marker and label property's own value, put back on hide
+  let fadedSymbols = [];
+
+  const draw = async () => {
+    const level = divisionLevelAt(map.getZoom());
+    if (level === drawnLevel) return;
+    const current = ++request;
+    const { border, area } = await selectedAreaShapes(division, selection, level);
+    if (!shown || current !== request) return;
+    drawnLevel = level;
+    drawOutsideMask(map, border, area);
+    restoreSymbols();
+    fadedSymbols = fadeSymbolsOutside(map, area);
+  };
+  const restoreSymbols = () => {
+    for (const { layerId, property, value } of fadedSymbols) {
+      if (map.getLayer(layerId)) map.setPaintProperty(layerId, property, value);
+    }
+    fadedSymbols = [];
+  };
+  const redraw = () => { draw(); };
+
+  return {
+    async show() {
+      if (shown) return;
+      shown = true;
+      drawnLevel = null;
+      map.on('zoomend', redraw);
+      await draw();
+    },
+    hide() {
+      if (!shown) return;
+      shown = false;
+      request += 1;
+      map.off('zoomend', redraw);
+      restoreSymbols();
+      for (const id of [OUTSIDE_MASK_IDS.fill, OUTSIDE_MASK_IDS.casing, OUTSIDE_MASK_IDS.line]) {
+        setLayerVisible(map, id, false);
+      }
+    },
+  };
+}
+
+// the selected area's shapes at the level the map draws at this zoom: the border, like the
+// selected outline, draws each area (an outlined type its whole-area outline), while the grey
+// is cut around a combined option's own merged shape, as members that share an edge can't each
+// be cut out of it cleanly
+async function selectedAreaShapes(division, selection, level) {
+  const { divisionId, memberDivisionIds } = selection.properties ?? {};
+  const ids = new Set(memberDivisionIds ?? [divisionId]);
+  const shapes = await loadDivisionLevel(division, level).catch(() => loadDivisionData(division));
+  const outlines = division.outlineUrl ? await loadDivisionOutlines(division) : null;
+  const border = ((outlines ?? shapes)?.features ?? [])
+    .filter((feature) => !isCombinedDivision(feature) && ids.has(feature.properties?.divisionId));
+  const merged = memberDivisionIds && !outlines && shapes?.features
+    .find((feature) => feature.properties?.divisionId === divisionId);
+  return { border, area: merged ? [merged] : border };
+}
+
+function drawOutsideMask(map, features, area) {
+  const mask = { type: 'Feature', properties: {}, geometry: outsideGeometry(area) };
+  const border = { type: 'FeatureCollection', features };
+  for (const [id, data] of [[OUTSIDE_MASK_IDS.maskSource, mask], [OUTSIDE_MASK_IDS.borderSource, border]]) {
+    if (map.getSource(id)) map.getSource(id).setData(data);
+    else map.addSource(id, { type: 'geojson', data });
+  }
+  if (!map.getLayer(OUTSIDE_MASK_IDS.fill)) {
+    map.addLayer({
+      id: OUTSIDE_MASK_IDS.fill,
+      type: 'fill',
+      source: OUTSIDE_MASK_IDS.maskSource,
+      paint: {
+        'fill-color': OUTSIDE_MASK_COLOR,
+        'fill-opacity': OUTSIDE_MASK_OPACITY,
+        'fill-emissive-strength': 1,
+      },
+    });
+    map.addLayer({
+      id: OUTSIDE_MASK_IDS.casing,
+      type: 'line',
+      source: OUTSIDE_MASK_IDS.borderSource,
+      layout: { 'line-join': 'round' },
+      paint: {
+        'line-color': SELECTION_CASING_COLOR,
+        'line-opacity': SELECTION_CASING_OPACITY,
+        'line-width': byZoom([[5, 3.8], [9, 5.0], [13, 6.3]]),
+      },
+    });
+    map.addLayer({
+      id: OUTSIDE_MASK_IDS.line,
+      type: 'line',
+      source: OUTSIDE_MASK_IDS.borderSource,
+      paint: {
+        'line-color': SELECTED_BOUNDARY_COLOR,
+        'line-width': byZoom([[5, 1.8], [9, 2.6], [13, 3.5]]),
+        'line-emissive-strength': 1,
+      },
+    });
+  }
+  // layers added since sit above, so the mask moves back to the top
+  for (const id of [OUTSIDE_MASK_IDS.fill, OUTSIDE_MASK_IDS.casing, OUTSIDE_MASK_IDS.line]) {
+    map.moveLayer(id);
+    setLayerVisible(map, id, true);
+  }
+}
+
+// fades each marker and label outside the areas, returning the values it replaced; a value that
+// already changes with zoom can't take the fade, as zoom has to stay at its top
+function fadeSymbolsOutside(map, features) {
+  const area = { type: 'MultiPolygon', coordinates: areaPolygons(features) };
+  const faded = [];
+  for (const { id, type } of map.getStyle().layers) {
+    for (const property of SYMBOL_OPACITY_PROPERTIES[type] ?? []) {
+      const value = map.getPaintProperty(id, property);
+      if (value !== undefined && typeof value !== 'number') continue;
+      const opacity = value ?? 1;
+      map.setPaintProperty(id, property,
+        ['case', ['within', area], opacity, opacity * OUTSIDE_SYMBOL_OPACITY]);
+      faded.push({ layerId: id, property, value });
+    }
+  }
+  return faded;
+}
+
+function areaPolygons(features) {
+  return features.flatMap(({ geometry }) =>
+    geometry?.type === 'MultiPolygon' ? geometry.coordinates
+      : geometry?.type === 'Polygon' ? [geometry.coordinates] : []);
+}
+
+// the world with the selected areas cut out; a hole inside an area is outside it, so it is grey too
+function outsideGeometry(features) {
+  const polygons = areaPolygons(features);
+  const worldWinding = Math.sign(ringArea(WORLD_RING));
+  const wound = (ring, sign) => (Math.sign(ringArea(ring)) === sign ? ring : [...ring].reverse());
+  return {
+    type: 'MultiPolygon',
+    coordinates: [
+      [WORLD_RING, ...polygons.map(([outer]) => wound(outer, -worldWinding))],
+      ...polygons.flatMap(([, ...holes]) => holes.map((hole) => [wound(hole, worldWinding)])),
+    ],
+  };
+}
+
+function ringArea(ring) {
+  let area = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    area += (ring[j][0] - ring[i][0]) * (ring[j][1] + ring[i][1]);
+  }
+  return area / 2;
+}
+
+function outsideMaskShown(map) {
+  return Boolean(map?.getLayer(OUTSIDE_MASK_IDS.fill))
+    && map.getLayoutProperty(OUTSIDE_MASK_IDS.fill, 'visibility') !== 'none';
 }
 
 // true when the export view shows an unselected outline of the selection's type; a list-only type
