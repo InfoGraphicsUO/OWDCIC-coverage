@@ -307,6 +307,9 @@ assert.deepEqual(
 const canvas = new FakeNode('canvas');
 canvas.width = 1200;
 canvas.height = 720;
+// the map raster is twice its CSS size, like a 2x screen
+canvas.clientWidth = 200;
+canvas.clientHeight = 120;
 
 // keep generated export canvases available for size and crop assertions
 const exportCanvases = [];
@@ -317,18 +320,19 @@ globalThis.document.createElement = (tag) => {
   return node;
 };
 
-const projectedCoordinates = [];
+// the framing step's answer: a crop on the map canvas, or null when the user cancels
+let nextFraming = { crop: { x: 20, y: 10, width: 150, height: 75 } };
+let framingSteps = 0;
 
 // member areas behind combined options, looked up the way the map's division data is
 const memberFeatures = new Map();
 const api = initResultsPanel({
   getMemberFeatures: (type, ids) => ids.map((id) => memberFeatures.get(id)).filter(Boolean),
+  configureMapExport: () => {
+    framingSteps += 1;
+    return { close() {}, done: Promise.resolve(nextFraming) };
+  },
   getMap: () => ({
-    project: (coordinates) => {
-      // record the requested export center and keep its screen point stable
-      projectedCoordinates.push(coordinates);
-      return { x: 220, y: 120 };
-    },
     // a current fire perimeter is in the exported view
     getLayer: (id) => id === 'nifc-perimeters-fill',
     queryRenderedFeatures: ({ layers }) => (layers.includes('nifc-perimeters-fill') ? [{ properties: {} }] : []),
@@ -448,12 +452,13 @@ const modal = body.querySelector('.results-export-modal');
 assert.ok(modal, 'Export as should open a modal');
 const exportCanvas = exportCanvases.at(-1);
 assert.ok(exportCanvas, 'export should allocate a canvas');
+assert.equal(framingSteps, 1, 'the map export should ask the user to frame the map first');
 assert.equal(exportCanvas.width, 1000, 'export canvas width should scale map to at least 1000px');
-assert.equal(exportCanvas.height, 600, 'export canvas height should match map aspect ratio without a bottom appendix');
+assert.equal(exportCanvas.height, 500, 'export canvas height should follow the framed aspect ratio');
 
-// polygon crop center comes from the bounds midpoint, not the ring's first vertex
-assert.deepEqual(projectedCoordinates[0], [10, 20], 'export should center its crop on the selected polygon');
-assert.ok(exportCanvas.drawImageCalls[0][3] < 400, 'export should crop the map for a closer view');
+// the export draws exactly the framed part of the map, converted from CSS to raster pixels
+assert.deepEqual(exportCanvas.drawImageCalls[0].slice(1), [40, 20, 300, 150, 0, 0, 1000, 500],
+  'export should crop the map to the frame the user set');
 assert.equal(exportCanvas.fills.filter((fill) => fill === 'rgba(47, 46, 46, 0.9)').length, 2,
   'legend and results should each use one translucent dark panel fill');
 
@@ -497,9 +502,17 @@ assert.equal(body.querySelector('.results-export-modal'), null, 'close button sh
 api.showCamera({ name: 'Camera One' }, null, {
   geometry: { type: 'Point', coordinates: [-120, 44] },
 });
-// camera exports use the point geometry as the crop focus
+// cancelling the framing step opens no preview and hands the export button back
+nextFraming = null;
 await exportButton._listeners.click[0]();
-assert.deepEqual(projectedCoordinates.at(-1), [-120, 44], 'camera export should center on the camera point');
+assert.equal(body.querySelector('.results-export-modal'), null, 'a cancelled framing step should not open the preview');
+assert.equal(exportButton.disabled, false, 'a cancelled framing step should re-enable export');
+
+// without a crop the whole map is drawn
+nextFraming = {};
+await exportButton._listeners.click[0]();
+assert.deepEqual(exportCanvases.at(-1).drawImageCalls[0].slice(1, 5), [0, 0, 400, 240],
+  'an unframed export should draw the whole map');
 
 const escHandler = globalThis.document._docListeners.keydown.at(-1);
 

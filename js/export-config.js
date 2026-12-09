@@ -1,0 +1,313 @@
+import { openModal } from './modal.js';
+import { createDisclosure, idFromLabel } from './disclosure.js';
+
+// the class on <body> that hides the map's own panels and controls while the export is framed
+const FRAMING_CLASS = 'is-framing-export';
+
+/**
+ * the "Edit map export" step before a map export
+ *
+ * the dialog leaves a window open onto the live map, so the user drags and zooms the real map
+ * to frame the export, and its switches drive the Layers tab's own checkboxes
+ * Export resolves done with the window's rectangle on the map canvas; Cancel, Escape and the
+ * close button put the layers and view back and resolve null
+ */
+export function openExportConfig({ map, legend = document.getElementById('legend') }) {
+  const canvas = map.getCanvas();
+  const savedView = {
+    center: map.getCenter(),
+    zoom: map.getZoom(),
+    bearing: map.getBearing(),
+    pitch: map.getPitch(),
+  };
+  const toggles = legendToggles(legend);
+  const savedLayers = new Map(toggles.filter(({ children }) => !children).map(({ input }) => [input, input.checked]));
+  // display switches on a row, like the viewsheds' Color-code
+  const savedOptions = new Map([...legend.querySelectorAll('.legend-switch')].map((button) => [button, isOn(button)]));
+
+  let result = null;
+  let resolveDone;
+  const done = new Promise((resolve) => { resolveDone = resolve; });
+
+  const { overlay, backdrop, dialog, close } = openModal({
+    id: 'export-config',
+    title: 'Edit map export',
+    closeLabel: 'Cancel map export',
+    className: 'export-config',
+    onClose() {
+      document.body.classList.remove(FRAMING_CLASS);
+      window.removeEventListener('click', blockMapClicks, true);
+      window.removeEventListener('resize', cutWindow);
+      resizeObserver.disconnect();
+      stopSync();
+      if (!result) restore();
+      resolveDone(result);
+    },
+  });
+
+  const body = document.createElement('div');
+  body.className = 'export-config__body';
+
+  const features = document.createElement('section');
+  features.className = 'export-config__features';
+  features.setAttribute('aria-labelledby', 'export-config-features');
+  const featuresHeading = document.createElement('h3');
+  featuresHeading.id = 'export-config-features';
+  featuresHeading.textContent = 'Features on map';
+  const { list, stopSync } = buildToggleList(legend, toggles);
+  features.append(featuresHeading, list);
+
+  const extent = document.createElement('section');
+  extent.className = 'export-config__extent';
+  extent.setAttribute('aria-labelledby', 'export-config-extent');
+  const extentHeading = document.createElement('h3');
+  extentHeading.id = 'export-config-extent';
+  extentHeading.textContent = 'Map extent';
+  const frame = document.createElement('div');
+  frame.className = 'export-config__frame';
+  frame.dataset.exportFrame = '';
+  const note = document.createElement('p');
+  note.className = 'export-config__note';
+  note.textContent = 'Drag and zoom the map to frame your export. The way the map looks here will be reflected in your export.';
+  extent.append(extentHeading, frame, note);
+
+  body.append(features, extent);
+
+  const footer = document.createElement('div');
+  footer.className = 'modal__footer';
+  const buttons = document.createElement('div');
+  buttons.className = 'modal__buttons export-config__buttons';
+  const cancelButton = document.createElement('button');
+  cancelButton.type = 'button';
+  cancelButton.className = 'modal__button modal__button--secondary';
+  cancelButton.textContent = 'Cancel';
+  const exportButton = document.createElement('button');
+  exportButton.type = 'button';
+  exportButton.className = 'modal__button';
+  exportButton.dataset.exportConfigConfirm = '';
+  exportButton.textContent = 'Export';
+  buttons.append(cancelButton, exportButton);
+  footer.append(buttons);
+  dialog.append(body, footer);
+
+  cancelButton.addEventListener('click', close);
+  exportButton.addEventListener('click', () => {
+    result = { crop: frameCrop() };
+    close();
+  });
+
+  document.body.classList.add(FRAMING_CLASS);
+
+  // the middle of the map beside the panels moves to the middle of the frame, so the frame
+  // opens on what the user was looking at
+  const viewCenter = map.project(map.getCenter());
+  const frameBox = frame.getBoundingClientRect();
+  const canvasBox = canvas.getBoundingClientRect();
+  map.panBy([
+    viewCenter.x - (frameBox.left - canvasBox.left + frameBox.width / 2),
+    viewCenter.y - (frameBox.top - canvasBox.top + frameBox.height / 2),
+  ], { duration: 0 });
+
+  // a click through the window would pick a new area and close this step under the user
+  window.addEventListener('click', blockMapClicks, true);
+
+  // the window follows the frame as the dialog slides in and when the page resizes
+  const resizeObserver = new ResizeObserver(cutWindow);
+  resizeObserver.observe(frame);
+  window.addEventListener('resize', cutWindow);
+  dialog.addEventListener('animationend', cutWindow);
+  cutWindow();
+
+  function blockMapClicks(event) {
+    if (canvas.parentElement?.contains(event.target)) event.stopPropagation();
+  }
+
+  // the backdrop and dialog are clipped around the frame, so the map shows and takes input through it
+  function cutWindow() {
+    const box = frame.getBoundingClientRect();
+    backdrop.style.clipPath = clipAround(box, overlay.getBoundingClientRect());
+    dialog.style.clipPath = clipAround(box, dialog.getBoundingClientRect());
+  }
+
+  // the frame on the map canvas, in the canvas's CSS pixels
+  function frameCrop() {
+    const box = frame.getBoundingClientRect();
+    const canvasBox = canvas.getBoundingClientRect();
+    return {
+      x: box.left - canvasBox.left,
+      y: box.top - canvasBox.top,
+      width: box.width,
+      height: box.height,
+    };
+  }
+
+  function restore() {
+    for (const [input, checked] of savedLayers) {
+      if (input.checked !== checked) setLegendCheckbox(input, checked);
+    }
+    for (const [button, on] of savedOptions) {
+      if (isOn(button) !== on) button.click();
+    }
+    map.jumpTo(savedView);
+  }
+
+  return { close, done };
+}
+
+// the Layers tab's rows in order, each with its checkbox, and group rows with their children
+function legendToggles(legend) {
+  const toggles = [];
+  for (const row of legend.querySelectorAll('.legend-row')) {
+    const input = row.querySelector(':scope > input[type="checkbox"]');
+    if (input) toggles.push({ row, input });
+  }
+  for (const toggle of toggles) {
+    const groupElement = toggle.row.closest('.legend-group');
+    if (toggle.row.classList.contains('legend-group__parent') && groupElement) {
+      toggle.children = toggles.filter(({ row }) => row !== toggle.row && groupElement.contains(row));
+    }
+  }
+  return toggles;
+}
+
+// mirrors the Layers tab: its sections, then a switch for each layer and group
+function buildToggleList(legend, toggles) {
+  const list = document.createElement('div');
+  list.className = 'export-config__list';
+  const switches = [];
+  const sync = () => {
+    // a group with only some layers on sits halfway, as its switch does in Layers on a phone
+    for (const { input, toggle, refresh } of switches) {
+      toggle.checked = input.checked;
+      toggle.indeterminate = input.indeterminate;
+      refresh();
+    }
+  };
+
+  const byRow = new Map(toggles.map((toggle) => [toggle.row, toggle]));
+  const appendRows = (container, source) => {
+    for (const row of source.querySelectorAll('.legend-row')) {
+      const entry = byRow.get(row);
+      if (!entry) continue;
+      const item = createToggleRow(entry, sync);
+      switches.push({ input: entry.input, ...item });
+      container.append(item.row);
+    }
+  };
+
+  for (const child of legend.children) {
+    if (!child.classList.contains('legend-section')) {
+      appendRows(list, child);
+      continue;
+    }
+    const name = child.querySelector('.disclosure__toggle')?.textContent ?? '';
+    const sectionToggles = toggles.filter(({ row }) => child.contains(row));
+    const section = createDisclosure(name, {
+      id: `export-config-section-${idFromLabel(name)}`,
+      className: 'export-config__section',
+      // sections with a layer on start open, like they do in Layers
+      open: sectionToggles.some(({ input }) => input.checked || input.indeterminate),
+    });
+    appendRows(section.items, child);
+    list.append(section.element);
+  }
+
+  sync();
+
+  // Layers relabels and recolors rows after the fact, like fire history naming its years once
+  // its data loads or Color-code recoloring the viewsheds, so the list copies each change
+  let pending = false;
+  const observer = new MutationObserver(() => {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      sync();
+    });
+  });
+  observer.observe(legend, { subtree: true, childList: true, characterData: true, attributes: true });
+  return { list, stopSync: () => observer.disconnect() };
+}
+
+function createToggleRow({ row: source, input, children }, onChange) {
+  const row = document.createElement('div');
+  row.className = 'export-config__row';
+  // the label holds the switch, symbol and name; a display option sits beside it, outside the name
+  const labelled = document.createElement('label');
+  labelled.className = 'export-config__toggle';
+  if (source.classList.contains('legend-group__child')) row.classList.add('export-config__row--child');
+
+  const toggle = document.createElement('input');
+  toggle.type = 'checkbox';
+  toggle.className = 'export-config__switch';
+  toggle.addEventListener('change', () => {
+    setLegendCheckbox(input, toggle.checked);
+    onChange();
+  });
+  labelled.append(toggle);
+
+  // group rows show no symbol in Layers either; their layers each have one
+  const visual = source.querySelector(':scope > .legend-visual');
+  const sourceLabel = source.querySelector('.legend-label');
+  let symbol = null;
+  const label = document.createElement('span');
+  label.className = 'export-config__label';
+  const refresh = () => {
+    label.textContent = sourceLabel?.textContent.trim() ?? '';
+    if (!visual || children) return;
+    const next = copySymbol(visual);
+    if (symbol) symbol.replaceWith(next);
+    else label.before(next);
+    symbol = next;
+  };
+  labelled.append(label);
+  refresh();
+  row.append(labelled);
+
+  // a display option on the Layers row, like Color-code, gets the same switch here
+  const option = source.querySelector(':scope > .legend-switch');
+  if (option) row.append(createOptionSwitch(option));
+  return { row, toggle, refresh };
+}
+
+// a copy of a Layers row's display switch that presses the original, so its setting and map follow
+function createOptionSwitch(original) {
+  const button = original.cloneNode(true);
+  button.addEventListener('click', () => {
+    original.click();
+    button.setAttribute('aria-checked', original.getAttribute('aria-checked'));
+  });
+  return button;
+}
+
+// a Layers symbol for the list, without the status semantics it carries in Layers
+function copySymbol(visual) {
+  const symbol = visual.cloneNode(true);
+  symbol.removeAttribute('tabindex');
+  symbol.removeAttribute('role');
+  symbol.setAttribute('aria-hidden', 'true');
+  return symbol;
+}
+
+function isOn(button) {
+  return button.getAttribute('aria-checked') === 'true';
+}
+
+// sets a Layers checkbox through its own change handler, so groups, filters and the map follow
+function setLegendCheckbox(input, checked) {
+  input.checked = checked;
+  input.indeterminate = false;
+  input.dispatchEvent(new Event('change'));
+}
+
+// a clip path covering the element with a hole where the frame sits, in the element's coordinates
+function clipAround(box, element) {
+  const left = box.left - element.left;
+  const top = box.top - element.top;
+  const right = left + box.width;
+  const bottom = top + box.height;
+  // the outer ring reaches past the element so its shadow isn't clipped away
+  const pad = 64;
+  return `polygon(evenodd, -${pad}px -${pad}px, calc(100% + ${pad}px) -${pad}px, calc(100% + ${pad}px) calc(100% + ${pad}px), -${pad}px calc(100% + ${pad}px), -${pad}px -${pad}px, `
+    + `${left}px ${top}px, ${right}px ${top}px, ${right}px ${bottom}px, ${left}px ${bottom}px, ${left}px ${top}px)`;
+}

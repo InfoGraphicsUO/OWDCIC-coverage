@@ -1,0 +1,206 @@
+/* the "Edit map export" step, built by js/export-config.js; the shell lives in css/modal.css */
+
+/* the frame is a window onto the live map, so input passes through everywhere the
+   clipped backdrop and dialog aren't */
+.modal.export-config {
+    pointer-events: none;
+}
+
+.export-config .modal__backdrop,
+.export-config .modal__dialog {
+    pointer-events: auto;
+}
+
+/* both classes so this beats the 440px .modal__dialog width */
+.modal__dialog.export-config__dialog {
+    width: min(1180px, 100%);
+    height: min(780px, 100%);
+}
+
+/* titled like the About and Settings dialogs */
+.export-config__dialog .modal__header h2 {
+    font-family: var(--font-heading);
+    font-size: 24px;
+    font-weight: 600;
+}
+
+/* the map's own panels and controls would show through the frame but never reach the export */
+body.is-framing-export .map-panels,
+body.is-framing-export .mapboxgl-control-container,
+body.is-framing-export .mapboxgl-popup,
+body.is-framing-export .zoom-viewer {
+    visibility: hidden;
+}
+
+.export-config__body {
+    display: grid;
+    grid-template-columns: 320px minmax(0, 1fr);
+    flex: 1;
+    min-height: 0;
+}
+
+.export-config__body h3 {
+    margin: 0;
+    padding: 14px 16px 10px;
+    font: var(--sidebar-row-font);
+}
+
+.export-config__features {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-right: 1px solid #444;
+}
+
+.export-config__list {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    border-top: 1px solid var(--control-chrome-border);
+}
+
+.export-config__extent {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    padding-bottom: 12px;
+}
+
+.export-config__frame {
+    flex: 1;
+    min-height: 200px;
+    margin: 0 16px;
+    /* drawn outside the frame, where the dialog isn't clipped away */
+    outline: 1px solid #777;
+}
+
+.export-config__note {
+    margin: 8px 16px 0;
+    color: var(--control-chrome-muted);
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+/* rows follow the Layers tab, with the switch it uses on a phone */
+.export-config__row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 16px;
+    font: var(--sidebar-row-font);
+    font-size: 14px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.export-config__toggle {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    cursor: pointer;
+}
+
+.export-config__row:hover {
+    background: rgba(255, 255, 255, .08);
+}
+
+.export-config__row--child {
+    margin-left: 24px;
+    padding-left: 16px;
+    border-left: 1px solid var(--control-chrome-border);
+}
+
+.export-config__label {
+    min-width: 0;
+}
+
+.export-config__switch {
+    position: relative;
+    flex: 0 0 32px;
+    width: 32px;
+    height: 18px;
+    margin: 0;
+    background: rgba(255, 255, 255, .22);
+    border-radius: 9px;
+    transition: background-color 160ms ease;
+    appearance: none;
+    cursor: pointer;
+}
+
+.export-config__switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 14px;
+    height: 14px;
+    background: #fff;
+    border-radius: 50%;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .35);
+    transition: transform 160ms ease;
+}
+
+.export-config__switch:checked {
+    background: var(--ohaz-yellow);
+}
+
+.export-config__switch:checked::after {
+    transform: translateX(14px);
+}
+
+.export-config__switch:indeterminate {
+    background: color-mix(in srgb, var(--ohaz-yellow) 50%, transparent);
+}
+
+.export-config__switch:indeterminate::after {
+    transform: translateX(7px);
+}
+
+.export-config__switch:focus-visible {
+    outline: 2px solid var(--ohaz-yellow);
+    outline-offset: 2px;
+}
+
+/* Cancel and Export sit at the right */
+.export-config__buttons {
+    justify-content: flex-end;
+}
+
+.export-config__buttons .modal__button {
+    flex: 0 0 120px;
+}
+
+@media (max-width: 900px) {
+    .modal__dialog.export-config__dialog {
+        height: 100%;
+    }
+
+    /* the frame comes first, with the layers scrolling under it */
+    .export-config__body {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(220px, 1fr) minmax(0, 1fr);
+    }
+
+    .export-config__extent {
+        order: -1;
+    }
+
+    .export-config__features {
+        border-right: 0;
+        border-top: 1px solid #444;
+    }
+
+    .export-config__buttons .modal__button {
+        flex: 1 1 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .export-config__switch,
+    .export-config__switch::after {
+        transition: none;
+    }
+}

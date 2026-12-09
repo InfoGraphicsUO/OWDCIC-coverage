@@ -133,3 +133,16 @@
         animation: none;
     }
 }
+
+/* the quieter choice beside a yellow button, like Cancel */
+.modal__button--secondary {
+    color: #fff;
+    background: transparent;
+    border-color: #777;
+}
+
+.modal__button--secondary:hover,
+.modal__button--secondary:focus-visible {
+    background: rgba(255, 255, 255, .08);
+    border-color: #fff;
+}
