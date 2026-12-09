@@ -521,14 +521,18 @@
     .results-panel.is-peeking .results-panel__content,
     .results-panel.is-peeking .results-panel__footer { visibility: hidden; }
 
-    /* about: title and close share a row, the tabs scroll along their own row under it */
     .modal { padding: calc(env(safe-area-inset-top, 0px) + 10px) 10px calc(env(safe-area-inset-bottom, 0px) + 10px); }
 
     .modal__dialog {
         max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 20px);
     }
 
-    .about-modal__dialog { overflow: clip; }
+    /* about: fills the screen so switching tabs never resizes it. title and close share a
+       row, and the tabs scroll along their own row under it, fading out at a cut edge */
+    .about-modal__dialog {
+        height: 100%;
+        overflow: clip;
+    }
 
     .about-modal__dialog .modal__header {
         display: flex;
@@ -537,7 +541,11 @@
         padding: 0 4px 0 16px;
     }
 
-    .about-modal__dialog .modal__header h2 { flex: 1; }
+    .about-modal__dialog .modal__header h2 {
+        flex: 1;
+        padding: 6px 0 2px;
+        font-size: 19px;
+    }
 
     .about-modal__dialog .modal__close {
         order: 1;
@@ -548,15 +556,125 @@
     .about-modal__tabs {
         order: 2;
         flex: 1 0 100%;
-        margin: 0 -4px 0 -10px;
-        padding: 0 4px 10px;
+        gap: 2px;
+        margin: 0 -4px 0 -16px;
+        padding: 0 12px 8px;
         overflow-x: auto;
         scrollbar-width: none;
+        -webkit-mask-image: linear-gradient(90deg, transparent, #000 12px, #000 calc(100% - 24px), transparent);
+        mask-image: linear-gradient(90deg, transparent, #000 12px, #000 calc(100% - 24px), transparent);
     }
 
-    .about-modal__tab { flex: none; }
+    .about-modal__tabs::-webkit-scrollbar { display: none; }
 
-    .about-modal__panel { padding: 18px 16px 22px; }
+    .about-modal__tab {
+        flex: none;
+        height: 30px;
+        padding: 0 9px;
+        font-size: 11px;
+        letter-spacing: 0.04em;
+    }
+
+    .about-modal__panel { padding: 14px 14px 20px; }
+
+    /* body text a step smaller throughout */
+    .about-modal__panel > p,
+    .about-modal__goal p { font-size: 12.5px; line-height: 1.5; }
+
+    .about-modal__panel > .about-modal__lead {
+        margin-bottom: 14px;
+        padding-bottom: 12px;
+        font-size: 14px;
+        line-height: 1.5;
+    }
+
+    .about-modal__section p { font-size: 12.5px; line-height: 1.5; }
+
+    .about-modal__heading,
+    .about-modal__source-heading {
+        margin-bottom: 8px;
+        font-size: 14px;
+        text-underline-offset: 4px;
+    }
+
+    .about-modal__goal {
+        margin-top: 12px;
+        padding: 8px 10px;
+    }
+
+    .about-modal__panel > .about-modal__closing { margin-top: 12px; }
+
+    /* timeline: each date sits over its text, with the dots and rail down the left edge */
+    .about-modal__milestone {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 1px;
+        padding: 0 0 10px 18px;
+    }
+
+    .about-modal__milestone::before {
+        top: 9px;
+        bottom: -5px;
+        left: 4px;
+    }
+
+    .about-modal__date {
+        position: relative;
+        font-size: 12.5px;
+        text-align: left;
+    }
+
+    .about-modal__date::before {
+        content: "";
+        position: absolute;
+        top: 3px;
+        left: -18px;
+        width: 10px;
+        height: 10px;
+        background: var(--ohaz-yellow);
+        border: 2px solid var(--ohaz-grey);
+        border-radius: 50%;
+    }
+
+    .about-modal__milestone p { padding-left: 0; }
+
+    .about-modal__milestone p::before { display: none; }
+
+    /* data process: one column, the diagram after how they are made */
+    .about-modal__data,
+    .about-modal__partners { gap: 16px; }
+
+    .about-modal__diagram { margin: -4px 0 0; }
+
+    .about-modal__diagram-legend {
+        gap: 4px 12px;
+        font-size: 11px;
+    }
+
+    .about-modal__data + .about-modal__goal { margin-top: 16px; }
+
+    /* data sources */
+    .about-modal__source-group + .about-modal__source-group { margin-top: 14px; }
+
+    .about-modal__citation {
+        padding-bottom: 0.5em;
+        font-size: 11.5px;
+        line-height: 1.4;
+    }
+
+    .about-modal__references summary {
+        padding: 6px 0;
+        font-size: 12.5px;
+    }
+
+    /* partners */
+    .about-modal__orgs {
+        gap: 6px;
+        font-size: 12.5px;
+    }
+
+    .about-modal__panel:has(> .about-modal__lab-logo) { gap: 20px; }
+
+    .about-modal__lab-logo img { height: 34px; }
 }
 
 /* the narrowest phones drop the region from the pill so the title fits */

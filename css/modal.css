@@ -5,6 +5,8 @@
     /* above the site banner (1000) */
     z-index: 1100;
     display: grid;
+    /* a fixed track, so a dialog's 100% width is the screen's and not its widest content */
+    grid-template-columns: minmax(0, 1fr);
     place-items: center;
     padding: 24px;
     box-sizing: border-box;
