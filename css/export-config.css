@@ -226,10 +226,8 @@ body.is-framing-export .zoom-viewer {
     background: none;
 }
 
-/* the basemap picker closes the layer list, set off from the last section */
+/* the basemap picker closes the layer list, under the last section's divider */
 .export-config__basemap {
-    margin-top: 8px;
-    border-top: 1px solid var(--control-chrome-border);
     padding-top: 14px;
     cursor: default;
 }
