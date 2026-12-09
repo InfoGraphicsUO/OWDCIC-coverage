@@ -39,6 +39,7 @@ export function openExportConfig({ map, legend = document.getElementById('legend
       window.removeEventListener('click', blockMapClicks, true);
       window.removeEventListener('resize', cutWindow);
       resizeObserver.disconnect();
+      stopSync();
       if (!result) restore();
       resolveDone(result);
     },
@@ -53,7 +54,7 @@ export function openExportConfig({ map, legend = document.getElementById('legend
   const featuresHeading = document.createElement('h3');
   featuresHeading.id = 'export-config-features';
   featuresHeading.textContent = 'Features on map';
-  const list = buildToggleList(legend, toggles);
+  const { list, stopSync } = buildToggleList(legend, toggles);
   features.append(featuresHeading, list);
 
   const extent = document.createElement('section');
@@ -176,11 +177,10 @@ function buildToggleList(legend, toggles) {
   const switches = [];
   const sync = () => {
     // a group with only some layers on sits halfway, as its switch does in Layers on a phone
-    for (const { input, toggle, refreshSymbol } of switches) {
+    for (const { input, toggle, refresh } of switches) {
       toggle.checked = input.checked;
       toggle.indeterminate = input.indeterminate;
-      // symbols follow Layers too, which recolors viewsheds with Color-code
-      refreshSymbol();
+      refresh();
     }
   };
 
@@ -213,7 +213,20 @@ function buildToggleList(legend, toggles) {
   }
 
   sync();
-  return list;
+
+  // Layers relabels and recolors rows after the fact, like fire history naming its years once
+  // its data loads or Color-code recoloring the viewsheds, so the list copies each change
+  let pending = false;
+  const observer = new MutationObserver(() => {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      sync();
+    });
+  });
+  observer.observe(legend, { subtree: true, childList: true, characterData: true, attributes: true });
+  return { list, stopSync: () => observer.disconnect() };
 }
 
 function createToggleRow({ row: source, input, children }, onChange) {
@@ -235,36 +248,34 @@ function createToggleRow({ row: source, input, children }, onChange) {
 
   // group rows show no symbol in Layers either; their layers each have one
   const visual = source.querySelector(':scope > .legend-visual');
+  const sourceLabel = source.querySelector('.legend-label');
   let symbol = null;
-  const refreshSymbol = () => {
+  const label = document.createElement('span');
+  label.className = 'export-config__label';
+  const refresh = () => {
+    label.textContent = sourceLabel?.textContent.trim() ?? '';
     if (!visual || children) return;
     const next = copySymbol(visual);
     if (symbol) symbol.replaceWith(next);
-    else labelled.append(next);
+    else label.before(next);
     symbol = next;
   };
-  refreshSymbol();
-
-  const label = document.createElement('span');
-  label.className = 'export-config__label';
-  label.textContent = source.querySelector('.legend-label')?.textContent.trim() ?? '';
   labelled.append(label);
+  refresh();
   row.append(labelled);
 
   // a display option on the Layers row, like Color-code, gets the same switch here
   const option = source.querySelector(':scope > .legend-switch');
-  if (option) row.append(createOptionSwitch(option, onChange));
-  return { row, toggle, refreshSymbol };
+  if (option) row.append(createOptionSwitch(option));
+  return { row, toggle, refresh };
 }
 
 // a copy of a Layers row's display switch that presses the original, so its setting and map follow
-function createOptionSwitch(original, onChange) {
+function createOptionSwitch(original) {
   const button = original.cloneNode(true);
   button.addEventListener('click', () => {
     original.click();
     button.setAttribute('aria-checked', original.getAttribute('aria-checked'));
-    // Layers redraws its symbols for the new setting, then the list copies them
-    requestAnimationFrame(onChange);
   });
   return button;
 }
