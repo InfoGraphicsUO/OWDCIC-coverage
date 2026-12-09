@@ -3,6 +3,8 @@ import { createDisclosure, idFromLabel } from './disclosure.js';
 
 // the class on <body> that hides the map's own panels and controls while the export is framed
 const FRAMING_CLASS = 'is-framing-export';
+// the grey-out switch keeps its last setting for the next export
+let greyOutside = false;
 
 /**
  * the "Edit map export" step before a map export
@@ -10,10 +12,12 @@ const FRAMING_CLASS = 'is-framing-export';
  * the dialog leaves a window open onto the live map, so the user drags and zooms the real map
  * to frame the export, and its switches drive the Layers tab's own checkboxes
  * renderOverlay draws the export's cards for a map raster size, shown over the window as they'll sit
- * Export resolves done with the window's rectangle on the map canvas; Cancel, Escape and the
- * close button put the layers and view back and resolve null
+ * outsideMask, given for an area selection, greys the map outside it until finish is called
+ * Export resolves done with the window's rectangle on the map canvas and a finish to call once
+ * the export is drawn; Cancel, Escape and the close button put the layers and view back and
+ * resolve null
  */
-export function openExportConfig({ map, renderOverlay, legend = document.getElementById('legend') }) {
+export function openExportConfig({ map, renderOverlay, outsideMask = null, legend = document.getElementById('legend') }) {
   const canvas = map.getCanvas();
   const savedView = {
     center: map.getCenter(),
@@ -78,7 +82,9 @@ export function openExportConfig({ map, renderOverlay, legend = document.getElem
   const note = document.createElement('p');
   note.className = 'export-config__note';
   note.textContent = 'Drag and zoom the map to frame your export. The way the map looks here will be reflected in your export.';
-  extent.append(extentHeading, frame, note);
+  extent.append(extentHeading, frame);
+  if (outsideMask) extent.append(createGreyOutRow());
+  extent.append(note);
 
   body.append(features, extent);
 
@@ -101,7 +107,7 @@ export function openExportConfig({ map, renderOverlay, legend = document.getElem
 
   cancelButton.addEventListener('click', close);
   exportButton.addEventListener('click', () => {
-    result = { crop: frameCrop() };
+    result = { crop: frameCrop(), finish: () => outsideMask?.hide() };
     close();
   });
 
@@ -129,6 +135,41 @@ export function openExportConfig({ map, renderOverlay, legend = document.getElem
 
   // the legend can gain a row as the view changes, like current fire perimeters coming into view
   map.on('moveend', drawCards);
+
+  if (outsideMask && greyOutside) setGreyOutside(true);
+
+  // a switch under the frame, in the same style as the layer switches
+  function createGreyOutRow() {
+    const row = document.createElement('div');
+    row.className = 'export-config__row export-config__grey-out';
+    const labelled = document.createElement('label');
+    labelled.className = 'export-config__toggle';
+    const toggle = document.createElement('input');
+    toggle.type = 'checkbox';
+    toggle.className = 'export-config__switch';
+    toggle.checked = greyOutside;
+    toggle.addEventListener('change', () => {
+      greyOutside = toggle.checked;
+      setGreyOutside(toggle.checked);
+    });
+    const label = document.createElement('span');
+    label.className = 'export-config__label';
+    label.textContent = 'Grey out the map outside the selected area';
+    labelled.append(toggle, label);
+    row.append(labelled);
+    return row;
+  }
+
+  async function setGreyOutside(on) {
+    try {
+      if (on) await outsideMask.show();
+      else outsideMask.hide();
+    } catch (error) {
+      console.error('OWDCIC export grey-out failed', error);
+    }
+    // the legend gains or loses its grey row
+    drawCards();
+  }
 
   function blockMapClicks(event) {
     if (canvas.parentElement?.contains(event.target)) event.stopPropagation();
@@ -189,6 +230,7 @@ export function openExportConfig({ map, renderOverlay, legend = document.getElem
     for (const [button, on] of savedOptions) {
       if (isOn(button) !== on) button.click();
     }
+    outsideMask?.hide();
     map.jumpTo(savedView);
   }
 
