@@ -295,6 +295,17 @@ function openAboutModal(onClose) {
       panels[i].scrollTop = 0;
     });
     body.scrollTop = 0;
+    centerTab(tabs[index]);
+  }
+
+  // on phones the tabs scroll sideways, so the picked one is brought fully into view
+  function centerTab(tab) {
+    if (tabList.scrollWidth <= tabList.clientWidth) return;
+    const listBox = tabList.getBoundingClientRect();
+    const tabBox = tab.getBoundingClientRect();
+    const offset = tabBox.left - listBox.left - (listBox.width - tabBox.width) / 2;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    tabList.scrollBy({ left: offset, behavior: reduceMotion ? 'auto' : 'smooth' });
   }
 
   // tabs share the header row, between the title and the close button
