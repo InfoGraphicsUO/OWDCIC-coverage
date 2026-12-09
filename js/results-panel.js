@@ -5,7 +5,6 @@ import {
 } from './config.js';
 import { attachInfoTooltip, createInfoButton } from './info-tooltip.js';
 import { shareUrl } from './anchor-links.js';
-import { featureBbox } from './geojson-transform.js';
 import { getSetting } from './settings.js';
 
 // only the land status donut uses Plotly, so it loads the first time a donut shows
@@ -104,6 +103,9 @@ const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 }
  */
 export function initResultsPanel({
   getMapCanvas, getMap, getBasemap, getLegendItems, getSelectionLegendItems, getMemberFeatures,
+  // lets the user set layers and frame the map before a map export; done resolves to
+  // { crop } in map canvas CSS pixels, or null when they cancel
+  configureMapExport = () => ({ close() {}, done: Promise.resolve({}) }),
   onClose = () => {},
 } = {}) {
   const element = document.querySelector('#results-panel');
@@ -249,16 +251,32 @@ export function initResultsPanel({
     });
   }
 
+  // the map step before either map export; resolves to its framing, or null when the user backs out
+  async function frameMapExport(selection) {
+    exportButton.disabled = true;
+    status.textContent = '';
+    const framing = configureMapExport();
+    exportModal = framing;
+    const result = await framing.done;
+    if (exportModal === framing) exportModal = null;
+    if (current !== selection) return null;
+    if (!result) {
+      closeToExportButton();
+      return null;
+    }
+    return result;
+  }
+
   // composes the map, legend, and results card that both the map export and the report open with
-  async function composeSelectionMap(selection, exportTitle) {
+  async function composeSelectionMap(selection, exportTitle, mapCrop) {
     // wait for the current chart before asking Plotly for its image
     await chartReady.catch(() => {});
     if (current !== selection) return null;
     return composeExport({
       // resolve live map and legend state only when the user asks to export
       mapCanvas: await (typeof getMapCanvas === 'function' ? getMapCanvas() : getMapCanvas),
-      map: typeof getMap === 'function' ? getMap() : null,
       basemap: typeof getBasemap === 'function' ? getBasemap() : null,
+      mapCrop,
       legendItems: await exportLegendItems(selection),
       title: exportTitle,
       current: selection,
@@ -312,10 +330,12 @@ export function initResultsPanel({
     }
   }
 
-  function openMapExport() {
+  async function openMapExport() {
     if (!current) return;
     const selection = current;
     const exportTitle = title.textContent;
+    const framing = await frameMapExport(selection);
+    if (!framing) return;
     const slug = slugify(exportTitle);
     const downloadName = `owdcic-${slug}.png`;
     const pdfDownloadName = `owdcic-${slug}.pdf`;
@@ -324,7 +344,7 @@ export function initResultsPanel({
       errorText: 'Export preview failed. Try again after the map finishes loading.',
       errorLabel: 'OWDCIC export preview failed',
       async run() {
-        const image = await composeSelectionMap(selection, exportTitle);
+        const image = await composeSelectionMap(selection, exportTitle, framing.crop);
         if (!image) return null;
         return {
           previewSrcs: [image],
@@ -341,14 +361,16 @@ export function initResultsPanel({
     });
   }
 
-  function openSummaryReport(selection, members, exportTitle) {
+  async function openSummaryReport(selection, members, exportTitle) {
+    const framing = await frameMapExport(selection);
+    if (!framing) return;
     const pdfDownloadName = `owdcic-${slugify(exportTitle)}-summary-report.pdf`;
     return runExportTask(selection, {
       pendingText: 'Preparing report…',
       errorText: 'Summary report failed. Try again after the map finishes loading.',
       errorLabel: 'OWDCIC summary report failed',
       async run() {
-        const mapImage = await composeSelectionMap(selection, exportTitle);
+        const mapImage = await composeSelectionMap(selection, exportTitle, framing.crop);
         if (!mapImage || current !== selection) return null;
         const pages = await composeSummaryPages({
           title: exportTitle,
@@ -1008,7 +1030,7 @@ async function loadExportFonts() {
   ]);
 }
 
-async function composeExport({ mapCanvas, map, basemap, legendItems, title, current, chart }) {
+async function composeExport({ mapCanvas, basemap, mapCrop, legendItems, title, current, chart }) {
   // fail early before creating a blank or misleading preview
   if (!mapCanvas || typeof mapCanvas.toDataURL !== 'function' || mapCanvas.width < 2 || mapCanvas.height < 2) {
     throw new Error('Map canvas unavailable');
@@ -1040,14 +1062,15 @@ async function composeExport({ mapCanvas, map, basemap, legendItems, title, curr
     } catch (_) { /* text rows still carry the land shares when rasterization fails */ }
   }
 
-  // preserve the map aspect ratio while enforcing a readable minimum export width
-  const width = Math.max(1000, mapImage.width || 1000);
-  const height = Math.round((mapImage.height || 600) * width / (mapImage.width || width));
+  // preserve the framed aspect ratio while enforcing a readable minimum export width
+  const source = exportMapSource(mapImage, mapCanvas, mapCrop);
+  const width = Math.max(1000, source.width || 1000);
+  const height = Math.round((source.height || 600) * width / (source.width || width));
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
-  drawExportMap(ctx, mapImage, width, height, mapCanvas, map, current);
+  ctx.drawImage(mapImage, source.x, source.y, source.width, source.height, 0, 0, width, height);
 
   // map canvas dimensions use device pixels while overlays use CSS pixels
   // 1200 CSS px is the overlay design width; larger map rasters scale the cards up
@@ -1618,48 +1641,19 @@ function capitalize(value) {
   return value ? value[0].toUpperCase() + value.slice(1) : '';
 }
 
-function drawExportMap(ctx, image, width, height, mapCanvas, map, current) {
-  // zoom in slightly and keep the selected feature near the center
-  const focus = exportFocusPoint(map, current, mapCanvas, image);
-  const scale = 1.18;
+// the part of the map raster the user framed, or all of it when the export was not framed
+function exportMapSource(image, mapCanvas, crop) {
+  const full = { x: 0, y: 0, width: image.width, height: image.height };
+  if (!crop || !(crop.width > 0) || !(crop.height > 0)) return full;
 
-  // use the same source crop ratio on both axes before stretching to the export frame
-  const cropWidth = image.width / scale;
-  const cropHeight = image.height / scale;
-  const cropX = Math.max(0, Math.min(image.width - cropWidth, focus.x - cropWidth / 2));
-  const cropY = Math.max(0, Math.min(image.height - cropHeight, focus.y - cropHeight / 2));
-  ctx.drawImage(image, cropX, cropY, cropWidth, cropHeight, 0, 0, width, height);
-}
-
-function exportFocusPoint(map, current, mapCanvas, image) {
-  const fallback = { x: image.width / 2, y: image.height / 2 };
-  if (!map || typeof map.project !== 'function') return fallback;
-  let coordinates = null;
-  if (current?.kind === 'polygon') {
-    // polygon bounds avoid biasing the crop toward the first ring coordinate
-    const bounds = featureBbox(current);
-    if (bounds) coordinates = [(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2];
-  } else if (
-    Array.isArray(current?.geometry?.coordinates)
-    && current.geometry.coordinates.length >= 2
-    && current.geometry.coordinates.slice(0, 2).every(Number.isFinite)
-  ) {
-    // camera coordinates are already longitude and latitude
-    coordinates = current.geometry.coordinates;
-  } else if (typeof map.getCenter === 'function') {
-    // use the live viewport center when selection geometry is absent or malformed
-    coordinates = map.getCenter();
-  }
-
-  if (!coordinates) return fallback;
-  const point = map.project(coordinates);
-
-  // convert map-container CSS pixels to the captured canvas pixel grid
-  const clientWidth = mapCanvas.clientWidth || image.width;
-  const clientHeight = mapCanvas.clientHeight || image.height;
-  const x = point?.x * image.width / clientWidth;
-  const y = point?.y * image.height / clientHeight;
-  return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : fallback;
+  // the frame is measured in CSS pixels, the raster in device pixels
+  const scaleX = image.width / (mapCanvas.clientWidth || image.width);
+  const scaleY = image.height / (mapCanvas.clientHeight || image.height);
+  const x = Math.max(0, Math.round(crop.x * scaleX));
+  const y = Math.max(0, Math.round(crop.y * scaleY));
+  const width = Math.min(image.width - x, Math.round(crop.width * scaleX));
+  const height = Math.min(image.height - y, Math.round(crop.height * scaleY));
+  return width > 1 && height > 1 ? { x, y, width, height } : full;
 }
 
 function layoutLegendPanel({ width, rows }) {

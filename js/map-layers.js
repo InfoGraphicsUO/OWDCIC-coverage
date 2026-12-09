@@ -47,6 +47,7 @@ import { initLegend } from './legend.js';
 import { initFireHistoryTimeline } from './fire-history-timeline.js';
 import { initFilterPanel } from './filter-panel.js';
 import { initResultsPanel, loadPlotly, offersSummaryReport } from './results-panel.js';
+import { openExportConfig } from './export-config.js';
 import { hideMapLoading } from './loading.js';
 import {
   MAP_HOME_EVENT,
@@ -672,6 +673,8 @@ const resultsControl = initResultsPanel({
   getMap: () => activeMap,
   getBasemap,
   getMapCanvas: () => activeMap?.getCanvas(),
+  // set layers and frame the map before it's exported
+  configureMapExport: () => openExportConfig({ map: activeMap }),
   getLegendItems: () => [...document.querySelectorAll('#legend .legend-row')]
     .filter((row) => row.querySelector('input[type="checkbox"]')?.checked)
     .filter((row) => !row.hidden && !row.closest('.legend-group[hidden]'))
