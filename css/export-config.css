@@ -204,3 +204,15 @@ body.is-framing-export .zoom-viewer {
         transition: none;
     }
 }
+
+/* the export's cards, laid over the frame; the map under them still takes drags and zooms */
+.export-config__cards {
+    position: fixed;
+    pointer-events: none;
+}
+
+.export-config__cards canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}

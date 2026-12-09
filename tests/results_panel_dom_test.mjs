@@ -323,13 +323,15 @@ globalThis.document.createElement = (tag) => {
 // the framing step's answer: a crop on the map canvas, or null when the user cancels
 let nextFraming = { crop: { x: 20, y: 10, width: 150, height: 75 } };
 let framingSteps = 0;
+let framingOptions = null;
 
 // member areas behind combined options, looked up the way the map's division data is
 const memberFeatures = new Map();
 const api = initResultsPanel({
   getMemberFeatures: (type, ids) => ids.map((id) => memberFeatures.get(id)).filter(Boolean),
-  configureMapExport: () => {
+  configureMapExport: (options) => {
     framingSteps += 1;
+    framingOptions = options;
     return { close() {}, done: Promise.resolve(nextFraming) };
   },
   getMap: () => ({
@@ -461,6 +463,14 @@ assert.deepEqual(exportCanvas.drawImageCalls[0].slice(1), [40, 20, 300, 150, 0, 
   'export should crop the map to the frame the user set');
 assert.equal(exportCanvas.fills.filter((fill) => fill === 'rgba(47, 46, 46, 0.9)').length, 2,
   'legend and results should each use one translucent dark panel fill');
+
+// the framing step previews the same cards on their own, at the export's size for its frame
+const overlay = await framingOptions.renderOverlay({ sourceWidth: 300, sourceHeight: 150 });
+assert.deepEqual([overlay.width, overlay.height], [1000, 500], 'card preview should match the export size');
+assert.ok(overlay.drawnText.includes('State House District 1 border') && overlay.drawnText.includes('State House District 1'),
+  'card preview should draw the export legend and results card');
+assert.equal(overlay.drawImageCalls.filter(([image]) => image?._src === PNG).length, 0,
+  'card preview should leave the map out');
 
 // selection rows follow the layer rows, and long names wrap inside the legend card
 assert.ok(exportCanvas.drawnText.includes('State House District 1 border'),
