@@ -13,11 +13,19 @@ let greyOutside = false;
  * to frame the export, and its switches drive the Layers tab's own checkboxes
  * renderOverlay draws the export's cards for a map raster size, shown over the window as they'll sit
  * outsideMask, given for an area selection, greys the map outside it until finish is called
+ * basemap gets and sets the map's basemap, for the picker under the layers
  * Export resolves done with the window's rectangle on the map canvas and a finish to call once
  * the export is drawn; Cancel, Escape and the close button put the layers and view back and
  * resolve null
  */
-export function openExportConfig({ map, renderOverlay, outsideMask = null, legend = document.getElementById('legend') }) {
+export function openExportConfig({
+  map,
+  renderOverlay,
+  outsideMask = null,
+  basemap = null,
+  legend = document.getElementById('legend'),
+  basemapPicker = document.getElementById('basemap-picker'),
+}) {
   const canvas = map.getCanvas();
   const savedView = {
     center: map.getCenter(),
@@ -29,6 +37,7 @@ export function openExportConfig({ map, renderOverlay, outsideMask = null, legen
   const savedLayers = new Map(toggles.filter(({ children }) => !children).map(({ input }) => [input, input.checked]));
   // display switches on a row, like the viewsheds' Color-code
   const savedOptions = new Map([...legend.querySelectorAll('.legend-switch')].map((button) => [button, isOn(button)]));
+  const savedBasemap = basemap?.get();
 
   let result = null;
   let resolveDone;
@@ -68,6 +77,8 @@ export function openExportConfig({ map, renderOverlay, outsideMask = null, legen
   featuresHeading.id = 'export-config-features';
   featuresHeading.textContent = 'Features on map';
   const { list, stopSync } = buildToggleList(legend, toggles, () => drawCards());
+  const basemapRow = basemap && createBasemapRow(basemapPicker, basemap.get(), changeBasemap);
+  if (basemapRow) list.append(basemapRow);
   features.append(featuresHeading, list);
 
   const extent = document.createElement('section');
@@ -160,6 +171,16 @@ export function openExportConfig({ map, renderOverlay, outsideMask = null, legen
     return row;
   }
 
+  // the legend's swatches follow the basemap, so the cards redraw once the new one has drawn
+  async function changeBasemap(value) {
+    try {
+      await basemap.set(value);
+    } catch (error) {
+      console.error('OWDCIC export basemap change failed', error);
+    }
+    map.once('idle', drawCards);
+  }
+
   async function setGreyOutside(on) {
     try {
       if (on) await outsideMask.show();
@@ -231,6 +252,9 @@ export function openExportConfig({ map, renderOverlay, outsideMask = null, legen
       if (isOn(button) !== on) button.click();
     }
     outsideMask?.hide();
+    if (basemap && basemap.get() !== savedBasemap) {
+      basemap.set(savedBasemap).catch((error) => console.error('OWDCIC basemap restore failed', error));
+    }
     map.jumpTo(savedView);
   }
 
@@ -373,6 +397,32 @@ function createToggleRow({ row: source, input, children }, onChange) {
   const option = source.querySelector(':scope > .legend-switch');
   if (option) row.append(createOptionSwitch(option));
   return { row, toggle, refresh };
+}
+
+// a dropdown of the Basemap tab's choices, under the layers
+function createBasemapRow(picker, current, onChange) {
+  const choices = [...(picker?.querySelectorAll('input[name="basemap"]') ?? [])];
+  if (!choices.length) return null;
+  const row = document.createElement('div');
+  row.className = 'export-config__row export-config__basemap';
+  const label = document.createElement('label');
+  label.className = 'export-config__label';
+  label.htmlFor = 'export-config-basemap';
+  label.textContent = 'Basemap';
+  const select = document.createElement('select');
+  select.id = 'export-config-basemap';
+  select.className = 'export-config__select';
+  for (const input of choices) {
+    const option = document.createElement('option');
+    option.value = input.value;
+    option.textContent = input.closest('label')?.querySelector('.basemap-picker__label')?.textContent.trim() || input.value;
+    option.disabled = input.disabled;
+    select.append(option);
+  }
+  select.value = current;
+  select.addEventListener('change', () => onChange(select.value));
+  row.append(label, select);
+  return row;
 }
 
 // a copy of a Layers row's display switch that presses the original, so its setting and map follow

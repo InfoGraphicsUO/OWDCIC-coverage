@@ -677,6 +677,7 @@ const resultsControl = initResultsPanel({
   configureMapExport: ({ selection, ...options }) => openExportConfig({
     map: activeMap,
     outsideMask: outsideMaskControl(activeMap, selection),
+    basemap: { get: getBasemap, set: setBasemap },
     ...options,
   }),
   getLegendItems: () => [...document.querySelectorAll('#legend .legend-row')]
@@ -2814,13 +2815,22 @@ const SYMBOL_OPACITY_PROPERTIES = Object.freeze({
   circle: ['circle-opacity', 'circle-stroke-opacity'],
 });
 
+// the grey-out being shown, refreshed when a basemap change brings in its own labels
+let shownOutsideMask = null;
+let outsideMaskFollowsBasemap = false;
+
 // the grey-out switch for an area selection, or null when the selection has no area
 function outsideMaskControl(map, selection) {
   const division = selection?.kind === 'polygon' && divisionType(selection.type);
   if (!map || !division) return null;
+  if (!outsideMaskFollowsBasemap) {
+    outsideMaskFollowsBasemap = true;
+    onBasemapChange(() => shownOutsideMask?.refade());
+  }
   let shown = false;
   let drawnLevel = null;
   let request = 0;
+  let fadedArea = null;
   // each faded marker and label property's own value, put back on hide
   let fadedSymbols = [];
 
@@ -2832,21 +2842,34 @@ function outsideMaskControl(map, selection) {
     if (!shown || current !== request) return;
     drawnLevel = level;
     drawOutsideMask(map, border, area);
-    restoreSymbols();
-    fadedSymbols = fadeSymbolsOutside(map, area);
+    fadedArea = area;
+    refade();
   };
+  // a layer the new basemap replaced no longer holds the fade, so it keeps the value it came with
   const restoreSymbols = () => {
-    for (const { layerId, property, value } of fadedSymbols) {
-      if (map.getLayer(layerId)) map.setPaintProperty(layerId, property, value);
+    for (const { layerId, property, value, fade } of fadedSymbols) {
+      if (!map.getLayer(layerId)) continue;
+      if (JSON.stringify(map.getPaintProperty(layerId, property)) !== JSON.stringify(fade)) continue;
+      map.setPaintProperty(layerId, property, value);
     }
     fadedSymbols = [];
   };
+  const refade = () => {
+    if (!shown || !fadedArea) return;
+    restoreSymbols();
+    for (const id of [OUTSIDE_MASK_IDS.fill, OUTSIDE_MASK_IDS.casing, OUTSIDE_MASK_IDS.line]) {
+      if (map.getLayer(id)) map.moveLayer(id);
+    }
+    fadedSymbols = fadeSymbolsOutside(map, fadedArea);
+  };
   const redraw = () => { draw(); };
 
-  return {
+  const control = {
+    refade,
     async show() {
       if (shown) return;
       shown = true;
+      shownOutsideMask = control;
       drawnLevel = null;
       map.on('zoomend', redraw);
       await draw();
@@ -2854,6 +2877,7 @@ function outsideMaskControl(map, selection) {
     hide() {
       if (!shown) return;
       shown = false;
+      if (shownOutsideMask === control) shownOutsideMask = null;
       request += 1;
       map.off('zoomend', redraw);
       restoreSymbols();
@@ -2862,6 +2886,7 @@ function outsideMaskControl(map, selection) {
       }
     },
   };
+  return control;
 }
 
 // the selected area's shapes at the level the map draws at this zoom: the border, like the
@@ -2937,9 +2962,9 @@ function fadeSymbolsOutside(map, features) {
       const value = map.getPaintProperty(id, property);
       if (value !== undefined && typeof value !== 'number') continue;
       const opacity = value ?? 1;
-      map.setPaintProperty(id, property,
-        ['case', ['within', area], opacity, opacity * OUTSIDE_SYMBOL_OPACITY]);
-      faded.push({ layerId: id, property, value });
+      const fade = ['case', ['within', area], opacity, opacity * OUTSIDE_SYMBOL_OPACITY];
+      map.setPaintProperty(id, property, fade);
+      faded.push({ layerId: id, property, value, fade });
     }
   }
   return faded;
