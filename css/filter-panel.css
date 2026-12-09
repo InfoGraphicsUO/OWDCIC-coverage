@@ -121,6 +121,9 @@
     font: var(--sidebar-row-font);
 }
 
+/* single areas sit a step in under their "All" option */
+.filter-panel__item--member { padding-left: 28px; }
+
 .filter-panel__item:hover,
 .filter-panel__item:focus-visible { background: rgba(255, 255, 255, .08); }
 

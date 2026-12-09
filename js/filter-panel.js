@@ -288,7 +288,9 @@ export function initFilterPanel({
         query,
       });
     } else {
-      renderItems(optionList, visible, activeId, (option) => chooseOption(option));
+      renderItems(optionList, visible, activeId, (option) => chooseOption(option), {
+        indentMembers: Boolean(activeType && INDENTED_MEMBER_TYPES.has(activeType.value)),
+      });
     }
 
     if (!visible.length && options.length) setStatus('No options match that search.', true);
@@ -685,6 +687,9 @@ function makeList(id, label) {
 
 const STATE_SPLIT_TYPES = new Set(['county', 'house', 'senate', 'us-house']);
 
+// types whose single areas sit indented under their combined "All" option
+const INDENTED_MEMBER_TYPES = new Set(['odf-protection-district']);
+
 // these source labels carry state prefixes so similarly named districts stay distinct
 const STATE_LABEL_PREFIX = /^(OR|WA)\s•\s*(.+)$/;
 
@@ -754,9 +759,11 @@ function createOptionButton({ id, selected, focusable, stepped = false, onClick 
   return button;
 }
 
-function renderItems(list, items, selectedValue, onChoose) {
+function renderItems(list, items, selectedValue, onChoose, { indentMembers = false } = {}) {
   // replace old nodes so indices and labels stay aligned with the current filtered array
   list.replaceChildren();
+  // indent only while the "All" row is shown, e.g. not when a search hides it
+  const indent = indentMembers && items.some((item) => item.combined);
   items.forEach((item, index) => {
     const selected = `${item.value}` === `${selectedValue}`;
     const button = createOptionButton({
@@ -767,6 +774,7 @@ function renderItems(list, items, selectedValue, onChoose) {
       onClick: () => onChoose(item),
     });
     setOptionLabel(button, item.displayLabel ?? item.label, item);
+    if (indent && !item.combined) button.classList.add('filter-panel__item--member');
     list.append(button);
   });
 }
