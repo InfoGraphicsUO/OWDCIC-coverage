@@ -22,6 +22,8 @@ export function openExportConfig({ map, legend = document.getElementById('legend
   };
   const toggles = legendToggles(legend);
   const savedLayers = new Map(toggles.filter(({ children }) => !children).map(({ input }) => [input, input.checked]));
+  // display switches on a row, like the viewsheds' Color-code
+  const savedOptions = new Map([...legend.querySelectorAll('.legend-switch')].map((button) => [button, isOn(button)]));
 
   let result = null;
   let resolveDone;
@@ -142,6 +144,9 @@ export function openExportConfig({ map, legend = document.getElementById('legend
     for (const [input, checked] of savedLayers) {
       if (input.checked !== checked) setLegendCheckbox(input, checked);
     }
+    for (const [button, on] of savedOptions) {
+      if (isOn(button) !== on) button.click();
+    }
     map.jumpTo(savedView);
   }
 
@@ -171,9 +176,11 @@ function buildToggleList(legend, toggles) {
   const switches = [];
   const sync = () => {
     // a group with only some layers on sits halfway, as its switch does in Layers on a phone
-    for (const { input, toggle } of switches) {
+    for (const { input, toggle, refreshSymbol } of switches) {
       toggle.checked = input.checked;
       toggle.indeterminate = input.indeterminate;
+      // symbols follow Layers too, which recolors viewsheds with Color-code
+      refreshSymbol();
     }
   };
 
@@ -183,7 +190,7 @@ function buildToggleList(legend, toggles) {
       const entry = byRow.get(row);
       if (!entry) continue;
       const item = createToggleRow(entry, sync);
-      switches.push({ input: entry.input, toggle: item.toggle });
+      switches.push({ input: entry.input, ...item });
       container.append(item.row);
     }
   };
@@ -210,8 +217,11 @@ function buildToggleList(legend, toggles) {
 }
 
 function createToggleRow({ row: source, input, children }, onChange) {
-  const row = document.createElement('label');
+  const row = document.createElement('div');
   row.className = 'export-config__row';
+  // the label holds the switch, symbol and name; a display option sits beside it, outside the name
+  const labelled = document.createElement('label');
+  labelled.className = 'export-config__toggle';
   if (source.classList.contains('legend-group__child')) row.classList.add('export-config__row--child');
 
   const toggle = document.createElement('input');
@@ -221,23 +231,55 @@ function createToggleRow({ row: source, input, children }, onChange) {
     setLegendCheckbox(input, toggle.checked);
     onChange();
   });
-  row.append(toggle);
+  labelled.append(toggle);
 
   // group rows show no symbol in Layers either; their layers each have one
   const visual = source.querySelector(':scope > .legend-visual');
-  if (visual && !children) {
-    const symbol = visual.cloneNode(true);
-    symbol.removeAttribute('tabindex');
-    symbol.removeAttribute('role');
-    symbol.setAttribute('aria-hidden', 'true');
-    row.append(symbol);
-  }
+  let symbol = null;
+  const refreshSymbol = () => {
+    if (!visual || children) return;
+    const next = copySymbol(visual);
+    if (symbol) symbol.replaceWith(next);
+    else labelled.append(next);
+    symbol = next;
+  };
+  refreshSymbol();
 
   const label = document.createElement('span');
   label.className = 'export-config__label';
   label.textContent = source.querySelector('.legend-label')?.textContent.trim() ?? '';
-  row.append(label);
-  return { row, toggle };
+  labelled.append(label);
+  row.append(labelled);
+
+  // a display option on the Layers row, like Color-code, gets the same switch here
+  const option = source.querySelector(':scope > .legend-switch');
+  if (option) row.append(createOptionSwitch(option, onChange));
+  return { row, toggle, refreshSymbol };
+}
+
+// a copy of a Layers row's display switch that presses the original, so its setting and map follow
+function createOptionSwitch(original, onChange) {
+  const button = original.cloneNode(true);
+  button.addEventListener('click', () => {
+    original.click();
+    button.setAttribute('aria-checked', original.getAttribute('aria-checked'));
+    // Layers redraws its symbols for the new setting, then the list copies them
+    requestAnimationFrame(onChange);
+  });
+  return button;
+}
+
+// a Layers symbol for the list, without the status semantics it carries in Layers
+function copySymbol(visual) {
+  const symbol = visual.cloneNode(true);
+  symbol.removeAttribute('tabindex');
+  symbol.removeAttribute('role');
+  symbol.setAttribute('aria-hidden', 'true');
+  return symbol;
+}
+
+function isOn(button) {
+  return button.getAttribute('aria-checked') === 'true';
 }
 
 // sets a Layers checkbox through its own change handler, so groups, filters and the map follow

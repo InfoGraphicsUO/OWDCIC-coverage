@@ -27,7 +27,7 @@ body.is-framing-export .zoom-viewer {
 
 .export-config__body {
     display: grid;
-    grid-template-columns: 300px minmax(0, 1fr);
+    grid-template-columns: 320px minmax(0, 1fr);
     flex: 1;
     min-height: 0;
 }
@@ -85,6 +85,15 @@ body.is-framing-export .zoom-viewer {
     font-size: 14px;
     cursor: pointer;
     user-select: none;
+}
+
+.export-config__toggle {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    cursor: pointer;
 }
 
 .export-config__row:hover {
