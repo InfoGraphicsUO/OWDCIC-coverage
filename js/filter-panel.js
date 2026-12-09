@@ -688,7 +688,7 @@ function makeList(id, label) {
 const STATE_SPLIT_TYPES = new Set(['county', 'house', 'senate', 'us-house']);
 
 // types whose single areas sit indented under their combined "All" option
-const INDENTED_MEMBER_TYPES = new Set(['odf-protection-district']);
+const INDENTED_MEMBER_TYPES = new Set(['odf-protection-district', 'rfpa']);
 
 // these source labels carry state prefixes so similarly named districts stay distinct
 const STATE_LABEL_PREFIX = /^(OR|WA)\s•\s*(.+)$/;
