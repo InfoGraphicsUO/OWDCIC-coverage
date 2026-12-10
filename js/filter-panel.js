@@ -11,7 +11,8 @@
  * a type with parent { type, option } opens from that option of its parent type
  * instead of listing on its own, and its back button returns to the parent
  * onOptionHover(type, id) names the option row under the mouse or keyboard focus,
- * and gets a null id once no row is hovered, so the map can preview it
+ * and gets a null id once no row is hovered, so the map can preview it; that null id
+ * comes with { chosen: true } when the hovered row was just picked
  */
 import { bindBottomSheet, isPhoneLayout } from './bottom-sheet.js';
 import { createDisclosure, idFromLabel } from './disclosure.js';
@@ -92,10 +93,10 @@ export function initFilterPanel({
 
   // the option row the map is previewing, so repeat events do not restart its glow
   let hoveredValue = null;
-  const reportHover = (value) => {
+  const reportHover = (value, details = {}) => {
     if (value === hoveredValue) return;
     hoveredValue = value;
-    if (activeType) onOptionHover(activeType.value, value);
+    if (activeType) onOptionHover(activeType.value, value, details);
   };
   const rowValue = (target) => target?.closest?.('.filter-panel__item[data-value]')?.dataset.value ?? null;
 
@@ -360,6 +361,8 @@ export function initFilterPanel({
       return;
     }
 
+    // the preview ends as a pick, before the rows are replaced
+    reportHover(null, { chosen: true });
     // update selection styling before the map callback finishes
     activeId = option.value;
     renderOptions();

@@ -340,6 +340,13 @@ const CAMERA_LAYER_IDS = Object.freeze(
   CAMERA_PROVIDERS.map(({ cameraLayerId }) => cameraLayerId)
 );
 
+// each provider's glow layer and its image share one id
+function cameraGlowLayerId({ cameraLayerId }) {
+  return `${cameraLayerId}-glow`;
+}
+
+const CAMERA_GLOW_LAYER_IDS = Object.freeze(CAMERA_PROVIDERS.map(cameraGlowLayerId));
+
 const NO_DIVISION_SELECTED = '__none__';
 
 // the division copies the map swaps between as it zooms, coarsest first, each drawn below its
@@ -643,6 +650,11 @@ const CAMERA_MARKER_SIZES = [
   [8, CAMERA_MARKER_SIZE],
 ];
 
+// a hovered camera row glows its marker; the glow is this wide around a full-size marker
+const CAMERA_GLOW_SIZE = 64;
+const CAMERA_GLOW_FADE_MS = 600;
+const NO_CAMERA_GLOW = '__none__';
+
 // each [minimum acres, size] pair selects a prerendered fire marker
 const FIRE_MARKER_SIZES = [
   [0, 14],
@@ -814,7 +826,7 @@ async function loadMapLayers(map) {
           // sites kept out of the API still get a marker, drawn from the sites file
           const allCameras = { features: [...cameras.features, ...outsideApiSitesToCameras(sites)] };
           // selection ids must be attached before features reach either UI
-          const features = attachViewshedIds(allCameras, viewshedManifest, sites).features;
+          const features = withCameraOptionIds(attachViewshedIds(allCameras, viewshedManifest, sites).features);
           setSourceData(map, LAYER_IDS.cameras, { type: 'FeatureCollection', features });
           return features;
         }
@@ -822,9 +834,9 @@ async function loadMapLayers(map) {
       ...SITE_FILE_PROVIDERS.map(({ operator, dataKey, cameraLabel, cameraLayerId }) =>
         hydrateLegendLayer(cameraLabel, data[dataKey], (sites) => {
           // provider sites already carry their viewshed ids
-          const cameras = providerSitesToCameras(sites, operator);
-          setSourceData(map, cameraLayerId, cameras);
-          return cameras.features;
+          const features = withCameraOptionIds(providerSitesToCameras(sites, operator).features);
+          setSourceData(map, cameraLayerId, { type: 'FeatureCollection', features });
+          return features;
         })
       ),
     ]).then((providerFeatures) => {
@@ -1532,6 +1544,14 @@ function cameraOptionId(feature) {
     `${properties.name}|${feature.geometry?.coordinates?.join(',')}`);
 }
 
+// a layer filter can only match a stored property, so each camera keeps its list id
+function withCameraOptionIds(features) {
+  return features.map((feature) => ({
+    ...feature,
+    properties: { ...feature.properties, optionId: cameraOptionId(feature) },
+  }));
+}
+
 function cameraFeatureById(cameraId) {
   // normalize ids because menu values and provider properties may differ in type
   return cameraFeatures.find((item) => cameraOptionId(item) === String(cameraId));
@@ -2033,8 +2053,13 @@ const LIST_HOVER_TYPES = new Set(['odf-protection-district', 'utility', 'rfpa', 
   'tribal-land', 'state', 'county']);
 
 // a hovered or focused option row glows its area the way hovering it on the map does
-function optionHovered(type, id) {
-  if (!activeMap || !LIST_HOVER_TYPES.has(type)) return;
+function optionHovered(type, id, { chosen = false } = {}) {
+  if (!activeMap) return;
+  if (type === 'camera') {
+    cameraRowHovered(activeMap, id, chosen);
+    return;
+  }
+  if (!LIST_HOVER_TYPES.has(type)) return;
   const division = divisionType(type);
   if (!division) return;
   if (id == null) {
@@ -2047,6 +2072,78 @@ function optionHovered(type, id) {
   // a combined option glows every member, as selecting it does
   hoverDivision(activeMap, division,
     isCombinedDivision(feature) ? feature.properties.memberDivisionIds : id);
+}
+
+// one camera glows at a time; chosenId is the picked camera, which stays unlit while its
+// rebuilt row is still under the pointer
+const cameraGlow = { layerId: null, cameraId: null, chosenId: null, fadeTimer: 0 };
+
+function cameraGlowFilter(cameraId) {
+  return nearMarkerFilter(['==', ['get', 'optionId'], cameraId]);
+}
+
+// a hovered camera row glows its marker, leaving the row clears it, and picking it fades it
+function cameraRowHovered(map, cameraId, chosen) {
+  if (cameraId == null) {
+    if (chosen) fadeCameraGlow(map);
+    // a fade already running is left to finish
+    else if (!cameraGlow.fadeTimer) clearCameraGlow(map);
+    return;
+  }
+  if (cameraId === cameraGlow.chosenId) return;
+
+  cameraGlow.chosenId = null;
+  clearCameraGlow(map);
+  const feature = cameraFeatureById(cameraId);
+  const provider = feature && CAMERA_PROVIDERS.find(({ name }) => name === cameraOperator(feature.properties));
+  // no glow without the marker it sits behind, e.g. when the provider is turned off
+  if (!provider || map.getLayoutProperty(provider.cameraLayerId, 'visibility') === 'none') return;
+
+  const layerId = cameraGlowLayerId(provider);
+  if (!map.getLayer(layerId)) return;
+  Object.assign(cameraGlow, { layerId, cameraId });
+  map.setFilter(layerId, cameraGlowFilter(cameraId));
+}
+
+// Mapbox eases the opacity down over the layer's transition, then the glow is cleared
+function fadeCameraGlow(map) {
+  if (!cameraGlow.layerId) return;
+  cameraGlow.chosenId = cameraGlow.cameraId;
+  map.setPaintProperty(cameraGlow.layerId, 'icon-opacity', 0);
+  cameraGlow.fadeTimer = setTimeout(() => clearCameraGlow(map), CAMERA_GLOW_FADE_MS);
+}
+
+function clearCameraGlow(map) {
+  clearTimeout(cameraGlow.fadeTimer);
+  const { layerId } = cameraGlow;
+  if (layerId && map.getLayer(layerId)) {
+    map.setFilter(layerId, cameraGlowFilter(NO_CAMERA_GLOW));
+    // back to full strength for the next hover while nothing is drawn
+    map.setPaintProperty(layerId, 'icon-opacity', 1);
+  }
+  Object.assign(cameraGlow, { layerId: null, cameraId: null, fadeTimer: 0 });
+}
+
+// a soft dot in the provider's color that fades out toward its edge
+function registerCameraGlow(map, id, color) {
+  if (map.hasImage(id)) return;
+  const pixelRatio = 2;
+  const size = CAMERA_GLOW_SIZE * pixelRatio;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext('2d');
+  const center = size / 2;
+  const gradient = context.createRadialGradient(center, center, 0, center, center, center);
+  // full color out past the marker's corners so it reads as the marker's own color, then
+  // a soft fade; provider colors are #rrggbb, so a two-digit suffix sets the alpha
+  gradient.addColorStop(0, color);
+  gradient.addColorStop(0.45, color);
+  gradient.addColorStop(0.7, `${color}80`);
+  gradient.addColorStop(1, `${color}00`);
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, size, size);
+  map.addImage(id, context.getImageData(0, 0, size, size), { pixelRatio });
 }
 
 function bindDivisionInteractions(map, division) {
@@ -2088,6 +2185,8 @@ function orderDivisionLayers(map) {
     LAYER_IDS.lookouts,
     LAYER_IDS.fires,
     ...DIGITIZED_CAMERA_LAYER_IDS,
+    // boundaries stay under the camera glows as well as the cameras
+    ...CAMERA_GLOW_LAYER_IDS,
     ...CAMERA_LAYER_IDS,
     LAYER_IDS.prescribed,
   ].find((layerId) => map.getLayer(layerId));
@@ -2487,8 +2586,10 @@ async function addCameraLayers(map) {
     ])
   );
 
+  const glowFadeMs = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : CAMERA_GLOW_FADE_MS;
+
   for (const provider of CAMERA_PROVIDERS) {
-    const { cameraLayerId, iconId, privateIconId, sharedSiteIconOffset = [0, 0] } = provider;
+    const { cameraLayerId, iconId, privateIconId, color, sharedSiteIconOffset = [0, 0] } = provider;
     addGeoJSONSource(map, cameraLayerId);
     map.addLayer({
       id: cameraLayerId,
@@ -2511,6 +2612,29 @@ async function addCameraLayers(map) {
         ]),
       },
     });
+
+    // a hovered camera row glows its marker; every glow sits under the first provider's
+    // cameras, so no glow covers another provider's camera on a shared site
+    const glowId = cameraGlowLayerId(provider);
+    registerCameraGlow(map, glowId, color);
+    map.addLayer({
+      id: glowId,
+      type: 'symbol',
+      source: cameraLayerId,
+      filter: cameraGlowFilter(NO_CAMERA_GLOW),
+      layout: {
+        ...markerLayout(glowId),
+        // one image scales with the marker, and icon-size scales the offset with it
+        'icon-size': cameraZoomStep((size) => size / CAMERA_MARKER_SIZE),
+        'icon-offset': [
+          'case',
+          ['==', ['get', 'sharesAlertWestSite'], true],
+          ['literal', sharedSiteIconOffset],
+          ['literal', [0, 0]],
+        ],
+      },
+      paint: { 'icon-opacity-transition': { duration: glowFadeMs, delay: 0 } },
+    }, CAMERA_LAYER_IDS[0]);
 
     // hovering names the camera; clicks and taps open details and select its viewshed
     bindLayerInteractions(map, cameraLayerId, {
