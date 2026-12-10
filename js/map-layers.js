@@ -2028,7 +2028,8 @@ function hoverDivision(map, division, divisionIds) {
 }
 
 // option list types whose rows preview their area on the map
-const LIST_HOVER_TYPES = new Set(['odf-protection-district', 'utility', 'rfpa']);
+const LIST_HOVER_TYPES = new Set(['odf-protection-district', 'utility', 'rfpa', 'national-forest',
+  'wildland-fire-unit']);
 
 // a hovered or focused option row glows its area the way hovering it on the map does
 function optionHovered(type, id) {
