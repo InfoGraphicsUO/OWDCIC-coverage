@@ -656,7 +656,7 @@ const CAMERA_GLOW_SIZE = 64;
 // the glow's scale for a marker of this size; it shrinks faster than the marker, so zoomed
 // out, where markers crowd together, a smaller share of the halo spills onto its neighbours
 function cameraGlowScale(size) {
-  return (size / CAMERA_MARKER_SIZE) ** 2;
+  return (size / CAMERA_MARKER_SIZE) ** 1.5;
 }
 const CAMERA_GLOW_FADE_MS = 600;
 const NO_CAMERA_GLOW = '__none__';
