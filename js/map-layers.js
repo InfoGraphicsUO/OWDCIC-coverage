@@ -592,7 +592,7 @@ const LAYER_SYMBOLS = Object.freeze({
 });
 
 // the years inside the timeline's range; each row's years outside it follow the row and the
-// timeline's "Show years outside" checkbox, and split the row's swatch with their grey
+// timeline's "Show fire history outside" checkbox, and split the row's swatch with their grey
 const FIRE_HISTORY_PERIMETER_LAYER_IDS = Object.freeze([
   LAYER_IDS.fireHistoryPerimetersFill,
   LAYER_IDS.fireHistoryPerimetersLine,
@@ -3403,7 +3403,7 @@ function legendItems() {
       label: LEGEND_LAYERS.nationalForests,
       swatchColor: NATIONAL_FOREST_COLOR,
       visible: false,
-      infoText: 'Surface ownership parcels from the U.S. Forest Service',
+      infoText: 'Ownership parcels from the U.S. Forest Service',
       layerIds: [
         LAYER_IDS.nationalForestsFill,
         LAYER_IDS.nationalForestsLine,
@@ -3459,7 +3459,7 @@ function legendItems() {
       swatchClass: 'legend-swatch--hidden',
       swatchColor: FIRE_HISTORY_COLOR,
       visible: false,
-      infoText: `Wildfires of 100 acres or more in Oregon and Washington since 2016, from the NIFC Interagency Fire Perimeter History and WFIGS services. Turning a layer on opens a timeline over the map that selects a range of years, starting on the latest year and the 10 before it.`,
+      infoText: `Wildfires of 100 acres or more in Oregon and Washington since 2016, from the NIFC Interagency Fire Perimeter History and WFIGS services. Turning on either layer displays an interactive timeline for filtering fires by year.`,
       layerIds: [...FIRE_HISTORY_PERIMETER_LAYER_IDS, ...FIRE_HISTORY_IGNITION_LAYER_IDS],
       children: [
         {
@@ -3491,7 +3491,7 @@ function viewshedLayerIds({ viewshedFillLayerId, viewshedHighlightLayerId }) {
 }
 
 function viewshedCountInfo(count, operator) {
-  return `Contains ${count} camera viewsheds from ${operator}, capped at a 12mi maximum radius`;
+  return `Includes ${count} camera viewsheds from ${operator}, capped at a 12mi maximum radius`;
 }
 
 function viewshedEntries(manifest) {

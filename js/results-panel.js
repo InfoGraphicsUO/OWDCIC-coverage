@@ -12,7 +12,7 @@ const PLOTLY_URL = 'https://cdn.plot.ly/plotly-2.35.2.min.js';
 let plotlyLoad;
 
 const LAND_MIX_TITLE = 'Viewshed land breakdown';
-const LAND_MIX_INFO = 'Shares of the land inside camera viewshed coverage. Tribal areas follow reservation and trust boundaries. Other named types use mapped ownership parcels. Unclassified includes unmapped private land. Entries under 1% are not shown.';
+const LAND_MIX_INFO = 'Proportions of the land inside camera viewshed coverage. Tribal areas follow reservation and trust boundaries. Other named types use mapped ownership parcels. Unclassified includes unmapped private land. Entries <1% are not shown.';
 
 // square-kilometer to square-mile conversion for displayed area values
 const SQMI_PER_SQKM = 0.3861021585;
