@@ -962,7 +962,7 @@ async function renderDonut(host, landMix) {
 // export overlay measurements are CSS pixels before canvas scaling
 const EXPORT_MARGIN = 16;
 // the results card is wider than the legend so its larger text keeps a readable line length
-const EXPORT_STATS_WIDTH = 400;
+const EXPORT_STATS_WIDTH = 460;
 const EXPORT_LEGEND_WIDTH = 320;
 
 // legend and results cards draw at this share of their design size so more of the map shows
@@ -1143,7 +1143,7 @@ async function drawExportOverlays(ctx, width, height, { assets, legendItems, bas
 
   // reserve chart space only when Plotly produced a raster image
   const statsContent = exportStatsContent(current);
-  const statsLayout = layoutStatsPanel({
+  const statsLayout = layoutStatsPanel(ctx, {
     width: EXPORT_STATS_WIDTH,
     ...statsContent,
     chartHeight: chartImage ? 200 : 0,
@@ -1514,6 +1514,17 @@ function splitToWidth(ctx, text, maxWidth) {
   return [text];
 }
 
+// the text split into lines no wider than maxWidth in ctx's current font, breaking between words
+function wrapToWidth(ctx, text, maxWidth) {
+  const lines = [];
+  for (const word of String(text).split(/\s+/).filter(Boolean)) {
+    const line = lines.length ? `${lines[lines.length - 1]} ${word}` : word;
+    if (lines.length && ctx.measureText(line).width <= maxWidth) lines[lines.length - 1] = line;
+    else lines.push(word);
+  }
+  return lines;
+}
+
 // the largest font size from size down to minSize that fits the text in maxWidth
 function fitFontSize(ctx, text, maxWidth, size, minSize, weight = '', font = EXPORT_FONT) {
   let fitted = size;
@@ -1784,28 +1795,36 @@ function exportStatsContent(current) {
   const lines = exportSummary(current);
   return {
     leadLine: lines[0] || '',
-    bodyLines: wrapExportLines(lines.slice(1), EXPORT_STATS_LINE_CHARS),
+    bodyLines: lines.slice(1),
     landMixRows: exportLandMixRows(current),
   };
 }
 
-// the results card's text runs larger than the legend's so its numbers read at a glance
-const EXPORT_STATS_LINE_CHARS = 35;
+// the selection's name is in the map's title, so the card opens with its coverage line; its text
+// runs larger than the legend's so the numbers read at a glance, wrapped on measured widths
+function layoutStatsPanel(ctx, { width, leadLine: lead, bodyLines: body, landMixRows, chartHeight }) {
+  const padX = 18;
+  const padY = 18;
+  const leadSize = 24;
+  const bodySize = 21;
+  const lineGap = 5;
+  const swatchSize = 16;
+  const textWidth = width - padX * 2;
 
-// the selection's name is in the map's title, so the card opens with its coverage line
-function layoutStatsPanel({ width, leadLine, bodyLines, landMixRows, chartHeight }) {
-  const padX = 16;
-  const padY = 16;
-  const leadSize = 18;
-  const bodySize = 17;
-  const lineGap = 4;
-
-  // wrap land labels with the same width used when drawing the stats panel
+  ctx.save();
+  ctx.font = `600 ${leadSize}px ${EXPORT_FONT}`;
+  const leadLines = lead ? wrapToWidth(ctx, lead, textWidth) : [];
+  ctx.font = `${bodySize}px ${EXPORT_FONT}`;
+  const bodyLines = body.flatMap((line) => wrapToWidth(ctx, line, textWidth));
+  // land labels sit beside their swatch, so they wrap in the narrower column
   const landLines = landMixRows.map((row) =>
-    wrapExportLines([`${formatPercent(row.percentage)}% ${row.label}`], EXPORT_STATS_LINE_CHARS - 2));
+    wrapToWidth(ctx, `${formatPercent(row.percentage)}% ${row.label}`, textWidth - swatchSize - 8));
+  ctx.restore();
+
   // compute card height from the exact rows the draw pass will paint
   let contentHeight = padY + 4;
-  if (leadLine) contentHeight += leadSize + lineGap;
+  contentHeight += leadLines.length * (leadSize + lineGap);
+  if (leadLines.length) contentHeight += 2;
   contentHeight += bodyLines.length * (bodySize + lineGap);
   if (chartHeight) contentHeight += chartHeight + 12;
   if (landLines.length) {
@@ -1819,8 +1838,10 @@ function layoutStatsPanel({ width, leadLine, bodyLines, landMixRows, chartHeight
     height: contentHeight,
     padX,
     padY,
-    leadLine,
+    leadLines,
     bodyLines,
+    swatchSize,
+    lineGap,
     landMixRows,
     landLines,
     chartHeight,
@@ -2058,19 +2079,19 @@ function drawStatsOverlay(ctx, x, y, layout, chartImage) {
   });
 
   let textY = y + layout.padY + layout.leadSize;
-  if (layout.leadLine) {
-    ctx.fillStyle = '#fff';
-    // the lead line doesn't wrap, so a long one shrinks to the card's width
-    fitFontSize(ctx, layout.leadLine, layout.width - layout.padX * 2, layout.leadSize, 14, '600');
-    ctx.fillText(layout.leadLine, x + layout.padX, textY);
-    textY += layout.leadSize + 6;
-  }
+  ctx.fillStyle = '#fff';
+  ctx.font = `600 ${layout.leadSize}px ${EXPORT_FONT}`;
+  layout.leadLines.forEach((line) => {
+    ctx.fillText(line, x + layout.padX, textY);
+    textY += layout.leadSize + layout.lineGap;
+  });
+  if (layout.leadLines.length) textY += 2;
 
   ctx.font = `${layout.bodySize}px ${EXPORT_FONT}`;
   ctx.fillStyle = '#e8e8e8';
   layout.bodyLines.forEach((line) => {
     ctx.fillText(line, x + layout.padX, textY);
-    textY += layout.bodySize + 4;
+    textY += layout.bodySize + layout.lineGap;
   });
 
   if (layout.chartHeight && chartImage) {
@@ -2092,15 +2113,15 @@ function drawStatsOverlay(ctx, x, y, layout, chartImage) {
     textY += 14;
     layout.landMixRows.forEach((row, index) => {
       const swatchX = x + layout.padX;
-      const swatchY = textY - 12;
+      const swatchY = textY - layout.swatchSize + 1;
       ctx.fillStyle = landMixColor(row.label, index);
-      ctx.fillRect(swatchX, swatchY, 14, 14);
+      ctx.fillRect(swatchX, swatchY, layout.swatchSize, layout.swatchSize);
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-      ctx.strokeRect(swatchX, swatchY, 14, 14);
+      ctx.strokeRect(swatchX, swatchY, layout.swatchSize, layout.swatchSize);
       ctx.fillStyle = '#fff';
       ctx.font = `${layout.bodySize}px ${EXPORT_FONT}`;
       layout.landLines[index].forEach((line) => {
-        ctx.fillText(line, swatchX + 22, textY);
+        ctx.fillText(line, swatchX + layout.swatchSize + 8, textY);
         textY += layout.bodySize + 6;
       });
     });
