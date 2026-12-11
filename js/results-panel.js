@@ -1716,7 +1716,7 @@ function exportMapSource(image, mapCanvas, crop) {
 }
 
 function layoutTitle(ctx, name, maxWidth) {
-  const fontSize = 30;
+  const fontSize = 40;
   const lineHeight = Math.round(fontSize * 1.15);
   const text = [name?.trim(), EXPORT_TITLE].filter(Boolean).join(' ');
   ctx.save();
