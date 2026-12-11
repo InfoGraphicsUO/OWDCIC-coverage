@@ -5,14 +5,21 @@ import { createDisclosure, idFromLabel } from './disclosure.js';
 const FRAMING_CLASS = 'is-framing-export';
 // the grey-out switch keeps its last setting for the next export
 let greyOutside = true;
+// CSS pixels kept between the framed selection and the frame's edges and cards
+const FIT_GAP = 16;
+// how far out the map may go while framing a selection too large for its usual limits
+const FIT_MIN_ZOOM = 3;
 
 /**
  * the "Edit map export" step before a map export
  *
  * the dialog leaves a window open onto the live map, so the user drags and zooms the real map
  * to frame the export, and its switches drive the Layers tab's own checkboxes
- * renderOverlay draws the export's cards for a map raster size, shown over the window as they'll sit
+ * renderOverlay draws the export's cards for a map raster size, shown over the window as they'll sit;
+ * it resolves { image, cards, margins } with the cards' boxes and margins as shares of the image
  * outsideMask, given for an area selection, greys the map outside it until finish is called
+ * bounds, the selection's [[west, south], [east, north]], is framed once the cards first draw,
+ * clear of them, up to maxZoom; the map's zoom and pan limits loosen if it needs more room
  * basemap gets and sets the map's basemap, for the picker under the layers
  * Export resolves done with the window's rectangle on the map canvas and a finish to call once
  * the export is drawn; Cancel, Escape and the close button put the layers and view back and
@@ -22,6 +29,8 @@ export function openExportConfig({
   map,
   renderOverlay,
   outsideMask = null,
+  bounds = null,
+  maxZoom = 11,
   basemap = null,
   legend = document.getElementById('legend'),
   basemapPicker = document.getElementById('basemap-picker'),
@@ -32,12 +41,21 @@ export function openExportConfig({
     zoom: map.getZoom(),
     bearing: map.getBearing(),
     pitch: map.getPitch(),
+    padding: map.getPadding(),
   };
   const toggles = legendToggles(legend);
   const savedLayers = new Map(toggles.filter(({ children }) => !children).map(({ input }) => [input, input.checked]));
   // display switches on a row, like the viewsheds' Color-code
   const savedOptions = new Map([...legend.querySelectorAll('.legend-switch')].map((button) => [button, isOn(button)]));
   const savedBasemap = basemap?.get();
+  const savedLimits = { minZoom: map.getMinZoom(), maxBounds: map.getMaxBounds() };
+  // the selection is framed when the first cards are drawn, unless the user has moved the map by then
+  let framePending = Boolean(bounds);
+  let userFramed = false;
+  const stopFraming = (event) => {
+    if (event?.originalEvent) userFramed = true;
+  };
+  map.on('movestart', stopFraming);
 
   let result = null;
   let resolveDone;
@@ -55,6 +73,7 @@ export function openExportConfig({
       resizeObserver.disconnect();
       stopSync();
       map.off('moveend', drawCards);
+      map.off('movestart', stopFraming);
       if (!result) restore();
       resolveDone(result);
     },
@@ -120,7 +139,13 @@ export function openExportConfig({
 
   cancelButton.addEventListener('click', close);
   exportButton.addEventListener('click', () => {
-    result = { crop: frameCrop(), finish: () => outsideMask?.hide() };
+    result = {
+      crop: frameCrop(),
+      finish: () => {
+        outsideMask?.hide();
+        restoreLimits();
+      },
+    };
     close();
   });
 
@@ -162,7 +187,10 @@ export function openExportConfig({
       button.textContent = text;
       button.setAttribute('aria-label', label);
       button.title = label;
-      button.addEventListener('click', zoom);
+      button.addEventListener('click', () => {
+        userFramed = true;
+        zoom();
+      });
       group.append(button);
     }
     return group;
@@ -239,16 +267,85 @@ export function openExportConfig({
       const box = frame.getBoundingClientRect();
       const scale = canvas.width / (canvas.clientWidth || canvas.width);
       try {
-        const image = await renderOverlay({
+        const drawn = await renderOverlay({
           sourceWidth: Math.round(box.width * scale),
           sourceHeight: Math.round(box.height * scale),
         });
-        if (request !== cardsRequest || !image) return;
-        cards.replaceChildren(image);
+        if (request !== cardsRequest || !drawn?.image) return;
+        cards.replaceChildren(drawn.image);
+        if (framePending && !userFramed) {
+          framePending = false;
+          frameSelection(drawn);
+        }
       } catch (error) {
         console.error('OWDCIC export card preview failed', error);
       }
     });
+  }
+
+  // fits the selection in the frame, inside the export's margins and clear of its cards and title;
+  // each can be cleared by keeping the selection above or below it or beside it, so every mix is
+  // tried and the closest view wins
+  async function frameSelection({ cards: cardBoxes = [], margins = {} }) {
+    // the frame is measured once the dialog has finished sliding in
+    await Promise.all(dialog.getAnimations().map((animation) => animation.finished.catch(() => {})));
+    if (!overlay.isConnected || userFramed || map.isMoving()) return;
+    const box = frame.getBoundingClientRect();
+    const canvasBox = canvas.getBoundingClientRect();
+    const edges = {
+      top: box.top - canvasBox.top,
+      right: canvasBox.right - box.right,
+      bottom: canvasBox.bottom - box.bottom,
+      left: box.left - canvasBox.left,
+    };
+    const base = {
+      top: edges.top + (margins.top ?? 0) * box.height + FIT_GAP,
+      right: edges.right + (margins.right ?? 0) * box.width + FIT_GAP,
+      bottom: edges.bottom + (margins.bottom ?? 0) * box.height + FIT_GAP,
+      left: edges.left + (margins.left ?? 0) * box.width + FIT_GAP,
+    };
+
+    // the usual limits would stop a large selection short of fitting
+    map.setMaxBounds(null);
+    map.setMinZoom(FIT_MIN_ZOOM);
+    let best = null;
+    for (let mask = 0; mask < 2 ** cardBoxes.length; mask += 1) {
+      const padding = { ...base };
+      cardBoxes.forEach((card, index) => {
+        if (mask & (1 << index)) {
+          // a card in the bottom half is cleared from above, one in the top half (the title) from below
+          if (card.top + card.bottom > 1) {
+            padding.bottom = Math.max(padding.bottom, edges.bottom + (1 - card.top) * box.height + FIT_GAP);
+          } else {
+            padding.top = Math.max(padding.top, edges.top + card.bottom * box.height + FIT_GAP);
+          }
+        } else if (card.left + card.right < 1) {
+          padding.left = Math.max(padding.left, edges.left + card.right * box.width + FIT_GAP);
+        } else {
+          padding.right = Math.max(padding.right, edges.right + (1 - card.left) * box.width + FIT_GAP);
+        }
+      });
+      // a mix that leaves no room for the selection can't frame it
+      if (padding.left + padding.right >= canvasBox.width - FIT_GAP) continue;
+      if (padding.top + padding.bottom >= canvasBox.height - FIT_GAP) continue;
+      const camera = map.cameraForBounds(bounds, { padding, maxZoom });
+      if (camera && (!best || camera.zoom > best.zoom)) best = { ...camera, padding };
+    }
+    if (!best) {
+      restoreLimits();
+      return;
+    }
+
+    // the limits stay loosened only as far as this view needs
+    if (best.zoom >= savedLimits.minZoom) restoreLimits();
+    else map.setMinZoom(Math.max(FIT_MIN_ZOOM, Math.floor(best.zoom)));
+    // the camera's center is for its own padding, which the map keeps until its next padded move
+    map.jumpTo(best);
+  }
+
+  function restoreLimits() {
+    map.setMinZoom(savedLimits.minZoom);
+    map.setMaxBounds(savedLimits.maxBounds);
   }
 
   // the frame on the map canvas, in the canvas's CSS pixels
@@ -271,6 +368,7 @@ export function openExportConfig({
       if (isOn(button) !== on) button.click();
     }
     outsideMask?.hide();
+    restoreLimits();
     if (basemap && basemap.get() !== savedBasemap) {
       basemap.set(savedBasemap).catch((error) => console.error('OWDCIC basemap restore failed', error));
     }
