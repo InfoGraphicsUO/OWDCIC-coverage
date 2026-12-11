@@ -1737,17 +1737,15 @@ function drawTitle(ctx, x, y, layout) {
   ctx.strokeStyle = 'rgba(0, 0, 0, 0.75)';
   ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
   ctx.shadowBlur = 8;
-  const drawPart = (text, textX, font, alpha) => {
+  ctx.lineWidth = 5;
+  ctx.fillStyle = '#fff';
+  const drawPart = (text, textX, font) => {
     ctx.font = font;
-    ctx.lineWidth = 5;
-    ctx.globalAlpha = 1;
     ctx.strokeText(text, textX, baseline);
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = '#fff';
     ctx.fillText(text, textX, baseline);
   };
-  drawPart(EXPORT_TITLE, x, `400 ${layout.fontSize}px ${EXPORT_HEADING_FONT}`, 1);
-  drawPart(EXPORT_TITLE_REGION, x + layout.regionX, `300 ${layout.regionSize}px ${EXPORT_HEADING_FONT}`, 0.8);
+  drawPart(EXPORT_TITLE, x, `400 ${layout.fontSize}px ${EXPORT_HEADING_FONT}`);
+  drawPart(EXPORT_TITLE_REGION, x + layout.regionX, `300 ${layout.regionSize}px ${EXPORT_HEADING_FONT}`);
   ctx.restore();
 }
 
