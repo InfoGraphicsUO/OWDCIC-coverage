@@ -8,6 +8,8 @@ const noopTooltip = {
 // one tooltip element and one active trigger are shared by every bound root
 let tooltip = null;
 let activeButton = null;
+let activeText = null;
+let activeSide = null;
 let globalListenersAttached = false;
 const boundRoots = new WeakSet();
 
@@ -38,37 +40,68 @@ function ensureTooltip() {
 function hide() {
   // release the element reference so later resize events do no work
   activeButton = null;
+  activeText = null;
+  activeSide = null;
   if (tooltip) tooltip.hidden = true;
 }
 
-function refresh(button) {
-  // detached buttons have no useful viewport position
+function refresh(button, text = null, preferredSide = null) {
+  // detached anchors have no useful viewport position
   if (!tooltip || !button || !button.isConnected) return;
   activeButton = button;
-  tooltip.textContent = button.dataset.tooltip || '';
+  activeText = text;
+  activeSide = preferredSide;
+  tooltip.textContent = text ?? button.dataset.tooltip ?? '';
   tooltip.hidden = false;
   const buttonRect = button.getBoundingClientRect();
 
-  // open toward the map when the trigger sits too close to the right viewport edge
-  const spaceRight = window.innerWidth - buttonRect.right - gap - margin;
-  const spaceLeft = buttonRect.left - gap - margin;
-  const side = spaceRight >= maxWidth || spaceRight >= spaceLeft ? 'right' : 'left';
+  let side = preferredSide;
+  let availableWidth;
+  if (side === 'bottom') {
+    availableWidth = window.innerWidth - margin * 2;
+  } else {
+    // open toward the map when the trigger sits too close to the right viewport edge
+    const spaceRight = window.innerWidth - buttonRect.right - gap - margin;
+    const spaceLeft = buttonRect.left - gap - margin;
+    side = spaceRight >= maxWidth || spaceRight >= spaceLeft ? 'right' : 'left';
+    availableWidth = side === 'right' ? spaceRight : spaceLeft;
+  }
+
   tooltip.dataset.side = side;
   // cap width before measuring so placement uses the final wrapped dimensions
-  tooltip.style.maxWidth = `${Math.max(64, Math.min(maxWidth, side === 'right' ? spaceRight : spaceLeft))}px`;
+  tooltip.style.maxWidth = `${Math.max(64, Math.min(maxWidth, availableWidth))}px`;
 
   const tooltipRect = tooltip.getBoundingClientRect();
-  // place beside the button and keep every edge inside viewport margins
-  const left = side === 'right'
-    ? Math.min(buttonRect.right + gap, window.innerWidth - tooltipRect.width - margin)
-    : Math.max(margin, buttonRect.left - gap - tooltipRect.width);
-  const top = Math.max(
-    margin,
-    Math.min(
-      buttonRect.top + (buttonRect.height - tooltipRect.height) / 2,
-      window.innerHeight - tooltipRect.height - margin,
-    ),
-  );
+  // place beside or below the anchor and keep every edge inside viewport margins
+  let left;
+  let top;
+  if (side === 'bottom') {
+    left = Math.max(
+      margin,
+      Math.min(
+        buttonRect.left + (buttonRect.width - tooltipRect.width) / 2,
+        window.innerWidth - tooltipRect.width - margin,
+      ),
+    );
+    top = Math.max(
+      margin,
+      Math.min(
+        buttonRect.bottom + gap,
+        window.innerHeight - tooltipRect.height - margin,
+      ),
+    );
+  } else {
+    left = side === 'right'
+      ? Math.min(buttonRect.right + gap, window.innerWidth - tooltipRect.width - margin)
+      : Math.max(margin, buttonRect.left - gap - tooltipRect.width);
+    top = Math.max(
+      margin,
+      Math.min(
+        buttonRect.top + (buttonRect.height - tooltipRect.height) / 2,
+        window.innerHeight - tooltipRect.height - margin,
+      ),
+    );
+  }
 
   tooltip.style.left = `${left}px`;
   tooltip.style.top = `${top}px`;
@@ -81,7 +114,7 @@ function attachGlobalListeners() {
   // partial DOMs such as static render tests may lack global event targets
   window.addEventListener?.('resize', () => {
     // keep the fixed tooltip aligned if its trigger moves with the viewport
-    if (activeButton) refresh(activeButton);
+    if (activeButton) refresh(activeButton, activeText, activeSide);
   });
   document.addEventListener?.('keydown', (event) => {
     // escape dismisses without changing focus
@@ -119,7 +152,7 @@ function bindRoot(root) {
   // scroll does not bubble, and the list holding the root may scroll rather than the root, so
   // follow any scroll in the capture phase while one of this root's tooltips is open
   document.addEventListener('scroll', () => {
-    if (activeButton && root.contains(activeButton)) refresh(activeButton);
+    if (activeButton && root.contains(activeButton)) refresh(activeButton, activeText, activeSide);
   }, { capture: true, passive: true });
 }
 
@@ -157,4 +190,18 @@ export function attachInfoTooltip(root) {
     bindRoot(root);
   }
   return api;
+}
+
+/** open the shared tooltip anchored to `element` with explicit text */
+export function showTooltipFor(element, text, side = 'bottom') {
+  if (!document.body?.append || !element) return;
+  ensureTooltip();
+  attachGlobalListeners();
+  refresh(element, text, side);
+}
+
+/** hide the shared tooltip, or only when it belongs to `element` */
+export function hideTooltip(element = null) {
+  if (element && (!activeButton || !element.contains(activeButton))) return;
+  hide();
 }
