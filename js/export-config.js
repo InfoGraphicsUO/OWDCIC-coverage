@@ -75,7 +75,7 @@ export function openExportConfig({
   features.setAttribute('aria-labelledby', 'export-config-features');
   const featuresHeading = document.createElement('h3');
   featuresHeading.id = 'export-config-features';
-  featuresHeading.textContent = 'Features on map';
+  featuresHeading.textContent = 'Map features';
   const { list, stopSync } = buildToggleList(legend, toggles, () => drawCards());
   const basemapRow = basemap && createBasemapRow(basemapPicker, basemap.get(), changeBasemap);
   if (basemapRow) list.append(basemapRow);

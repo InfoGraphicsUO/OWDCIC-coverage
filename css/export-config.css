@@ -43,6 +43,7 @@ body.is-framing-export .zoom-viewer {
     margin: 0;
     padding: 14px 16px 10px;
     font: var(--sidebar-row-font);
+    font-weight: 600;
 }
 
 .export-config__features {
