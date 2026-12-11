@@ -977,6 +977,7 @@ const EXPORT_LEGEND_COMPANION_GAP = 0;
 const EXPORT_LEGEND_LABEL_CHARS = 30;
 const EXPORT_LEGEND_LINE_HEIGHT = 18;
 const EXPORT_PANEL_FILL = 'rgba(47, 46, 46, 0.9)';
+const EXPORT_TITLE = 'Fire Camera Coverage';
 
 // fallback visuals for integrations that provide labels without DOM swatches
 const EXPORT_LEGEND_VISUALS = Object.freeze({
@@ -1146,6 +1147,7 @@ async function drawExportOverlays(ctx, width, height, { assets, legendItems, bas
   });
 
   const legendLayout = layoutLegendPanel({ width: EXPORT_LEGEND_WIDTH, rows: legendRows });
+  const titleLayout = layoutTitlePanel(ctx);
   // logos are centered on the attribution line, so they reach higher than its text
   const footerHeight = Math.max(18, EXPORT_LOGO_TEXT_OFFSET + EXPORT_LOGO_HEIGHT / 2);
   const stackGap = 12;
@@ -1159,10 +1161,12 @@ async function drawExportOverlays(ctx, width, height, { assets, legendItems, bas
   const statsX = cardFrameWidth - cardMargin - EXPORT_STATS_WIDTH;
   const statsY = Math.max(cardMargin, maxPanelBottom - statsLayout.height);
   const legendX = cardMargin;
-  const legendY = Math.max(cardMargin, maxPanelBottom - legendLayout.height);
+  // a tall legend stops below the title card in the top left
+  const legendY = Math.max(cardMargin + titleLayout.height + stackGap, maxPanelBottom - legendLayout.height);
 
   ctx.save();
   ctx.scale(EXPORT_CARD_SCALE, EXPORT_CARD_SCALE);
+  drawTitleOverlay(ctx, cardMargin, cardMargin, titleLayout);
   drawLegendOverlay(ctx, legendX, legendY, legendLayout);
   drawStatsOverlay(ctx, statsX, statsY, statsLayout, chartImage);
   ctx.restore();
@@ -1708,11 +1712,37 @@ function exportMapSource(image, mapCanvas, crop) {
   return width > 1 && height > 1 ? { x, y, width, height } : full;
 }
 
+function layoutTitlePanel(ctx) {
+  const padX = 18;
+  const padY = 14;
+  const fontSize = 26;
+  ctx.save();
+  ctx.font = `600 ${fontSize}px ${EXPORT_HEADING_FONT}`;
+  const textWidth = ctx.measureText(EXPORT_TITLE).width;
+  ctx.restore();
+  return { width: Math.ceil(textWidth) + padX * 2, height: fontSize + padY * 2, padX, padY, fontSize };
+}
+
+function drawTitleOverlay(ctx, x, y, layout) {
+  drawFloatingPanel(ctx, x, y, layout.width, layout.height, {
+    fill: EXPORT_PANEL_FILL,
+    border: '#555',
+    radius: 12,
+    shadow: true,
+  });
+
+  ctx.save();
+  ctx.fillStyle = '#fff';
+  ctx.font = `600 ${layout.fontSize}px ${EXPORT_HEADING_FONT}`;
+  ctx.textBaseline = 'middle';
+  ctx.fillText(EXPORT_TITLE, x + layout.padX, y + layout.height / 2);
+  ctx.restore();
+}
+
 function layoutLegendPanel({ width, rows }) {
   const padX = 16;
   const padY = 14;
-  const padBottom = 30;
-  const titleHeight = 18;
+  const padBottom = 13;
   const rowHeight = 26;
   const labelLines = rows.map((row) => wrapExportLines([row.label], EXPORT_LEGEND_LABEL_CHARS));
   const extraLines = labelLines.reduce((total, lines) => total + lines.length - 1, 0);
@@ -1723,13 +1753,12 @@ function layoutLegendPanel({ width, rows }) {
     : 0;
 
   // leave room for the empty-legend fallback label
-  const contentHeight = titleHeight + Math.max(rows.length, 1) * rowHeight + extraLines * EXPORT_LEGEND_LINE_HEIGHT;
+  const contentHeight = Math.max(rows.length, 1) * rowHeight + extraLines * EXPORT_LEGEND_LINE_HEIGHT;
   return {
     width,
     height: padY + contentHeight + padBottom,
     padX,
     padY,
-    titleHeight,
     rowHeight,
     textOffset: EXPORT_LEGEND_TEXT_OFFSET + companionWidth,
     companionWidth,
@@ -1795,16 +1824,13 @@ function drawLegendOverlay(ctx, x, y, layout) {
     shadow: true,
   });
 
-  let textY = y + layout.padY + 18;
-  ctx.fillStyle = '#fff';
-  ctx.font = `600 18px ${EXPORT_HEADING_FONT}`;
-  ctx.fillText('Fire Camera Coverage', x + layout.padX, textY);
-  textY += layout.titleHeight - 8;
+  // each row adds rowHeight first, so this places the first baseline near the top padding
+  let textY = y + layout.padY - 8;
   ctx.font = `15px ${EXPORT_FONT}`;
   ctx.fillStyle = '#f0f0f0';
   if (!layout.rows.length) {
     ctx.fillStyle = '#c8c8c8';
-    ctx.fillText('No visible layers', x + layout.padX, textY + 17);
+    ctx.fillText('No visible layers', x + layout.padX, textY + layout.rowHeight);
     return;
   }
 
