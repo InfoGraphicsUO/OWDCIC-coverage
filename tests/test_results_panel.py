@@ -73,7 +73,7 @@ class ResultsPanelContractTests(unittest.TestCase):
         self.assertIn('resolveLegendRowsForExport', JS)
         self.assertIn('drawStatsOverlay', JS)
         self.assertIn("const EXPORT_TITLE = 'Fire Camera Coverage'", JS)
-        self.assertIn('drawTitleOverlay', JS)
+        self.assertIn('drawTitle(', JS)
         self.assertIn("'ALERTWest camera viewsheds': { type: 'swatch', style: 'fill', color: '#F28D05' }", JS)
         self.assertIn('MAP_ATTRIBUTION', JS)
         self.assertIn("basemap === 'satellite' ? SATELLITE_MAP_ATTRIBUTION : MAP_ATTRIBUTION", JS)

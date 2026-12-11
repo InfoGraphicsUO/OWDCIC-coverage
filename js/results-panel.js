@@ -977,7 +977,9 @@ const EXPORT_LEGEND_COMPANION_GAP = 0;
 const EXPORT_LEGEND_LABEL_CHARS = 30;
 const EXPORT_LEGEND_LINE_HEIGHT = 18;
 const EXPORT_PANEL_FILL = 'rgba(47, 46, 46, 0.9)';
+// the title matches the site banner: heading font, with a lighter, smaller region after it
 const EXPORT_TITLE = 'Fire Camera Coverage';
+const EXPORT_TITLE_REGION = 'OR/WA';
 
 // fallback visuals for integrations that provide labels without DOM swatches
 const EXPORT_LEGEND_VISUALS = Object.freeze({
@@ -1060,6 +1062,8 @@ const EXPORT_LOGO_TEXT_OFFSET = 4;
 async function loadExportFonts() {
   await Promise.all([
     document.fonts?.load(`600 16px ${EXPORT_HEADING_FONT}`),
+    document.fonts?.load(`400 16px ${EXPORT_HEADING_FONT}`),
+    document.fonts?.load(`300 16px ${EXPORT_HEADING_FONT}`),
     document.fonts?.ready,
   ]);
 }
@@ -1147,7 +1151,7 @@ async function drawExportOverlays(ctx, width, height, { assets, legendItems, bas
   });
 
   const legendLayout = layoutLegendPanel({ width: EXPORT_LEGEND_WIDTH, rows: legendRows });
-  const titleLayout = layoutTitlePanel(ctx);
+  const titleLayout = layoutTitle(ctx);
   // logos are centered on the attribution line, so they reach higher than its text
   const footerHeight = Math.max(18, EXPORT_LOGO_TEXT_OFFSET + EXPORT_LOGO_HEIGHT / 2);
   const stackGap = 12;
@@ -1166,7 +1170,7 @@ async function drawExportOverlays(ctx, width, height, { assets, legendItems, bas
 
   ctx.save();
   ctx.scale(EXPORT_CARD_SCALE, EXPORT_CARD_SCALE);
-  drawTitleOverlay(ctx, cardMargin, cardMargin, titleLayout);
+  drawTitle(ctx, cardMargin, cardMargin, titleLayout);
   drawLegendOverlay(ctx, legendX, legendY, legendLayout);
   drawStatsOverlay(ctx, statsX, statsY, statsLayout, chartImage);
   ctx.restore();
@@ -1712,30 +1716,38 @@ function exportMapSource(image, mapCanvas, crop) {
   return width > 1 && height > 1 ? { x, y, width, height } : full;
 }
 
-function layoutTitlePanel(ctx) {
-  const padX = 18;
-  const padY = 14;
-  const fontSize = 26;
+function layoutTitle(ctx) {
+  const fontSize = 30;
+  const regionSize = Math.round(fontSize * 0.7);
+  const regionGap = Math.round(fontSize * 0.2);
   ctx.save();
-  ctx.font = `600 ${fontSize}px ${EXPORT_HEADING_FONT}`;
-  const textWidth = ctx.measureText(EXPORT_TITLE).width;
+  ctx.font = `400 ${fontSize}px ${EXPORT_HEADING_FONT}`;
+  const titleWidth = ctx.measureText(EXPORT_TITLE).width;
+  // capital height places the text so its top sits on the card margin
+  const capHeight = ctx.measureText('H').actualBoundingBoxAscent || fontSize * 0.72;
   ctx.restore();
-  return { width: Math.ceil(textWidth) + padX * 2, height: fontSize + padY * 2, padX, padY, fontSize };
+  return { height: capHeight, capHeight, fontSize, regionSize, regionX: titleWidth + regionGap };
 }
 
-function drawTitleOverlay(ctx, x, y, layout) {
-  drawFloatingPanel(ctx, x, y, layout.width, layout.height, {
-    fill: EXPORT_PANEL_FILL,
-    border: '#555',
-    radius: 12,
-    shadow: true,
-  });
-
+// the title sits straight on the map, with a dark halo so it reads over any basemap
+function drawTitle(ctx, x, y, layout) {
+  const baseline = y + layout.capHeight;
   ctx.save();
-  ctx.fillStyle = '#fff';
-  ctx.font = `600 ${layout.fontSize}px ${EXPORT_HEADING_FONT}`;
-  ctx.textBaseline = 'middle';
-  ctx.fillText(EXPORT_TITLE, x + layout.padX, y + layout.height / 2);
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.75)';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
+  ctx.shadowBlur = 8;
+  const drawPart = (text, textX, font, alpha) => {
+    ctx.font = font;
+    ctx.lineWidth = 5;
+    ctx.globalAlpha = 1;
+    ctx.strokeText(text, textX, baseline);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = '#fff';
+    ctx.fillText(text, textX, baseline);
+  };
+  drawPart(EXPORT_TITLE, x, `400 ${layout.fontSize}px ${EXPORT_HEADING_FONT}`, 1);
+  drawPart(EXPORT_TITLE_REGION, x + layout.regionX, `300 ${layout.regionSize}px ${EXPORT_HEADING_FONT}`, 0.8);
   ctx.restore();
 }
 
