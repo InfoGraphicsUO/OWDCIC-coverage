@@ -961,11 +961,12 @@ async function renderDonut(host, landMix) {
 
 // export overlay measurements are CSS pixels before canvas scaling
 const EXPORT_MARGIN = 16;
-const EXPORT_STATS_WIDTH = 360;
+// the results card is wider than the legend so its larger text keeps a readable line length
+const EXPORT_STATS_WIDTH = 400;
 const EXPORT_LEGEND_WIDTH = 320;
 
 // legend and results cards draw at this share of their design size so more of the map shows
-const EXPORT_CARD_SCALE = 0.85;
+const EXPORT_CARD_SCALE = 0.7;
 const EXPORT_FONT = '"Clarity City", "Segoe UI", sans-serif';
 const EXPORT_HEADING_FONT = '"Roboto Condensed", "Clarity City", "Segoe UI", sans-serif';
 const EXPORT_LEGEND_SWATCH_SIZE = 20;
@@ -1145,7 +1146,7 @@ async function drawExportOverlays(ctx, width, height, { assets, legendItems, bas
   const statsLayout = layoutStatsPanel({
     width: EXPORT_STATS_WIDTH,
     ...statsContent,
-    chartHeight: chartImage ? 180 : 0,
+    chartHeight: chartImage ? 200 : 0,
   });
 
   const legendLayout = layoutLegendPanel({ width: EXPORT_LEGEND_WIDTH, rows: legendRows });
@@ -1783,22 +1784,25 @@ function exportStatsContent(current) {
   const lines = exportSummary(current);
   return {
     leadLine: lines[0] || '',
-    bodyLines: wrapExportLines(lines.slice(1), 38),
+    bodyLines: wrapExportLines(lines.slice(1), EXPORT_STATS_LINE_CHARS),
     landMixRows: exportLandMixRows(current),
   };
 }
+
+// the results card's text runs larger than the legend's so its numbers read at a glance
+const EXPORT_STATS_LINE_CHARS = 35;
 
 // the selection's name is in the map's title, so the card opens with its coverage line
 function layoutStatsPanel({ width, leadLine, bodyLines, landMixRows, chartHeight }) {
   const padX = 16;
   const padY = 16;
-  const leadSize = 16;
-  const bodySize = 14;
+  const leadSize = 18;
+  const bodySize = 17;
   const lineGap = 4;
 
   // wrap land labels with the same width used when drawing the stats panel
   const landLines = landMixRows.map((row) =>
-    wrapExportLines([`${formatPercent(row.percentage)}% ${row.label}`], 38));
+    wrapExportLines([`${formatPercent(row.percentage)}% ${row.label}`], EXPORT_STATS_LINE_CHARS - 2));
   // compute card height from the exact rows the draw pass will paint
   let contentHeight = padY + 4;
   if (leadLine) contentHeight += leadSize + lineGap;
@@ -2056,7 +2060,8 @@ function drawStatsOverlay(ctx, x, y, layout, chartImage) {
   let textY = y + layout.padY + layout.leadSize;
   if (layout.leadLine) {
     ctx.fillStyle = '#fff';
-    ctx.font = `600 ${layout.leadSize}px ${EXPORT_FONT}`;
+    // the lead line doesn't wrap, so a long one shrinks to the card's width
+    fitFontSize(ctx, layout.leadLine, layout.width - layout.padX * 2, layout.leadSize, 14, '600');
     ctx.fillText(layout.leadLine, x + layout.padX, textY);
     textY += layout.leadSize + 6;
   }
@@ -2087,15 +2092,15 @@ function drawStatsOverlay(ctx, x, y, layout, chartImage) {
     textY += 14;
     layout.landMixRows.forEach((row, index) => {
       const swatchX = x + layout.padX;
-      const swatchY = textY - 9;
+      const swatchY = textY - 12;
       ctx.fillStyle = landMixColor(row.label, index);
-      ctx.fillRect(swatchX, swatchY, 12, 12);
+      ctx.fillRect(swatchX, swatchY, 14, 14);
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-      ctx.strokeRect(swatchX, swatchY, 12, 12);
+      ctx.strokeRect(swatchX, swatchY, 14, 14);
       ctx.fillStyle = '#fff';
       ctx.font = `${layout.bodySize}px ${EXPORT_FONT}`;
       layout.landLines[index].forEach((line) => {
-        ctx.fillText(line, swatchX + 20, textY);
+        ctx.fillText(line, swatchX + 22, textY);
         textY += layout.bodySize + 6;
       });
     });
