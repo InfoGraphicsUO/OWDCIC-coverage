@@ -267,14 +267,14 @@ export function initResultsPanel({
         const canvas = document.createElement('canvas');
         canvas.width = width;
         canvas.height = height;
-        await drawExportOverlays(canvas.getContext('2d'), width, height, {
+        const layout = await drawExportOverlays(canvas.getContext('2d'), width, height, {
           assets: await assets,
           legendItems: await exportLegendItems(selection),
           basemap: typeof getBasemap === 'function' ? getBasemap() : null,
           title: exportTitle,
           current: selection,
         });
-        return canvas;
+        return { image: canvas, ...layout };
       },
     });
     exportModal = framing;
@@ -1126,6 +1126,8 @@ async function loadOverlayAssets(chart) {
 
 // the legend and results cards, attribution, and logos, drawn over a map of this pixel size
 // the export draws them over the map; the framing step draws them alone over its window
+// returns where the cards landed and the margins kept clear around the map, as shares of the
+// export's width and height, so the map can be framed to keep the selection out from under them
 async function drawExportOverlays(ctx, width, height, { assets, legendItems, basemap, title, current }) {
   const { logos, chartImage } = assets;
 
@@ -1177,6 +1179,22 @@ async function drawExportOverlays(ctx, width, height, { assets, legendItems, bas
   drawExportAttribution(ctx, frameWidth, frameHeight, basemap);
   drawExportLogos(ctx, frameWidth, frameHeight, logos);
   ctx.restore();
+
+  const cardBox = (x, y, layout) => ({
+    left: x * EXPORT_CARD_SCALE / frameWidth,
+    top: y * EXPORT_CARD_SCALE / frameHeight,
+    right: (x + layout.width) * EXPORT_CARD_SCALE / frameWidth,
+    bottom: (y + layout.height) * EXPORT_CARD_SCALE / frameHeight,
+  });
+  return {
+    cards: [cardBox(legendX, legendY, legendLayout), cardBox(statsX, statsY, statsLayout)],
+    margins: {
+      top: EXPORT_MARGIN / frameHeight,
+      right: EXPORT_MARGIN / frameWidth,
+      bottom: (EXPORT_MARGIN + footerHeight) / frameHeight,
+      left: EXPORT_MARGIN / frameWidth,
+    },
+  };
 }
 
 async function createPdfFromImages(pngDataUrls) {
