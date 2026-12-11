@@ -83,17 +83,32 @@
     <tr><th></th><th>Color</th><th>Hex</th><th>Opacity</th></tr>
     <tr><td class="sw"><span class="swatch" style="background:#f2b705"></span></td><td>ALERTWest camera markers</td><td class="hex"><code>#F2B705</code></td><td class="op">100%</td></tr>
     <tr><td class="sw"><span class="swatch" style="background:#4152d9"></span></td><td>Pano AI markers and viewsheds</td><td class="hex"><code>#4152D9</code></td><td class="op">100% / 50% viewshed</td></tr>
-    <tr><td class="sw"><span class="swatch" style="background:#4fa83d"></span></td><td>EnviroVision markers and viewsheds</td><td class="hex"><code>#4FA83D</code></td><td class="op">100% / 50% viewshed</td></tr>
+    <tr><td class="sw"><span class="swatch" style="background:#0d8f7f"></span></td><td>EnviroVision markers and viewsheds</td><td class="hex"><code>#0D8F7F</code></td><td class="op">100% / 50% viewshed</td></tr>
     <tr><td class="sw"><span class="swatch" style="background:#f28d05"></span></td><td>Default viewshed fill (all providers), report coverage bars</td><td class="hex"><code>#F28D05</code></td><td class="op">50%</td></tr>
-    <tr><td class="sw"><span class="swatch" style="background:#ffee00"></span></td><td>Hovered or selected camera's viewshed</td><td class="hex"><code>#FFEE00</code></td><td class="op">55%</td></tr>
+    <tr><td class="sw"><span class="swatch" style="background:#6b6b6b"></span></td><td>Report coverage bars: land seen by more than one provider</td><td class="hex"><code>#6B6B6B</code></td><td class="op">100%</td></tr>
     <tr><td class="sw"><span class="swatch" style="background:#f4f1ea"></span></td><td>Default viewshed fill on satellite imagery</td><td class="hex"><code>#F4F1EA</code></td><td class="op">50%</td></tr>
     <tr><td class="sw"><span class="swatch" style="background:#bcc3ff"></span></td><td>Pano AI viewsheds on satellite imagery</td><td class="hex"><code>#BCC3FF</code></td><td class="op">50%</td></tr>
-    <tr><td class="sw"><span class="swatch" style="background:#b5e3a8"></span></td><td>EnviroVision viewsheds on satellite imagery</td><td class="hex"><code>#B5E3A8</code></td><td class="op">50%</td></tr>
+    <tr><td class="sw"><span class="swatch" style="background:#a6e3da"></span></td><td>EnviroVision viewsheds on satellite imagery</td><td class="hex"><code>#A6E3DA</code></td><td class="op">50%</td></tr>
   </table>
+  <p class="note">A selected camera's viewshed keeps its own color at 50%, and the other viewsheds dim to 20%.</p>
 </section>
 
 <section class="new-page">
-  <h2>4. Map layers</h2>
+  <h2>4. Report areas and selection</h2>
+  <p class="note">Outlines of the areas a report can be run on (states, counties, districts, tribal lands, forests, and so on), and the selected or hovered area.</p>
+  <table>
+    <tr><th></th><th>Color</th><th>Hex</th><th>Opacity</th></tr>
+    <tr><td class="sw"><span class="swatch" style="background:#2b2b2b"></span></td><td>Area outline and its inner band</td><td class="hex"><code>#2B2B2B</code></td><td class="op">55% / 20–24% band</td></tr>
+    <tr><td class="sw"><span class="swatch" style="background:#f4f1ea"></span></td><td>Area outline and its inner band on satellite imagery</td><td class="hex"><code>#F4F1EA</code></td><td class="op">70% / 30% band</td></tr>
+    <tr><td class="sw"><span class="swatch" style="background:#929292"></span></td><td>Area fill</td><td class="hex"><code>#929292</code></td><td class="op">5% / 1% on satellite</td></tr>
+    <tr><td class="sw"><span class="swatch" style="background:#f8e109"></span></td><td>Selected and hovered area: outline, hover tint, and the measured part of a selection</td><td class="hex"><code>#F8E109</code></td><td class="op">100% / 8–30% fill</td></tr>
+    <tr><td class="sw"><span class="swatch" style="background:#1a1a1a"></span></td><td>Casing under the selected and hovered outline</td><td class="hex"><code>#1A1A1A</code></td><td class="op">70%</td></tr>
+    <tr><td class="sw"><span class="swatch" style="background:#b8b8b8"></span></td><td>Export legend swatch for the other, unselected areas</td><td class="hex"><code>#B8B8B8</code></td><td class="op">100%</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>5. Map layers</h2>
   <p class="note">Optional layers in the layer list.</p>
   <table>
     <tr><th></th><th>Color</th><th>Hex</th><th>Opacity</th></tr>
