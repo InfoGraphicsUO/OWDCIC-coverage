@@ -961,7 +961,8 @@ async function renderDonut(host, landMix) {
 
 // export overlay measurements are CSS pixels before canvas scaling
 const EXPORT_MARGIN = 16;
-const EXPORT_STATS_WIDTH = 360;
+// the results card is wider than the legend so its larger text keeps a readable line length
+const EXPORT_STATS_WIDTH = 460;
 const EXPORT_LEGEND_WIDTH = 320;
 
 // legend and results cards draw at this share of their design size so more of the map shows
@@ -1142,10 +1143,10 @@ async function drawExportOverlays(ctx, width, height, { assets, legendItems, bas
 
   // reserve chart space only when Plotly produced a raster image
   const statsContent = exportStatsContent(current);
-  const statsLayout = layoutStatsPanel({
+  const statsLayout = layoutStatsPanel(ctx, {
     width: EXPORT_STATS_WIDTH,
     ...statsContent,
-    chartHeight: chartImage ? 180 : 0,
+    chartHeight: chartImage ? 200 : 0,
   });
 
   const legendLayout = layoutLegendPanel({ width: EXPORT_LEGEND_WIDTH, rows: legendRows });
@@ -1513,6 +1514,74 @@ function splitToWidth(ctx, text, maxWidth) {
   return [text];
 }
 
+// the text split into lines no wider than maxWidth in ctx's current font, breaking between words
+function wrapToWidth(ctx, text, maxWidth) {
+  const lines = [];
+  for (const word of String(text).split(/\s+/).filter(Boolean)) {
+    const line = lines.length ? `${lines[lines.length - 1]} ${word}` : word;
+    if (lines.length && ctx.measureText(line).width <= maxWidth) lines[lines.length - 1] = line;
+    else lines.push(word);
+  }
+  return lines;
+}
+
+// a results line's words, with its figures (areas like "1,122 mi²" and the camera total) bold
+// a figure's own spaces don't break, so its number and unit stay on one line, and punctuation
+// right after it stays attached, as in "18 cameras:"
+const EXPORT_FIGURE_PATTERN = /(?:\d[\d,.]*\s*mi²|^\d[\d,]*\s+cameras?\b)[:;,.]?/g;
+
+function figureWords(text) {
+  const words = [];
+  const pushWords = (part, bold) => {
+    for (const word of part.split(/\s+/).filter(Boolean)) words.push({ text: word, bold });
+  };
+  let last = 0;
+  for (const match of String(text).matchAll(EXPORT_FIGURE_PATTERN)) {
+    pushWords(text.slice(last, match.index), false);
+    words.push({ text: match[0].replace(/\s+/g, '\u00a0'), bold: true });
+    last = match.index + match[0].length;
+  }
+  pushWords(text.slice(last), false);
+  return words;
+}
+
+function wordFont(word, size) {
+  return `${word.bold ? '600 ' : ''}${size}px ${EXPORT_FONT}`;
+}
+
+function wordsWidth(ctx, words, size) {
+  ctx.font = `${size}px ${EXPORT_FONT}`;
+  const space = ctx.measureText(' ').width;
+  return words.reduce((width, word, index) => {
+    ctx.font = wordFont(word, size);
+    return width + (index ? space : 0) + ctx.measureText(word.text).width;
+  }, 0);
+}
+
+// lines of words no wider than maxWidth, breaking between words
+function wrapWordsToWidth(ctx, words, maxWidth, size) {
+  const lines = [];
+  for (const word of words) {
+    const line = lines[lines.length - 1];
+    if (line && wordsWidth(ctx, [...line, word], size) <= maxWidth) line.push(word);
+    else lines.push([word]);
+  }
+  return lines;
+}
+
+// draws a line of words from x along the baseline at y, each in its own weight
+function drawWords(ctx, words, x, y, size) {
+  ctx.font = `${size}px ${EXPORT_FONT}`;
+  const space = ctx.measureText(' ').width;
+  let cursor = x;
+  for (const word of words) {
+    ctx.font = wordFont(word, size);
+    ctx.fillText(word.text, cursor, y);
+    cursor += ctx.measureText(word.text).width + space;
+  }
+  ctx.font = `${size}px ${EXPORT_FONT}`;
+}
+
 // the largest font size from size down to minSize that fits the text in maxWidth
 function fitFontSize(ctx, text, maxWidth, size, minSize, weight = '', font = EXPORT_FONT) {
   let fitted = size;
@@ -1783,25 +1852,36 @@ function exportStatsContent(current) {
   const lines = exportSummary(current);
   return {
     leadLine: lines[0] || '',
-    bodyLines: wrapExportLines(lines.slice(1), 38),
+    bodyLines: lines.slice(1),
     landMixRows: exportLandMixRows(current),
   };
 }
 
-// the selection's name is in the map's title, so the card opens with its coverage line
-function layoutStatsPanel({ width, leadLine, bodyLines, landMixRows, chartHeight }) {
-  const padX = 16;
-  const padY = 16;
-  const leadSize = 16;
-  const bodySize = 14;
-  const lineGap = 4;
+// the selection's name is in the map's title, so the card opens with its coverage line; its text
+// runs larger than the legend's so the numbers read at a glance, wrapped on measured widths
+function layoutStatsPanel(ctx, { width, leadLine: lead, bodyLines: body, landMixRows, chartHeight }) {
+  const padX = 18;
+  const padY = 18;
+  const leadSize = 24;
+  const bodySize = 21;
+  const lineGap = 5;
+  const swatchSize = 16;
+  const textWidth = width - padX * 2;
 
-  // wrap land labels with the same width used when drawing the stats panel
+  ctx.save();
+  ctx.font = `600 ${leadSize}px ${EXPORT_FONT}`;
+  const leadLines = lead ? wrapToWidth(ctx, lead, textWidth) : [];
+  ctx.font = `${bodySize}px ${EXPORT_FONT}`;
+  const bodyLines = body.flatMap((line) => wrapWordsToWidth(ctx, figureWords(line), textWidth, bodySize));
+  // land labels sit beside their swatch, so they wrap in the narrower column
   const landLines = landMixRows.map((row) =>
-    wrapExportLines([`${formatPercent(row.percentage)}% ${row.label}`], 38));
+    wrapToWidth(ctx, `${formatPercent(row.percentage)}% ${row.label}`, textWidth - swatchSize - 8));
+  ctx.restore();
+
   // compute card height from the exact rows the draw pass will paint
   let contentHeight = padY + 4;
-  if (leadLine) contentHeight += leadSize + lineGap;
+  contentHeight += leadLines.length * (leadSize + lineGap);
+  if (leadLines.length) contentHeight += 2;
   contentHeight += bodyLines.length * (bodySize + lineGap);
   if (chartHeight) contentHeight += chartHeight + 12;
   if (landLines.length) {
@@ -1815,8 +1895,10 @@ function layoutStatsPanel({ width, leadLine, bodyLines, landMixRows, chartHeight
     height: contentHeight,
     padX,
     padY,
-    leadLine,
+    leadLines,
     bodyLines,
+    swatchSize,
+    lineGap,
     landMixRows,
     landLines,
     chartHeight,
@@ -2054,18 +2136,19 @@ function drawStatsOverlay(ctx, x, y, layout, chartImage) {
   });
 
   let textY = y + layout.padY + layout.leadSize;
-  if (layout.leadLine) {
-    ctx.fillStyle = '#fff';
-    ctx.font = `600 ${layout.leadSize}px ${EXPORT_FONT}`;
-    ctx.fillText(layout.leadLine, x + layout.padX, textY);
-    textY += layout.leadSize + 6;
-  }
+  ctx.fillStyle = '#fff';
+  ctx.font = `600 ${layout.leadSize}px ${EXPORT_FONT}`;
+  layout.leadLines.forEach((line) => {
+    ctx.fillText(line, x + layout.padX, textY);
+    textY += layout.leadSize + layout.lineGap;
+  });
+  if (layout.leadLines.length) textY += 2;
 
   ctx.font = `${layout.bodySize}px ${EXPORT_FONT}`;
   ctx.fillStyle = '#e8e8e8';
   layout.bodyLines.forEach((line) => {
-    ctx.fillText(line, x + layout.padX, textY);
-    textY += layout.bodySize + 4;
+    drawWords(ctx, line, x + layout.padX, textY, layout.bodySize);
+    textY += layout.bodySize + layout.lineGap;
   });
 
   if (layout.chartHeight && chartImage) {
@@ -2087,15 +2170,15 @@ function drawStatsOverlay(ctx, x, y, layout, chartImage) {
     textY += 14;
     layout.landMixRows.forEach((row, index) => {
       const swatchX = x + layout.padX;
-      const swatchY = textY - 9;
+      const swatchY = textY - layout.swatchSize + 1;
       ctx.fillStyle = landMixColor(row.label, index);
-      ctx.fillRect(swatchX, swatchY, 12, 12);
+      ctx.fillRect(swatchX, swatchY, layout.swatchSize, layout.swatchSize);
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-      ctx.strokeRect(swatchX, swatchY, 12, 12);
+      ctx.strokeRect(swatchX, swatchY, layout.swatchSize, layout.swatchSize);
       ctx.fillStyle = '#fff';
       ctx.font = `${layout.bodySize}px ${EXPORT_FONT}`;
       layout.landLines[index].forEach((line) => {
-        ctx.fillText(line, swatchX + 20, textY);
+        ctx.fillText(line, swatchX + layout.swatchSize + 8, textY);
         textY += layout.bodySize + 6;
       });
     });
