@@ -78,6 +78,11 @@ assert.deepEqual(parseCoordinate('40.71, -74.01'), { lat: 40.71, lng: -74.01 });
 assert.deepEqual(parseCoordinate('45.52°S 122.68°W'), { lat: -45.52, lng: -122.68 });
 assert.deepEqual(parseCoordinate('0, 0'), { lat: 0, lng: 0 });
 
+// a hemisphere letter glued to one number belongs to it, even when both fit as latitudes
+assert.deepEqual(parseCoordinate('40.71N 74.01'), { lat: 40.71, lng: -74.01 });
+assert.deepEqual(parseCoordinate('40.71°N 74.01°'), { lat: 40.71, lng: -74.01 });
+assert.deepEqual(parseCoordinate('40.71 W74.01'), { lat: 40.71, lng: -74.01 });
+
 // invalid, ambiguous, and plain place-name queries are rejected
 for (const input of [
   '',

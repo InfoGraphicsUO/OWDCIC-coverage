@@ -47,13 +47,18 @@ function hide() {
 
 function refresh(button, text = null, preferredSide = null) {
   // detached anchors have no useful viewport position
-  if (!tooltip || !button || !button.isConnected) return;
+  if (!tooltip || !button) return;
+  const buttonRect = button.getBoundingClientRect();
+  // an anchor hidden by css (e.g. the phone layout) has an empty rect, so drop its message
+  if (!button.isConnected || (buttonRect.width === 0 && buttonRect.height === 0)) {
+    if (button === activeButton) hide();
+    return;
+  }
   activeButton = button;
   activeText = text;
   activeSide = preferredSide;
   tooltip.textContent = text ?? button.dataset.tooltip ?? '';
   tooltip.hidden = false;
-  const buttonRect = button.getBoundingClientRect();
 
   let side = preferredSide;
   let availableWidth;
@@ -120,6 +125,12 @@ function attachGlobalListeners() {
     // escape dismisses without changing focus
     if (event.key === 'Escape' && activeButton) hide();
   });
+  // follow anchors moved by css transitions, like the controls sliding with the sidebar
+  document.addEventListener?.('transitionend', (event) => {
+    if (activeButton && event.target instanceof Element && event.target.contains(activeButton)) {
+      refresh(activeButton, activeText, activeSide);
+    }
+  }, true);
 }
 
 // delegated pointer and focus handlers cover current and future triggers
@@ -134,7 +145,7 @@ function bindRoot(root) {
     // movement between the icon and button contents is still inside one trigger
     if (!button || button.contains(event.relatedTarget)) return;
     // retain the message while keyboard focus or the pointer still owns the trigger
-    if (!button.matches(':hover, :focus')) hide();
+    if (button === activeButton && !button.matches(':hover, :focus')) hide();
   });
 
   root.addEventListener('focusin', (event) => {
@@ -146,7 +157,7 @@ function bindRoot(root) {
     const button = buttonFrom(event.target);
     if (!button || button.contains(event.relatedTarget)) return;
     // a pointer hover can outlive keyboard focus
-    if (!button.matches(':hover')) hide();
+    if (button === activeButton && !button.matches(':hover')) hide();
   });
 
   // scroll does not bubble, and the list holding the root may scroll rather than the root, so
@@ -157,7 +168,10 @@ function bindRoot(root) {
 }
 
 const api = {
-  hide,
+  // info-button callers only clear their own hover messages, never an explicit notice
+  hide() {
+    if (activeText == null) hide();
+  },
   isFor(element) {
     // containers hold child triggers, so hiding a container also clears a child tooltip
     return activeButton != null && element.contains(activeButton);

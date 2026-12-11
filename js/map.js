@@ -588,11 +588,8 @@ function initLocationSearch(map) {
     coordMarker = null;
   };
 
-  let outsideNoticeActive = false;
-
   const setOutsideNotice = (visible) => {
-    outsideNoticeActive = visible && container.classList.contains('is-expanded');
-    if (outsideNoticeActive) {
+    if (visible && container.classList.contains('is-expanded')) {
       showTooltipFor(container, 'Outside the coverage area', 'bottom');
     } else {
       hideTooltip(container);
@@ -606,13 +603,6 @@ function initLocationSearch(map) {
     if (expanded) container.querySelector('input')?.focus();
     else setOutsideNotice(false);
   };
-
-  // re-center the tooltip if it opened while the search box was still expanding
-  container.addEventListener('transitionend', (event) => {
-    if (event.propertyName === 'width' && outsideNoticeActive) {
-      showTooltipFor(container, 'Outside the coverage area', 'bottom');
-    }
-  });
 
   close.addEventListener('click', () => {
     searchBox.value = '';
@@ -639,6 +629,7 @@ function initLocationSearch(map) {
     onRemove: () => {
       clearCoordMarker();
       setOutsideNotice(false);
+      window.removeEventListener(SEARCH_COORD_STATUS_EVENT, onCoordStatus);
       container.remove();
     },
   }, 'top-left');
@@ -654,9 +645,8 @@ function initLocationSearch(map) {
     clearCoordMarker();
   });
 
-  window.addEventListener(SEARCH_COORD_STATUS_EVENT, (event) => {
-    setOutsideNotice(Boolean(event.detail?.outside));
-  });
+  const onCoordStatus = (event) => setOutsideNotice(Boolean(event.detail?.outside));
+  window.addEventListener(SEARCH_COORD_STATUS_EVENT, onCoordStatus);
 
   searchBox.addEventListener('retrieve', (event) => {
     setExpanded(false);

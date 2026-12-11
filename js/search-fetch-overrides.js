@@ -190,10 +190,14 @@ function splitWithoutComma(text) {
   if (hemiIndices.length === 1) {
     const idx = hemiIndices[0];
     if (idx > 0 && idx < text.length - 1) {
-      return [
-        [text.slice(0, idx + 1), text.slice(idx + 1)],
-        [text.slice(0, idx), text.slice(idx)],
-      ];
+      // a letter glued to one side and spaced from the other belongs to the glued side
+      const spaceBefore = /\s/.test(text[idx - 1]);
+      const spaceAfter = /\s/.test(text[idx + 1]);
+      const after = [text.slice(0, idx + 1), text.slice(idx + 1)];
+      const before = [text.slice(0, idx), text.slice(idx)];
+      if (!spaceBefore && spaceAfter) return [after];
+      if (spaceBefore && !spaceAfter) return [before];
+      return [after, before];
     }
   }
 
