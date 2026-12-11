@@ -1187,7 +1187,12 @@ async function drawExportOverlays(ctx, width, height, { assets, legendItems, bas
     bottom: (y + layout.height) * EXPORT_CARD_SCALE / frameHeight,
   });
   return {
-    cards: [cardBox(legendX, legendY, legendLayout), cardBox(statsX, statsY, statsLayout)],
+    cards: [
+      // the title's box reaches its descenders, which hang below its last baseline
+      cardBox(cardMargin, cardMargin, { ...titleLayout, height: titleLayout.height + titleLayout.fontSize * 0.25 }),
+      cardBox(legendX, legendY, legendLayout),
+      cardBox(statsX, statsY, statsLayout),
+    ],
     margins: {
       top: EXPORT_MARGIN / frameHeight,
       right: EXPORT_MARGIN / frameWidth,
@@ -1816,8 +1821,9 @@ function layoutTitle(ctx, name, maxWidth) {
   }
   // capital height places the text so its top sits on the card margin
   const capHeight = ctx.measureText('H').actualBoundingBoxAscent || fontSize * 0.72;
+  const width = Math.max(0, ...lines.map((line) => ctx.measureText(line).width));
   ctx.restore();
-  return { height: capHeight + (lines.length - 1) * lineHeight, capHeight, fontSize, lineHeight, lines };
+  return { height: capHeight + (lines.length - 1) * lineHeight, width, capHeight, fontSize, lineHeight, lines };
 }
 
 // the title sits straight on the map, with a dark halo so it reads over any basemap

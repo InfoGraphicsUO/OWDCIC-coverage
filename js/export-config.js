@@ -283,9 +283,9 @@ export function openExportConfig({
     });
   }
 
-  // fits the selection in the frame, inside the export's margins and clear of its cards; each card
-  // can be cleared by keeping the selection above it or beside it, so every mix is tried and the
-  // closest view wins
+  // fits the selection in the frame, inside the export's margins and clear of its cards and title;
+  // each can be cleared by keeping the selection above or below it or beside it, so every mix is
+  // tried and the closest view wins
   async function frameSelection({ cards: cardBoxes = [], margins = {} }) {
     // the frame is measured once the dialog has finished sliding in
     await Promise.all(dialog.getAnimations().map((animation) => animation.finished.catch(() => {})));
@@ -313,7 +313,12 @@ export function openExportConfig({
       const padding = { ...base };
       cardBoxes.forEach((card, index) => {
         if (mask & (1 << index)) {
-          padding.bottom = Math.max(padding.bottom, edges.bottom + (1 - card.top) * box.height + FIT_GAP);
+          // a card in the bottom half is cleared from above, one in the top half (the title) from below
+          if (card.top + card.bottom > 1) {
+            padding.bottom = Math.max(padding.bottom, edges.bottom + (1 - card.top) * box.height + FIT_GAP);
+          } else {
+            padding.top = Math.max(padding.top, edges.top + card.bottom * box.height + FIT_GAP);
+          }
         } else if (card.left + card.right < 1) {
           padding.left = Math.max(padding.left, edges.left + card.right * box.width + FIT_GAP);
         } else {
