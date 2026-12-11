@@ -184,7 +184,7 @@
 /* "All" options open the full summary report, so they stand out with a PDF icon */
 .filter-panel__item--report {
     justify-content: flex-start;
-    font-weight: 800;
+    font-weight: 700;
 }
 
 .filter-panel__group .filter-panel__item--report { font-weight: 800; }
