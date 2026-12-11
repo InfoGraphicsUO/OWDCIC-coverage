@@ -1,6 +1,8 @@
 import { restoreMarkerIcons } from './marker-icons.js';
 import { registerOutsideHatch } from './states-highlight.js';
 import { REGION_DATA_BOUNDS } from './config.js';
+import { hideTooltip, showTooltipFor } from './info-tooltip.js';
+import { COORD_ID_PREFIX, SEARCH_COORD_STATUS_EVENT } from './search-fetch-overrides.js';
 import { bindSettingsButton, onSettingChange, SETTINGS_ENABLED } from './settings.js';
 import { SHEET_CHANGE_EVENT, bindResultsSheet, isPhoneLayout, sheetHeight } from './bottom-sheet.js';
 
@@ -533,6 +535,8 @@ function initLocationSearch(map) {
     bbox: REGION_DATA_BOUNDS.flat(),
   };
   searchBox.marker = false;
+  // our retrieve listener handles camera moves with panel padding and reduced motion
+  searchBox.componentOptions = { flyTo: false };
   searchBox.mapboxgl = mapboxgl;
   searchBox.theme = {
     variables: {
@@ -577,36 +581,87 @@ function initLocationSearch(map) {
   const close = iconButton('location-search__close', 'Clear and close search', 'fa-xmark');
   close.tabIndex = -1;
 
+  let coordMarker = null;
+
+  const clearCoordMarker = () => {
+    coordMarker?.remove();
+    coordMarker = null;
+  };
+
+  const setOutsideNotice = (visible) => {
+    if (visible && container.classList.contains('is-expanded')) {
+      showTooltipFor(container, 'Outside the coverage area', 'bottom');
+    } else {
+      hideTooltip(container);
+    }
+  };
+
   const setExpanded = (expanded) => {
     container.classList.toggle('is-expanded', expanded);
     button.setAttribute('aria-expanded', String(expanded));
     close.tabIndex = expanded ? 0 : -1;
     if (expanded) container.querySelector('input')?.focus();
+    else setOutsideNotice(false);
   };
 
   close.addEventListener('click', () => {
     searchBox.value = '';
+    clearCoordMarker();
     setExpanded(false);
     button.focus();
   });
 
   button.addEventListener('click', () => {
-    setExpanded(!container.classList.contains('is-expanded'));
+    const expanding = !container.classList.contains('is-expanded');
+    if (!expanding) clearCoordMarker();
+    setExpanded(expanding);
   });
   container.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') setExpanded(false);
+    if (event.key === 'Escape') {
+      clearCoordMarker();
+      setExpanded(false);
+    }
   });
 
   container.append(searchBox.onAdd(map), button, close);
-  map.addControl({ onAdd: () => container, onRemove: () => container.remove() }, 'top-left');
+  map.addControl({
+    onAdd: () => container,
+    onRemove: () => {
+      clearCoordMarker();
+      setOutsideNotice(false);
+      window.removeEventListener(SEARCH_COORD_STATUS_EVENT, onCoordStatus);
+      container.remove();
+    },
+  }, 'top-left');
+
+  // hide the outside-area message as soon as the input changes or clears
+  container.addEventListener('input', () => {
+    setOutsideNotice(false);
+    const input = container.querySelector('input');
+    if (input && !input.value.trim()) clearCoordMarker();
+  });
+  searchBox.addEventListener('clear', () => {
+    setOutsideNotice(false);
+    clearCoordMarker();
+  });
+
+  const onCoordStatus = (event) => setOutsideNotice(Boolean(event.detail?.outside));
+  window.addEventListener(SEARCH_COORD_STATUS_EVENT, onCoordStatus);
 
   searchBox.addEventListener('retrieve', (event) => {
     setExpanded(false);
+    clearCoordMarker();
     const feature = event.detail?.features?.[0];
     if (!feature) return;
-    const [west, south, east, north] = feature.properties?.bbox ?? [];
     const options = { padding: mapPanelPadding(map), duration: motionDuration(700) };
 
+    if (feature.properties?.mapbox_id?.startsWith(COORD_ID_PREFIX)) {
+      map.easeTo({ ...options, center: feature.geometry.coordinates, zoom: 13 });
+      coordMarker = new mapboxgl.Marker().setLngLat(feature.geometry.coordinates).addTo(map);
+      return;
+    }
+
+    const [west, south, east, north] = feature.properties?.bbox ?? [];
     if (west === undefined) {
       map.easeTo({ ...options, center: feature.geometry.coordinates, zoom: 9 });
     } else {
