@@ -63,20 +63,12 @@ export function initFilterPanel({
   backButton.setAttribute('aria-label', 'Back to coverage types');
   backButton.innerHTML = '<i class="fa-solid fa-arrow-left" aria-hidden="true"></i><span>Back</span>';
 
-  // mockup for #333: ?back=top puts the back button above the heading,
-  // otherwise it sits between the search and the list
-  const backAboveHeading = new URLSearchParams(window.location.search).get('back') === 'top';
-
   const title = document.createElement('h2');
   title.className = 'control-menu__title filter-panel__title';
   title.textContent = 'Coverage report by...';
 
-  if (backAboveHeading) {
-    header.classList.add('filter-panel__header--stacked');
-    header.append(backButton, title);
-  } else {
-    header.append(title);
-  }
+  // the back button sits above the heading so the heading does not read as its label
+  header.append(backButton, title);
 
   const status = document.createElement('p');
   status.className = 'filter-panel__status';
@@ -97,8 +89,7 @@ export function initFilterPanel({
   optionView.hidden = true;
   const optionSearch = makeSearch(ALL_REPORTS_SEARCH, 'filter-option-search');
   const optionList = makeList('filter-option-list', 'Coverage options');
-  if (backAboveHeading) optionView.append(optionSearch.wrapper, optionList);
-  else optionView.append(optionSearch.wrapper, backButton, optionList);
+  optionView.append(optionSearch.wrapper, optionList);
   const viewFade = createPanelFade([categoryView, optionView]);
 
   // the option row the map is previewing, so repeat events do not restart its glow

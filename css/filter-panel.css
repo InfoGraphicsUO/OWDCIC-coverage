@@ -11,8 +11,8 @@
 .filter-panel__header {
     display: flex;
     grid-area: 1 / 1;
-    align-items: center;
-    gap: 8px;
+    flex-direction: column;
+    align-items: stretch;
     box-sizing: border-box;
     padding: 0 16px;
 }
@@ -30,7 +30,7 @@
     align-self: flex-start;
     align-items: center;
     gap: 6px;
-    margin: 0 16px 6px;
+    margin: 12px 0 0;
     padding: 2px 0;
     color: var(--control-chrome-muted);
     background: transparent;
@@ -40,18 +40,7 @@
     font: 600 14px/1.2 "Clarity City", "Segoe UI", sans-serif;
 }
 
-/* back button above the heading: the header stacks instead of sitting in a row */
-.filter-panel__header--stacked {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0;
-}
-
-.filter-panel__header--stacked .filter-panel__back {
-    margin: 12px 0 0;
-}
-
-.filter-panel__header--stacked .filter-panel__back.is-visible + .filter-panel__title {
+.filter-panel__back.is-visible + .filter-panel__title {
     padding-top: 4px;
 }
 
