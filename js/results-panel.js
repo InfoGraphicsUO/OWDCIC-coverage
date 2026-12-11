@@ -977,9 +977,8 @@ const EXPORT_LEGEND_COMPANION_GAP = 0;
 const EXPORT_LEGEND_LABEL_CHARS = 30;
 const EXPORT_LEGEND_LINE_HEIGHT = 18;
 const EXPORT_PANEL_FILL = 'rgba(47, 46, 46, 0.9)';
-// the title matches the site banner: heading font, with a lighter, smaller region after it
+// the export's title follows the selection's name, as in "Mt. Hood National Forest Fire Camera Coverage"
 const EXPORT_TITLE = 'Fire Camera Coverage';
-const EXPORT_TITLE_REGION = 'OR/WA';
 
 // fallback visuals for integrations that provide labels without DOM swatches
 const EXPORT_LEGEND_VISUALS = Object.freeze({
@@ -1145,13 +1144,13 @@ async function drawExportOverlays(ctx, width, height, { assets, legendItems, bas
   const statsContent = exportStatsContent(current);
   const statsLayout = layoutStatsPanel({
     width: EXPORT_STATS_WIDTH,
-    title,
     ...statsContent,
     chartHeight: chartImage ? 180 : 0,
   });
 
   const legendLayout = layoutLegendPanel({ width: EXPORT_LEGEND_WIDTH, rows: legendRows });
-  const titleLayout = layoutTitle(ctx);
+  // a long selection name wraps before it reaches the results card's column
+  const titleLayout = layoutTitle(ctx, title, (frameWidth - EXPORT_STATS_WIDTH * EXPORT_CARD_SCALE) / EXPORT_CARD_SCALE - EXPORT_MARGIN * 3);
   // logos are centered on the attribution line, so they reach higher than its text
   const footerHeight = Math.max(18, EXPORT_LOGO_TEXT_OFFSET + EXPORT_LOGO_HEIGHT / 2);
   const stackGap = 12;
@@ -1716,36 +1715,39 @@ function exportMapSource(image, mapCanvas, crop) {
   return width > 1 && height > 1 ? { x, y, width, height } : full;
 }
 
-function layoutTitle(ctx) {
+function layoutTitle(ctx, name, maxWidth) {
   const fontSize = 30;
-  const regionSize = Math.round(fontSize * 0.7);
-  const regionGap = Math.round(fontSize * 0.2);
+  const lineHeight = Math.round(fontSize * 1.15);
+  const text = [name?.trim(), EXPORT_TITLE].filter(Boolean).join(' ');
   ctx.save();
   ctx.font = `400 ${fontSize}px ${EXPORT_HEADING_FONT}`;
-  const titleWidth = ctx.measureText(EXPORT_TITLE).width;
+  const lines = [];
+  for (const word of text.split(/\s+/)) {
+    const line = lines.length ? `${lines[lines.length - 1]} ${word}` : word;
+    if (lines.length && ctx.measureText(line).width <= maxWidth) lines[lines.length - 1] = line;
+    else lines.push(word);
+  }
   // capital height places the text so its top sits on the card margin
   const capHeight = ctx.measureText('H').actualBoundingBoxAscent || fontSize * 0.72;
   ctx.restore();
-  return { height: capHeight, capHeight, fontSize, regionSize, regionX: titleWidth + regionGap };
+  return { height: capHeight + (lines.length - 1) * lineHeight, capHeight, fontSize, lineHeight, lines };
 }
 
 // the title sits straight on the map, with a dark halo so it reads over any basemap
 function drawTitle(ctx, x, y, layout) {
-  const baseline = y + layout.capHeight;
   ctx.save();
+  ctx.font = `400 ${layout.fontSize}px ${EXPORT_HEADING_FONT}`;
   ctx.lineJoin = 'round';
+  ctx.lineWidth = 5;
   ctx.strokeStyle = 'rgba(0, 0, 0, 0.75)';
   ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
   ctx.shadowBlur = 8;
-  ctx.lineWidth = 5;
   ctx.fillStyle = '#fff';
-  const drawPart = (text, textX, font) => {
-    ctx.font = font;
-    ctx.strokeText(text, textX, baseline);
-    ctx.fillText(text, textX, baseline);
-  };
-  drawPart(EXPORT_TITLE, x, `400 ${layout.fontSize}px ${EXPORT_HEADING_FONT}`);
-  drawPart(EXPORT_TITLE_REGION, x + layout.regionX, `300 ${layout.regionSize}px ${EXPORT_HEADING_FONT}`);
+  layout.lines.forEach((line, index) => {
+    const baseline = y + layout.capHeight + index * layout.lineHeight;
+    ctx.strokeText(line, x, baseline);
+    ctx.fillText(line, x, baseline);
+  });
   ctx.restore();
 }
 
@@ -1786,20 +1788,19 @@ function exportStatsContent(current) {
   };
 }
 
-function layoutStatsPanel({ width, title, leadLine, bodyLines, landMixRows, chartHeight }) {
+// the selection's name is in the map's title, so the card opens with its coverage line
+function layoutStatsPanel({ width, leadLine, bodyLines, landMixRows, chartHeight }) {
   const padX = 16;
   const padY = 16;
-  const titleSize = 18;
   const leadSize = 16;
   const bodySize = 14;
   const lineGap = 4;
-  const titleLines = wrapExportLines([title], 30);
 
   // wrap land labels with the same width used when drawing the stats panel
   const landLines = landMixRows.map((row) =>
     wrapExportLines([`${formatPercent(row.percentage)}% ${row.label}`], 38));
   // compute card height from the exact rows the draw pass will paint
-  let contentHeight = padY + titleLines.length * (titleSize + 4) + 8;
+  let contentHeight = padY + 4;
   if (leadLine) contentHeight += leadSize + lineGap;
   contentHeight += bodyLines.length * (bodySize + lineGap);
   if (chartHeight) contentHeight += chartHeight + 12;
@@ -1814,13 +1815,11 @@ function layoutStatsPanel({ width, title, leadLine, bodyLines, landMixRows, char
     height: contentHeight,
     padX,
     padY,
-    titleLines,
     leadLine,
     bodyLines,
     landMixRows,
     landLines,
     chartHeight,
-    titleSize,
     leadSize,
     bodySize,
   };
@@ -2054,15 +2053,7 @@ function drawStatsOverlay(ctx, x, y, layout, chartImage) {
     shadow: true,
   });
 
-  let textY = y + layout.padY + layout.titleSize;
-  ctx.fillStyle = '#fff';
-  ctx.font = `600 ${layout.titleSize}px ${EXPORT_HEADING_FONT}`;
-  layout.titleLines.forEach((line) => {
-    ctx.fillText(line, x + layout.padX, textY);
-    textY += layout.titleSize + 4;
-  });
-
-  textY += 4;
+  let textY = y + layout.padY + layout.leadSize;
   if (layout.leadLine) {
     ctx.fillStyle = '#fff';
     ctx.font = `600 ${layout.leadSize}px ${EXPORT_FONT}`;
