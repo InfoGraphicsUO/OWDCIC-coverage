@@ -991,7 +991,7 @@ const EXPORT_LEGEND_VISUALS = Object.freeze({
   'National forests': { type: 'swatch', style: 'outline', color: '#3b7d4f' },
   'DOI lands': { type: 'swatch', style: 'fill', color: '#f6d94a' },
   'State lands': { type: 'swatch', style: 'outline', color: '#348bb0' },
-  'OR Burn probability (QWRA)': { type: 'swatch', style: 'burn-probability' },
+  'Burn probability (QWRA)': { type: 'swatch', style: 'burn-probability' },
   'Transmission lines': { type: 'swatch', style: 'line', color: '#c2188f' },
   'Current fires (NIFC)': { type: 'icon', src: 'img/fire-marker.svg' },
   'Prescribed fires (Watch Duty)': { type: 'icon', src: 'img/prescribed-marker.svg' },

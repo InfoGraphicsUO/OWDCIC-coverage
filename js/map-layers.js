@@ -932,11 +932,8 @@ function addContextLayers(map) {
   // overlays start hidden so the legend controls the first visible map
   map.addSource(LAYER_IDS.burnProbabilitySource, {
     type: 'raster',
-    tiles: [DATA_URLS.burnProbabilityTiles],
-    tileSize: 256,
-    minzoom: 6,
-    maxzoom: 16,
-    bounds: [-124.85, 41.9, -116.4, 46.35],
+    url: DATA_URLS.burnProbability,
+    tileSize: 512,
   });
   map.addLayer({
     id: LAYER_IDS.burnProbability,
@@ -1087,25 +1084,11 @@ function loadLayerWhenChecked(map, label, sourceId, { preload = false }, loader)
   ));
 }
 
-// QWRA tiles encode pre-classed colors rather than raw probability values
-// blue below ~0.196 maps red through dark brown classes (>= 0.002154)
+// the tileset carries the QWRA class colors, so the layer only sets opacity
 function burnProbabilityPaint() {
   return {
     'raster-opacity': 0.72,
     'raster-resampling': 'nearest',
-    'raster-color-mix': [0, 0, 1, 0],
-    'raster-color-range': [0, 1],
-    'raster-color': [
-      'step',
-      // byte classes are normalized to the raster-value range from 0 to 1
-      ['raster-value'],
-      'rgb(89, 25, 0)',
-      13 / 255, 'rgb(128, 0, 38)',
-      27 / 255, 'rgb(227, 26, 28)',
-      33 / 255, 'rgb(189, 0, 38)',
-      40 / 255, 'rgb(252, 78, 42)',
-      50 / 255, 'rgba(0, 0, 0, 0)',
-    ],
   };
 }
 
@@ -3605,7 +3588,7 @@ function legendItems() {
       swatchBorder: false,
       swatchClass: 'legend-swatch--burn-probability',
       visible: false,
-      infoText: `Annual burn probability from the 2023 Pacific Northwest QWRA. Values below ${BURN_PROBABILITY_MIN} are hidden.`,
+      infoText: `Annual burn probability from the 2025 Pacific Northwest QWRA. Values below ${BURN_PROBABILITY_MIN} are hidden.`,
       layerIds: [LAYER_IDS.burnProbability],
     },
     {

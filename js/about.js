@@ -74,8 +74,8 @@ const DATA_SOURCE_GROUPS = Object.freeze([
         ['WFIGS incident locations', 'https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Incident_Locations/FeatureServer/0']],
       ['Watch Duty. Prescribed Fires. Updated live.',
         [SERVICE, 'https://services5.arcgis.com/VNhSlpl1umSknM3q/arcgis/rest/services/Watch_Duty_Prescribed_Fires/FeatureServer/0']],
-      ['Pacific Northwest Quantitative Wildfire Risk Assessment. Annual burn probability.',
-        [SERVICE, 'https://tiles.arcgis.com/tiles/CD5mKowwN6nIaqd8/arcgis/rest/services/project_wre_bp_tile_package/MapServer']],
+      ['Pacific Northwest Quantitative Wildfire Risk Assessment 2025 (NWCC). Annual burn probability.',
+        [SERVICE, 'https://imagery.geoplatform.gov/iipp/rest/services/Fire_Aviation/USFS_NWCC_PNW_30m_2025_BurnProbability/ImageServer']],
     ],
   }),
   Object.freeze({
