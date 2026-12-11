@@ -27,18 +27,32 @@
 .filter-panel__back {
     display: none;
     flex: 0 0 auto;
+    align-self: flex-start;
     align-items: center;
-    justify-content: center;
-    width: 34px;
-    height: 34px;
-    padding: 0;
-    color: inherit;
+    gap: 6px;
+    margin: 0 16px 6px;
+    padding: 2px 0;
+    color: var(--control-chrome-muted);
     background: transparent;
     border: 0;
     border-radius: var(--ui-radius-sm);
     cursor: pointer;
-    font-size: 18px;
-    line-height: 1;
+    font: 600 14px/1.2 "Clarity City", "Segoe UI", sans-serif;
+}
+
+/* back button above the heading: the header stacks instead of sitting in a row */
+.filter-panel__header--stacked {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+}
+
+.filter-panel__header--stacked .filter-panel__back {
+    margin: 12px 0 0;
+}
+
+.filter-panel__header--stacked .filter-panel__back.is-visible + .filter-panel__title {
+    padding-top: 4px;
 }
 
 .filter-panel__back.is-visible { display: inline-flex; }

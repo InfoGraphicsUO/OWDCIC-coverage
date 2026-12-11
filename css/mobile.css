@@ -190,9 +190,8 @@
     }
 
     .filter-panel__back {
-        width: 44px;
-        height: 44px;
-        margin-left: -10px;
+        min-height: 44px;
+        font-size: 15px;
     }
 
     /* tab bar: flat tabs on the banner grey; the open one is yellow with the sidebar's
