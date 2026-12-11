@@ -652,6 +652,12 @@ const CAMERA_MARKER_SIZES = [
 
 // a hovered camera row glows its marker; the glow is this wide around a full-size marker
 const CAMERA_GLOW_SIZE = 64;
+
+// the glow's scale for a marker of this size; it shrinks faster than the marker, so zoomed
+// out, where markers crowd together, a smaller share of the halo spills onto its neighbours
+function cameraGlowScale(size) {
+  return (size / CAMERA_MARKER_SIZE) ** 2;
+}
 const CAMERA_GLOW_FADE_MS = 600;
 const NO_CAMERA_GLOW = '__none__';
 
@@ -2624,14 +2630,16 @@ async function addCameraLayers(map) {
       filter: cameraGlowFilter(NO_CAMERA_GLOW),
       layout: {
         ...markerLayout(glowId),
-        // one image scales with the marker, and icon-size scales the offset with it
-        'icon-size': cameraZoomStep((size) => size / CAMERA_MARKER_SIZE),
-        'icon-offset': [
+        // one image scales with the marker, and icon-size scales the offset with it, so the
+        // offset is divided back out to land on the marker's own shrunken offset
+        'icon-size': cameraZoomStep(cameraGlowScale),
+        'icon-offset': cameraZoomStep((size) => [
           'case',
           ['==', ['get', 'sharesAlertWestSite'], true],
-          ['literal', sharedSiteIconOffset],
+          ['literal', sharedSiteIconOffset.map((offset) =>
+            Math.round((offset * size) / CAMERA_MARKER_SIZE) / cameraGlowScale(size))],
           ['literal', [0, 0]],
-        ],
+        ]),
       },
       paint: { 'icon-opacity-transition': { duration: glowFadeMs, delay: 0 } },
     }, CAMERA_LAYER_IDS[0]);
