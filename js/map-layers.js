@@ -692,12 +692,34 @@ const resultsControl = initResultsPanel({
   getBasemap,
   getMapCanvas: () => activeMap?.getCanvas(),
   // set layers and frame the map before it's exported
-  configureMapExport: ({ selection, ...options }) => openExportConfig({
-    map: activeMap,
-    outsideMask: outsideMaskControl(activeMap, selection),
-    basemap: { get: getBasemap, set: setBasemap },
-    ...options,
-  }),
+  configureMapExport: ({ selection, ...options }) => {
+    // the framed map is what the export captures, so private sites lose their slash until it's drawn
+    const map = activeMap;
+    showPrivateCameraMarkers(map, false);
+    const framing = openExportConfig({
+      map,
+      outsideMask: outsideMaskControl(map, selection),
+      basemap: { get: getBasemap, set: setBasemap },
+      ...options,
+    });
+    const restore = () => showPrivateCameraMarkers(map, true);
+    return {
+      ...framing,
+      done: framing.done.then((result) => {
+        if (!result) {
+          restore();
+          return result;
+        }
+        return {
+          ...result,
+          finish: () => {
+            result.finish?.();
+            restore();
+          },
+        };
+      }),
+    };
+  },
   getLegendItems: () => [...document.querySelectorAll('#legend .legend-row')]
     .filter((row) => row.querySelector('input[type="checkbox"]')?.checked)
     .filter((row) => !row.hidden && !row.closest('.legend-group[hidden]'))
@@ -2574,6 +2596,24 @@ async function loadAlertWestCameras() {
 }
 
 // picks a per-size value for the camera marker size at the current zoom
+// private sites draw slashed unless showPrivate is off, as in exports, where they draw like any other camera
+function cameraIconImage({ iconId, privateIconId }, showPrivate = true) {
+  return cameraZoomStep((size) =>
+    privateIconId && showPrivate
+      ? ['case', ['==', ['get', 'outsideApi'], true], sizedIconId(privateIconId, size), sizedIconId(iconId, size)]
+      : sizedIconId(iconId, size)
+  );
+}
+
+// the slash means no public feed, which a static export has no use for
+function showPrivateCameraMarkers(map, shown) {
+  for (const provider of CAMERA_PROVIDERS) {
+    if (provider.privateIconId && map?.getLayer(provider.cameraLayerId)) {
+      map.setLayoutProperty(provider.cameraLayerId, 'icon-image', cameraIconImage(provider, shown));
+    }
+  }
+}
+
 function cameraZoomStep(valueForSize) {
   return sizeStep(['zoom'], CAMERA_MARKER_SIZES, valueForSize);
 }
@@ -2603,7 +2643,7 @@ async function addCameraLayers(map) {
   const glowFadeMs = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : CAMERA_GLOW_FADE_MS;
 
   for (const provider of CAMERA_PROVIDERS) {
-    const { cameraLayerId, iconId, privateIconId, color, sharedSiteIconOffset = [0, 0] } = provider;
+    const { cameraLayerId, color, sharedSiteIconOffset = [0, 0] } = provider;
     addGeoJSONSource(map, cameraLayerId);
     map.addLayer({
       id: cameraLayerId,
@@ -2612,11 +2652,7 @@ async function addCameraLayers(map) {
       filter: nearMarkerFilter(),
       layout: {
         // zoomed out, cameras shrink so dense areas stay readable
-        ...markerLayout(cameraZoomStep((size) =>
-          privateIconId
-            ? ['case', ['==', ['get', 'outsideApi'], true], sizedIconId(privateIconId, size), sizedIconId(iconId, size)]
-            : sizedIconId(iconId, size)
-        )),
+        ...markerLayout(cameraIconImage(provider)),
         // shared-site offsets are set for the full-size marker, so they shrink with it
         'icon-offset': cameraZoomStep((size) => [
           'case',
