@@ -10,6 +10,9 @@
  * e.g. names without geometry; it defaults to loadOptions
  * a type with parent { type, option } opens from that option of its parent type
  * instead of listing on its own, and its back button returns to the parent
+ * onOptionHover(type, id) names the option row under the mouse or keyboard focus,
+ * and gets a null id once no row is hovered, so the map can preview it; that null id
+ * comes with { chosen: true } when the hovered row was just picked
  */
 import { bindBottomSheet, isPhoneLayout } from './bottom-sheet.js';
 import { createDisclosure, idFromLabel } from './disclosure.js';
@@ -25,6 +28,7 @@ export function initFilterPanel({
   onTypeSelected = () => {},
   onSelection = () => {},
   onClear = () => {},
+  onOptionHover = () => {},
 } = {}) {
   const root = document.getElementById('filter-panel');
   if (!root) throw new Error('Filter panel container #filter-panel is missing');
@@ -87,6 +91,28 @@ export function initFilterPanel({
   optionView.append(optionSearch.wrapper, optionList);
   const viewFade = createPanelFade([categoryView, optionView]);
 
+  // the option row the map is previewing, so repeat events do not restart its glow
+  let hoveredValue = null;
+  const reportHover = (value, details = {}) => {
+    if (value === hoveredValue) return;
+    hoveredValue = value;
+    if (activeType) onOptionHover(activeType.value, value, details);
+  };
+  const rowValue = (target) => target?.closest?.('.filter-panel__item[data-value]')?.dataset.value ?? null;
+
+  // a touch has no hover, so only a mouse previews; group headers and gaps clear it
+  optionList.addEventListener('pointerover', (event) => {
+    if (event.pointerType === 'mouse') reportHover(rowValue(event.target));
+  });
+  optionList.addEventListener('pointerleave', (event) => {
+    if (event.pointerType === 'mouse') reportHover(null);
+  });
+  // keyboard focus previews the same way as a mouse
+  optionList.addEventListener('focusin', (event) => reportHover(rowValue(event.target)));
+  optionList.addEventListener('focusout', (event) => {
+    if (!optionList.contains(event.relatedTarget)) reportHover(null);
+  });
+
   // use the page-level clear control when the layout already provides one
   const clearButton = document.getElementById('filter-clear') ?? makeClearButton();
   if (!clearButton.id) root.append(header, status, categoryView, optionView, clearButton);
@@ -122,6 +148,7 @@ export function initFilterPanel({
     : null);
 
   const showCategoryView = ({ animate = true } = {}) => {
+    reportHover(null);
     title.textContent = 'Coverage report by...';
     backButton.classList.remove('is-visible');
     tooltip.hide();
@@ -248,8 +275,9 @@ export function initFilterPanel({
   };
 
   const renderOptions = () => {
-    // the rows under an open tooltip are about to be replaced
+    // the rows under an open tooltip are about to be replaced, and a pick takes over from the preview
     tooltip.hide();
+    reportHover(null);
     const query = optionSearch.input.value.trim().toLowerCase();
     const visible = options.filter((option) => optionMatchesQuery(option, query))
       .map((option) => (nestedType(option) ? { ...option, opens: true } : option));
@@ -261,7 +289,9 @@ export function initFilterPanel({
         query,
       });
     } else {
-      renderItems(optionList, visible, activeId, (option) => chooseOption(option));
+      renderItems(optionList, visible, activeId, (option) => chooseOption(option), {
+        indentMembers: Boolean(activeType && INDENTED_MEMBER_TYPES.has(activeType.value)),
+      });
     }
 
     if (!visible.length && options.length) setStatus('No options match that search.', true);
@@ -279,6 +309,8 @@ export function initFilterPanel({
 
     // invalidate older category loads before changing the visible selection
     const request = ++requestId;
+    // the old type's preview clears before the type changes
+    reportHover(null);
     activeType = type;
     activeId = null;
     options = [];
@@ -329,6 +361,8 @@ export function initFilterPanel({
       return;
     }
 
+    // the preview ends as a pick, before the rows are replaced
+    reportHover(null, { chosen: true });
     // update selection styling before the map callback finishes
     activeId = option.value;
     renderOptions();
@@ -656,6 +690,11 @@ function makeList(id, label) {
 
 const STATE_SPLIT_TYPES = new Set(['county', 'house', 'senate', 'us-house']);
 
+// types whose single areas sit indented under their combined "All" option
+const INDENTED_MEMBER_TYPES = new Set(['odf-protection-district', 'rfpa', 'national-forest',
+  'wildland-fire-unit', 'wa-dnr-region', 'tribal-land',
+  'state']);
+
 // these source labels carry state prefixes so similarly named districts stay distinct
 const STATE_LABEL_PREFIX = /^(OR|WA)\s•\s*(.+)$/;
 
@@ -693,6 +732,8 @@ function normalizeStateAbbreviation(state) {
 
 // "All" options with a full summary report show bold with a grey PDF icon after the name
 function setOptionLabel(button, label, item) {
+  // the list's hover preview reads the option back from its row
+  button.dataset.value = `${item.value}`;
   if (!item.report) {
     button.textContent = label;
     return;
@@ -723,9 +764,11 @@ function createOptionButton({ id, selected, focusable, stepped = false, onClick 
   return button;
 }
 
-function renderItems(list, items, selectedValue, onChoose) {
+function renderItems(list, items, selectedValue, onChoose, { indentMembers = false } = {}) {
   // replace old nodes so indices and labels stay aligned with the current filtered array
   list.replaceChildren();
+  // indent only while the "All" row is shown, e.g. not when a search hides it
+  const indent = indentMembers && items.some((item) => item.combined);
   items.forEach((item, index) => {
     const selected = `${item.value}` === `${selectedValue}`;
     const button = createOptionButton({
@@ -736,6 +779,7 @@ function renderItems(list, items, selectedValue, onChoose) {
       onClick: () => onChoose(item),
     });
     setOptionLabel(button, item.displayLabel ?? item.label, item);
+    if (indent && !item.combined) button.classList.add('filter-panel__item--member');
     list.append(button);
   });
 }

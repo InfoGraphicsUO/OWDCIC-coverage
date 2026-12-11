@@ -18,7 +18,7 @@
     --menu-fade-duration: 110ms;
     /* shared by every sidebar list row: coverage types, layers, and basemaps */
     --sidebar-row-padding: 10px 16px;
-    --sidebar-row-font: 600 15px/1.3 "Clarity City", "Segoe UI", sans-serif;
+    --sidebar-row-font: 400 15px/1.3 "Clarity City", "Segoe UI", sans-serif;
     /* the chosen coverage, basemap, and every layer that's on */
     --sidebar-selected-bg: rgba(248, 225, 9, .14);
     --sidebar-selected-bar: inset 3px 0 0 var(--ohaz-yellow);
