@@ -699,6 +699,7 @@ const resultsControl = initResultsPanel({
     const framing = openExportConfig({
       map,
       outsideMask: outsideMaskControl(map, selection),
+      ...exportFraming(map, selection),
       basemap: { get: getBasemap, set: setBasemap },
       ...options,
     });
@@ -2280,6 +2281,17 @@ function fitMapToBounds(map, bounds, { maxZoom = 10, duration = 800 } = {}) {
 function afterPanelLayout(callback) {
   // two frames cover the panel update and its resulting responsive layout pass
   requestAnimationFrame(() => requestAnimationFrame(callback));
+}
+
+// what the export opens framed on: an area's bounds, or a camera close enough to see it
+function exportFraming(map, selection) {
+  if (selection?.kind === 'camera') {
+    const coordinates = selection.geometry?.coordinates;
+    if (!Array.isArray(coordinates) || !coordinates.slice(0, 2).every(Number.isFinite)) return {};
+    return { bounds: [coordinates, coordinates], maxZoom: Math.max(map.getZoom(), 8) };
+  }
+  const bounds = featureBounds({ geometry: selection?.geometry, bbox: selection?.bbox });
+  return bounds ? { bounds } : {};
 }
 
 function featureBounds(feature) {

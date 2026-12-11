@@ -43,6 +43,7 @@ body.is-framing-export .zoom-viewer {
     margin: 0;
     padding: 14px 16px 10px;
     font: var(--sidebar-row-font);
+    font-weight: 600;
 }
 
 .export-config__features {
@@ -67,6 +68,53 @@ body.is-framing-export .zoom-viewer {
     padding-bottom: 12px;
 }
 
+/* the heading shares its row with the zoom buttons, at the frame's right edge; the row takes
+   the heading's padding so the buttons sit on the text's bottom edge with the same spacing */
+.export-config__extent-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding: 14px 16px 10px;
+}
+
+.export-config__body .export-config__extent-header h3 {
+    padding: 0;
+}
+
+.export-config__zoom {
+    display: flex;
+    /* the buttons reach up into the row's top padding, so the heading stays level with
+       "Features on map" beside it */
+    margin-top: -10.5px;
+    overflow: hidden;
+    border: 1px solid var(--control-chrome-border);
+    border-radius: var(--ui-radius-sm);
+}
+
+.export-config__zoom-button {
+    width: 30px;
+    height: 28px;
+    border: 0;
+    padding: 0;
+    color: var(--control-chrome-text);
+    background: transparent;
+    font: 400 20px/1 "Clarity City", sans-serif;
+    cursor: pointer;
+}
+
+.export-config__zoom-button + .export-config__zoom-button {
+    border-left: 1px solid var(--control-chrome-border);
+}
+
+.export-config__zoom-button:hover {
+    background: var(--control-chrome-bg-hover);
+}
+
+.export-config__zoom-button:focus-visible {
+    outline: 2px solid var(--ohaz-yellow);
+    outline-offset: -2px;
+}
+
 .export-config__frame {
     flex: 1;
     min-height: 200px;
@@ -76,7 +124,7 @@ body.is-framing-export .zoom-viewer {
 }
 
 .export-config__note {
-    margin: 8px 16px 0;
+    margin: 0 16px 10px;
     color: var(--control-chrome-muted);
     font-size: 12px;
     line-height: 1.4;
