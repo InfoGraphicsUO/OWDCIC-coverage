@@ -4,7 +4,7 @@ import { createDisclosure, idFromLabel } from './disclosure.js';
 // the class on <body> that hides the map's own panels and controls while the export is framed
 const FRAMING_CLASS = 'is-framing-export';
 // the grey-out switch keeps its last setting for the next export
-let greyOutside = false;
+let greyOutside = true;
 
 /**
  * the "Edit map export" step before a map export
@@ -84,18 +84,20 @@ export function openExportConfig({
   const extent = document.createElement('section');
   extent.className = 'export-config__extent';
   extent.setAttribute('aria-labelledby', 'export-config-extent');
+  const extentHeader = document.createElement('div');
+  extentHeader.className = 'export-config__extent-header';
   const extentHeading = document.createElement('h3');
   extentHeading.id = 'export-config-extent';
-  extentHeading.textContent = 'Map extent';
+  extentHeading.textContent = 'Map report preview';
+  extentHeader.append(extentHeading, createZoomButtons());
   const frame = document.createElement('div');
   frame.className = 'export-config__frame';
   frame.dataset.exportFrame = '';
   const note = document.createElement('p');
   note.className = 'export-config__note';
   note.textContent = 'Drag and zoom the map to frame your export. The way the map looks here will be reflected in your export.';
-  extent.append(extentHeading, frame);
+  extent.append(extentHeader, note, frame);
   if (outsideMask) extent.append(createGreyOutRow());
-  extent.append(note);
 
   body.append(features, extent);
 
@@ -148,6 +150,23 @@ export function openExportConfig({
   map.on('moveend', drawCards);
 
   if (outsideMask && greyOutside) setGreyOutside(true);
+
+  // the map's own zoom buttons are hidden while framing, so these sit above the frame instead
+  function createZoomButtons() {
+    const group = document.createElement('div');
+    group.className = 'export-config__zoom';
+    for (const [text, label, zoom] of [['+', 'Zoom in', () => map.zoomIn()], ['\u2212', 'Zoom out', () => map.zoomOut()]]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'export-config__zoom-button';
+      button.textContent = text;
+      button.setAttribute('aria-label', label);
+      button.title = label;
+      button.addEventListener('click', zoom);
+      group.append(button);
+    }
+    return group;
+  }
 
   // a switch under the frame, in the same style as the layer switches
   function createGreyOutRow() {

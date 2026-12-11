@@ -67,6 +67,45 @@ body.is-framing-export .zoom-viewer {
     padding-bottom: 12px;
 }
 
+/* the heading shares its row with the zoom buttons, at the frame's right edge */
+.export-config__extent-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-right: 16px;
+}
+
+.export-config__zoom {
+    display: flex;
+    overflow: hidden;
+    border: 1px solid var(--control-chrome-border);
+    border-radius: var(--ui-radius-sm);
+}
+
+.export-config__zoom-button {
+    width: 30px;
+    height: 28px;
+    border: 0;
+    padding: 0;
+    color: var(--control-chrome-text);
+    background: transparent;
+    font: 400 20px/1 "Clarity City", sans-serif;
+    cursor: pointer;
+}
+
+.export-config__zoom-button + .export-config__zoom-button {
+    border-left: 1px solid var(--control-chrome-border);
+}
+
+.export-config__zoom-button:hover {
+    background: var(--control-chrome-bg-hover);
+}
+
+.export-config__zoom-button:focus-visible {
+    outline: 2px solid var(--ohaz-yellow);
+    outline-offset: -2px;
+}
+
 .export-config__frame {
     flex: 1;
     min-height: 200px;
@@ -76,7 +115,7 @@ body.is-framing-export .zoom-viewer {
 }
 
 .export-config__note {
-    margin: 8px 16px 0;
+    margin: 0 16px 10px;
     color: var(--control-chrome-muted);
     font-size: 12px;
     line-height: 1.4;

@@ -965,7 +965,7 @@ const EXPORT_STATS_WIDTH = 360;
 const EXPORT_LEGEND_WIDTH = 320;
 
 // legend and results cards draw at this share of their design size so more of the map shows
-const EXPORT_CARD_SCALE = 0.7;
+const EXPORT_CARD_SCALE = 0.85;
 const EXPORT_FONT = '"Clarity City", "Segoe UI", sans-serif';
 const EXPORT_HEADING_FONT = '"Roboto Condensed", "Clarity City", "Segoe UI", sans-serif';
 const EXPORT_LEGEND_SWATCH_SIZE = 20;
