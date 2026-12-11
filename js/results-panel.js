@@ -1,6 +1,6 @@
 import { openModal } from './modal.js';
 import {
-  CAMERA_PROVIDER_COLORS, CURRENT_FIRE_PERIMETER_STYLE, LAYER_IDS, LEGEND_LAYERS, MARKER_ICON_URLS, PANO_DEFAULT_VIEWER, dimmedViewshedImage,
+  CAMERA_PROVIDER_COLORS, CURRENT_FIRE_PERIMETER_STYLE, LAYER_IDS, LEGEND_LAYERS, PANO_DEFAULT_VIEWER, dimmedViewshedImage,
   greyedViewshedColor,
 } from './config.js';
 import { attachInfoTooltip, createInfoButton } from './info-tooltip.js';
@@ -972,7 +972,6 @@ const EXPORT_HEADING_FONT = '"Roboto Condensed", "Clarity City", "Segoe UI", san
 const EXPORT_LEGEND_SWATCH_SIZE = 20;
 const EXPORT_LEGEND_SWATCH_GAP = 10;
 const EXPORT_LEGEND_TEXT_OFFSET = EXPORT_LEGEND_SWATCH_SIZE + EXPORT_LEGEND_SWATCH_GAP;
-const EXPORT_LEGEND_COMPANION_GAP = 0;
 
 // selection rows carry place and camera names, which can outgrow one legend line
 const EXPORT_LEGEND_LABEL_CHARS = 30;
@@ -1852,11 +1851,6 @@ function layoutLegendPanel({ width, rows }) {
   const labelLines = rows.map((row) => wrapExportLines([row.label], EXPORT_LEGEND_LABEL_CHARS));
   const extraLines = labelLines.reduce((total, lines) => total + lines.length - 1, 0);
 
-  // a row with a second icon widens the symbol column for every row so labels stay aligned
-  const companionWidth = rows.some((row) => row.visual?.companionImage)
-    ? EXPORT_LEGEND_SWATCH_SIZE + EXPORT_LEGEND_COMPANION_GAP
-    : 0;
-
   // leave room for the empty-legend fallback label
   const contentHeight = Math.max(rows.length, 1) * rowHeight + extraLines * EXPORT_LEGEND_LINE_HEIGHT;
   return {
@@ -1865,8 +1859,7 @@ function layoutLegendPanel({ width, rows }) {
     padX,
     padY,
     rowHeight,
-    textOffset: EXPORT_LEGEND_TEXT_OFFSET + companionWidth,
-    companionWidth,
+    textOffset: EXPORT_LEGEND_TEXT_OFFSET,
     rows,
     labelLines,
   };
@@ -1955,8 +1948,7 @@ function drawLegendOverlay(ctx, x, y, layout) {
   // draw each visible layer with the same visual parsed from the map legend
   layout.rows.forEach((row, index) => {
     textY += layout.rowHeight;
-    // single symbols center in the column a two-icon row needs
-    const swatchX = x + layout.padX + (row.visual?.companionImage ? 0 : layout.companionWidth / 2);
+    const swatchX = x + layout.padX;
 
     // the swatch centers on the whole label, including wrapped lines
     const lineCount = layout.labelLines[index].length;
@@ -1992,12 +1984,8 @@ function drawLegendVisual(ctx, visual, x, y) {
   }
 }
 
-function drawExportLegendIcon(ctx, { image, companionImage, size = EXPORT_LEGEND_SWATCH_SIZE, outline, outlineAlpha = 1 }, x, y) {
+function drawExportLegendIcon(ctx, { image, size = EXPORT_LEGEND_SWATCH_SIZE, outline, outlineAlpha = 1 }, x, y) {
   if (!image) return;
-  if (companionImage) {
-    ctx.drawImage(companionImage, x + EXPORT_LEGEND_SWATCH_SIZE + EXPORT_LEGEND_COMPANION_GAP, y,
-      EXPORT_LEGEND_SWATCH_SIZE, EXPORT_LEGEND_SWATCH_SIZE);
-  }
 
   // larger icons grow evenly around the normal slot so centering holds
   const inset = (EXPORT_LEGEND_SWATCH_SIZE - size) / 2;
@@ -2510,10 +2498,6 @@ async function resolveLegendRowsForExport(getLegendItems, basemap, { dimViewshed
   return condensed.flatMap((row) => {
     // the current fires row turns on the perimeters too, so they follow the fire markers
     if (row.label === LEGEND_LAYERS.fires && firePerimeters) return [row, EXPORT_FIRE_PERIMETER_ROW];
-    // sites kept out of the ALERTWest API draw a slashed camera, shown beside the provider's own
-    if (row.label === LEGEND_LAYERS.alertWestCameras && row.visual?.type === 'icon') {
-      return { ...row, visual: { ...row.visual, companionSrc: MARKER_ICON_URLS.privateCamera } };
-    }
     if (EXPORT_SHARED_COLOR_VIEWSHED_LABELS.has(row.label)) {
       return { ...row, visual: viewshedIconVisual(viewshedIcon, viewshedOutline, dimViewsheds) };
     }
@@ -2725,11 +2709,8 @@ async function preloadLegendVisuals(rows) {
   return Promise.all(rows.map(async (row) => {
     if (row.visual?.type !== 'icon' || !row.visual.src) return row;
     try {
-      const [image, companionImage] = await Promise.all([
-        loadImage(resolveAssetUrl(row.visual.src)),
-        row.visual.companionSrc ? loadImage(resolveAssetUrl(row.visual.companionSrc)) : null,
-      ]);
-      return { ...row, visual: { ...row.visual, image, companionImage } };
+      const image = await loadImage(resolveAssetUrl(row.visual.src));
+      return { ...row, visual: { ...row.visual, image } };
     } catch (_) {
       // retain the text row when its icon asset cannot be loaded
       return row;
