@@ -67,16 +67,24 @@ body.is-framing-export .zoom-viewer {
     padding-bottom: 12px;
 }
 
-/* the heading shares its row with the zoom buttons, at the frame's right edge */
+/* the heading shares its row with the zoom buttons, at the frame's right edge; the row takes
+   the heading's padding so the buttons sit on the text's bottom edge with the same spacing */
 .export-config__extent-header {
     display: flex;
-    align-items: center;
+    align-items: flex-end;
     justify-content: space-between;
-    padding-right: 16px;
+    padding: 14px 16px 10px;
+}
+
+.export-config__body .export-config__extent-header h3 {
+    padding: 0;
 }
 
 .export-config__zoom {
     display: flex;
+    /* the buttons reach up into the row's top padding, so the heading stays level with
+       "Features on map" beside it */
+    margin-top: -10.5px;
     overflow: hidden;
     border: 1px solid var(--control-chrome-border);
     border-radius: var(--ui-radius-sm);
