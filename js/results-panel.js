@@ -1525,6 +1525,63 @@ function wrapToWidth(ctx, text, maxWidth) {
   return lines;
 }
 
+// a results line's words, with its figures (areas like "1,122 mi²" and the camera total) bold
+// a figure's own spaces don't break, so its number and unit stay on one line, and punctuation
+// right after it stays attached, as in "18 cameras:"
+const EXPORT_FIGURE_PATTERN = /(?:\d[\d,.]*\s*mi²|^\d[\d,]*\s+cameras?\b)[:;,.]?/g;
+
+function figureWords(text) {
+  const words = [];
+  const pushWords = (part, bold) => {
+    for (const word of part.split(/\s+/).filter(Boolean)) words.push({ text: word, bold });
+  };
+  let last = 0;
+  for (const match of String(text).matchAll(EXPORT_FIGURE_PATTERN)) {
+    pushWords(text.slice(last, match.index), false);
+    words.push({ text: match[0].replace(/\s+/g, '\u00a0'), bold: true });
+    last = match.index + match[0].length;
+  }
+  pushWords(text.slice(last), false);
+  return words;
+}
+
+function wordFont(word, size) {
+  return `${word.bold ? '600 ' : ''}${size}px ${EXPORT_FONT}`;
+}
+
+function wordsWidth(ctx, words, size) {
+  ctx.font = `${size}px ${EXPORT_FONT}`;
+  const space = ctx.measureText(' ').width;
+  return words.reduce((width, word, index) => {
+    ctx.font = wordFont(word, size);
+    return width + (index ? space : 0) + ctx.measureText(word.text).width;
+  }, 0);
+}
+
+// lines of words no wider than maxWidth, breaking between words
+function wrapWordsToWidth(ctx, words, maxWidth, size) {
+  const lines = [];
+  for (const word of words) {
+    const line = lines[lines.length - 1];
+    if (line && wordsWidth(ctx, [...line, word], size) <= maxWidth) line.push(word);
+    else lines.push([word]);
+  }
+  return lines;
+}
+
+// draws a line of words from x along the baseline at y, each in its own weight
+function drawWords(ctx, words, x, y, size) {
+  ctx.font = `${size}px ${EXPORT_FONT}`;
+  const space = ctx.measureText(' ').width;
+  let cursor = x;
+  for (const word of words) {
+    ctx.font = wordFont(word, size);
+    ctx.fillText(word.text, cursor, y);
+    cursor += ctx.measureText(word.text).width + space;
+  }
+  ctx.font = `${size}px ${EXPORT_FONT}`;
+}
+
 // the largest font size from size down to minSize that fits the text in maxWidth
 function fitFontSize(ctx, text, maxWidth, size, minSize, weight = '', font = EXPORT_FONT) {
   let fitted = size;
@@ -1815,7 +1872,7 @@ function layoutStatsPanel(ctx, { width, leadLine: lead, bodyLines: body, landMix
   ctx.font = `600 ${leadSize}px ${EXPORT_FONT}`;
   const leadLines = lead ? wrapToWidth(ctx, lead, textWidth) : [];
   ctx.font = `${bodySize}px ${EXPORT_FONT}`;
-  const bodyLines = body.flatMap((line) => wrapToWidth(ctx, line, textWidth));
+  const bodyLines = body.flatMap((line) => wrapWordsToWidth(ctx, figureWords(line), textWidth, bodySize));
   // land labels sit beside their swatch, so they wrap in the narrower column
   const landLines = landMixRows.map((row) =>
     wrapToWidth(ctx, `${formatPercent(row.percentage)}% ${row.label}`, textWidth - swatchSize - 8));
@@ -2090,7 +2147,7 @@ function drawStatsOverlay(ctx, x, y, layout, chartImage) {
   ctx.font = `${layout.bodySize}px ${EXPORT_FONT}`;
   ctx.fillStyle = '#e8e8e8';
   layout.bodyLines.forEach((line) => {
-    ctx.fillText(line, x + layout.padX, textY);
+    drawWords(ctx, line, x + layout.padX, textY, layout.bodySize);
     textY += layout.bodySize + layout.lineGap;
   });
 
