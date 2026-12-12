@@ -48,11 +48,12 @@ export const DATA_URLS = Object.freeze({
     'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_BasicOwnership_02/MapServer/0',
   // PAD-US fee parcels; the state land layer keeps only state-owned parcels, matching the land mix's "State land"
   padusFee: 'https://services.arcgis.com/v01gqwM5QqNysAAi/arcgis/rest/services/Fee_Managers_PADUS/FeatureServer/0',
-  burnProbabilityTiles:
-    'https://tiles.arcgis.com/tiles/CD5mKowwN6nIaqd8/arcgis/rest/services/project_wre_bp_tile_package/MapServer/tile/{z}/{y}/{x}',
+  // 2025 PNW QWRA burn probability, classes at or above BURN_PROBABILITY_MIN pre-colored, rest transparent
+  // https://console.mapbox.com/studio/tilesets/infographics.rexr13/
+  burnProbability: 'mapbox://infographics.rexr13',
 });
 
-// QWRA classified tiles hide pale yellow–orange classes at or below this break
+// QWRA classes below this break (pale yellow to orange) stay hidden
 export const BURN_PROBABILITY_MIN = 0.002154;
 
 // official camera providers share these colors across markers, legend rows, and viewsheds
@@ -177,7 +178,7 @@ export const LEGEND_LAYERS = Object.freeze({
   nationalForests: 'National forests',
   doiLands: 'DOI lands',
   stateLands: 'State lands',
-  burnProbability: 'OR Burn probability (QWRA)',
+  burnProbability: 'Burn probability (QWRA)',
   transmissionLines: 'Transmission lines',
   fires: 'Current fires (NIFC)',
   fireHistory: 'Fire history',

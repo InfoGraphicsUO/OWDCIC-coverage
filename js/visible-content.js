@@ -216,7 +216,7 @@
 //   'National forests',
 //   'DOI lands',
 //   'State lands',
-//   'OR Burn probability (QWRA)',
+//   'Burn probability (QWRA)',
 //   'Transmission lines',
 //   'Current fires (NIFC)',
 //   'Fire history',
@@ -267,6 +267,6 @@ export const VISIBLE_LAYERS = {
     'Current fires (NIFC)',
     'Fire history',
     'Prescribed fires (Watch Duty)',
-    'OR Burn probability (QWRA)',
+    'Burn probability (QWRA)',
   ],
 };

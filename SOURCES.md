@@ -100,7 +100,7 @@ The DEM tile lists were filtered once from National Map CSV exports to the newes
 
 - **Mapbox basemap styles:** [Outdoors](https://api.mapbox.com/styles/v1/infographics/cmspb7yx9000s01px89hr8i1a) and [Simple](https://api.mapbox.com/styles/v1/infographics/cmud7fy6n000a01rghxd37aiz); the satellite basemap is `mapbox://mapbox.satellite`.
 - **Mapbox terrain elevation tiles:** `mapbox://mapbox.mapbox-terrain-dem-v1`.
-- **Annual burn probability:** [Pacific Northwest QWRA burn-probability tiles](https://tiles.arcgis.com/tiles/CD5mKowwN6nIaqd8/arcgis/rest/services/project_wre_bp_tile_package/MapServer/tile/{z}/{y}/{x})
+- **Annual burn probability:** [Pacific Northwest QWRA 2025 burn-probability image service](https://imagery.geoplatform.gov/iipp/rest/services/Fire_Aviation/USFS_NWCC_PNW_30m_2025_BurnProbability/ImageServer), uploaded to Mapbox as `infographics.rexr13`
 - **QGIS project basemap:** [OpenStreetMap raster tiles](https://tile.openstreetmap.org/{z}/{x}/{y}.png)
 - **Browser libraries and fonts:** [Mapbox GL JS/CSS 3.28.1](https://api.mapbox.com/mapbox-gl-js/v3.28.1/mapbox-gl.js), [Mapbox Search JS 1.5.0](https://api.mapbox.com/search-js/v1.5.0/web.js) (the place search, through the Mapbox Search Box API), [Plotly 2.35.2](https://cdn.plot.ly/plotly-2.35.2.min.js) (loaded the first time a land status chart shows), [Font Awesome kit](https://kit.fontawesome.com/be4ea184d4.js), and [Google Fonts — Clarity City and Roboto Condensed](https://fonts.googleapis.com/css2?family=Clarity+City:wght@400;500;600;700;800&family=Roboto+Condensed:wght@300;400;600&display=swap).
 
