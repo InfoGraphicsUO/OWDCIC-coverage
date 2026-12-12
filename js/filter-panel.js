@@ -61,12 +61,13 @@ export function initFilterPanel({
 
   // icon is decorative; the text label remains available to assistive technology
   backButton.setAttribute('aria-label', 'Back to coverage types');
-  backButton.innerHTML = '<i class="fa-solid fa-arrow-left" aria-hidden="true"></i>';
+  backButton.innerHTML = '<i class="fa-solid fa-arrow-left" aria-hidden="true"></i><span>Back</span>';
 
   const title = document.createElement('h2');
   title.className = 'control-menu__title filter-panel__title';
   title.textContent = 'Coverage report by...';
 
+  // the back button sits above the heading so the heading does not read as its label
   header.append(backButton, title);
 
   const status = document.createElement('p');
