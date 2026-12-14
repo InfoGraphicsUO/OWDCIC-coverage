@@ -601,7 +601,7 @@
         padding: 8px 10px;
     }
 
-    .about-modal__section + .about-modal__section { margin-top: 16px; }
+    .about-modal__panel > .about-modal__section + .about-modal__section { margin-top: 16px; }
 
     .about-modal__points {
         gap: 8px;

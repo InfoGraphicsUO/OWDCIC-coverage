@@ -215,9 +215,8 @@ textarea {
     outline-offset: 2px;
 }
 
-/* panels share one grid cell so the dialog is as tall as the longest tab
-   and doesn't resize when switching. the 1fr row shrinks with the dialog on
-   short screens, and the active panel is then the only thing that scrolls */
+/* only the open tab takes up room, so the dialog fits that tab's content. the 1fr
+   row shrinks with the dialog on short screens, and the open panel then scrolls */
 .modal__body.about-modal__body {
     display: grid;
     grid-template-rows: minmax(0, 1fr);
@@ -232,11 +231,10 @@ textarea {
     min-height: 0;
     padding: 22px 28px 26px;
     overflow-y: auto;
-    visibility: hidden;
 }
 
-.about-modal__panel.is-active {
-    visibility: visible;
+.about-modal__panel:not(.is-active) {
+    display: none;
 }
 
 /* a hidden tab's overlay bar would otherwise flash over the open tab when switching */
@@ -260,13 +258,8 @@ textarea {
     text-decoration: none;
 }
 
-/* data sources tab: sized out of the shared grid cell so its long list scrolls
-   inside the height the other tabs set, instead of stretching every tab.
-   citations follow GIUM and Western Migrations: headed groups, hanging indent */
-.about-modal__panel:has(> .about-modal__source-group) {
-    contain: size;
-}
-
+/* data sources tab: citations follow GIUM and Western Migrations, headed groups
+   with a hanging indent */
 .about-modal__source-group + .about-modal__source-group {
     margin-top: 22px;
 }
@@ -478,7 +471,7 @@ textarea {
     font-style: italic;
 }
 
-.about-modal__section + .about-modal__section {
+.about-modal__panel > .about-modal__section + .about-modal__section {
     margin-top: 22px;
 }
 
@@ -530,8 +523,8 @@ textarea {
     border-left: 2px solid #444;
 }
 
-/* the panel stretches to the tallest tab's height, so a column lets the logo sink to its bottom */
-.about-modal__panel:has(> .about-modal__lab-logo) {
+/* a column lets the logo sink to the bottom when the panel is taller than its list (phones fill the screen) */
+.about-modal__panel.is-active:has(> .about-modal__lab-logo) {
     display: flex;
     flex-direction: column;
     gap: 28px;
