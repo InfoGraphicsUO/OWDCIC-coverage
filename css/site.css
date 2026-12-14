@@ -562,6 +562,8 @@ textarea {
     position: absolute;
     top: 0;
     left: 0;
+    /* quieter than the banner so the lists stay the focus */
+    opacity: 0.5;
     pointer-events: none;
 }
 
