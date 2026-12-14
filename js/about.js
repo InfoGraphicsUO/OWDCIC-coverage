@@ -195,6 +195,11 @@ export function initAbout() {
   });
 }
 
+// tab switch timing: the height eases a little longer than the content fades in
+const TAB_RESIZE_MS = 320;
+const TAB_FADE_MS = 240;
+const TAB_EASING = 'cubic-bezier(0.22, 0.8, 0.3, 1)';
+
 // each tab builds its own panel content the first time the modal opens
 const ABOUT_TABS = Object.freeze([
   Object.freeze({
@@ -305,7 +310,17 @@ function openAboutModal(onClose) {
     tabs[next].focus();
   });
 
+  // switching tabs eases the dialog's height from the old tab's to the new one's and
+  // fades the new panel in. the first pick on open is left to the modal's own entrance
+  let resize = null;
+
   function selectTab(index) {
+    const animate = panels.some((panel) => panel.classList.contains('is-active'))
+      && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // read mid-animation height before stopping it, so a quick second click carries on from there
+    const from = dialog.getBoundingClientRect().height;
+    resize?.cancel();
+
     tabs.forEach((tab, i) => {
       const selected = i === index;
       tab.classList.toggle('is-active', selected);
@@ -316,6 +331,19 @@ function openAboutModal(onClose) {
     });
     body.scrollTop = 0;
     centerTab(tabs[index]);
+
+    if (!animate) return;
+    const to = dialog.getBoundingClientRect().height;
+    if (Math.abs(to - from) > 1) {
+      resize = dialog.animate(
+        [{ height: `${from}px` }, { height: `${to}px` }],
+        { duration: TAB_RESIZE_MS, easing: TAB_EASING },
+      );
+    }
+    panels[index].animate(
+      [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }],
+      { duration: TAB_FADE_MS, easing: TAB_EASING },
+    );
   }
 
   // on phones the tabs scroll sideways, so the picked one is brought fully into view
