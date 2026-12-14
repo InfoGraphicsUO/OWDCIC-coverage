@@ -313,14 +313,13 @@ function openAboutModal(onClose) {
     tabs[next].focus();
   });
 
-  // switching tabs eases the dialog's height from the old tab's to the new one's and
-  // reveals the new panel's blocks top to bottom. the first pick on open is left to
-  // the modal's own entrance
+  // switching tabs eases the dialog's height from the old tab's to the new one's, and
+  // every pick, the first one on open included, reveals the panel's blocks top to bottom
   let resize = null;
 
   function selectTab(index) {
-    const animate = panels.some((panel) => panel.classList.contains('is-active'))
-      && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const animate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const switching = panels.some((panel) => panel.classList.contains('is-active'));
     // read mid-animation height before stopping it, so a quick second click carries on from there
     const from = dialog.getBoundingClientRect().height;
     resize?.cancel();
@@ -338,7 +337,7 @@ function openAboutModal(onClose) {
 
     if (!animate) return;
     const to = dialog.getBoundingClientRect().height;
-    if (Math.abs(to - from) > 1) {
+    if (switching && Math.abs(to - from) > 1) {
       resize = dialog.animate(
         [{ height: `${from}px` }, { height: `${to}px` }],
         { duration: TAB_RESIZE_MS, easing: TAB_EASING },
