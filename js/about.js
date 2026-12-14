@@ -45,7 +45,7 @@ const PRIORITIES = Object.freeze([
 const DATA_PROCESS = Object.freeze([
   Object.freeze({
     title: 'What is a viewshed?',
-    text: 'A viewshed is the area of ground a camera can see from where it sits. Each shaded area on the map is the terrain we estimate is in a camera\'s line of sight, out to 12 miles.',
+    text: 'A viewshed is the area of ground a camera can see from where it sits. Each shaded area on the map is the terrain we estimate is in a camera\'s line of sight, capped at 12 miles.',
   }),
   Object.freeze({
     title: 'Why they matter',
