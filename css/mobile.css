@@ -610,6 +610,10 @@
         line-height: 1.5;
     }
 
+    .about-modal__points--styled { gap: 12px; }
+
+    .about-modal__points--styled strong { font-size: 15px; }
+
     .about-modal__section .about-modal__points + p,
     .about-modal__panel > p + .about-modal__points { margin-top: 10px; }
 
