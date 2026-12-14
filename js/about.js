@@ -376,7 +376,7 @@ function lead() {
 // past the cap all start together so long tabs don't keep animating
 const REVEAL_BLOCKS = 'h3, p, li, blockquote, figure, .about-modal__diagram, .about-modal__lab-logo, details';
 
-function revealPanel(panel) {
+export function revealPanel(panel) {
   const blocks = [...panel.querySelectorAll(REVEAL_BLOCKS)]
     .filter((block) => !block.parentElement.closest(REVEAL_BLOCKS))
     .map((block) => ({ block, box: block.getBoundingClientRect() }))
