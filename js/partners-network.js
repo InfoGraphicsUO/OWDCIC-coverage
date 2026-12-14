@@ -13,7 +13,7 @@ const FADE = 32;
 const PAD = 4;
 // when still, keep redrawing this long after the tab opens so the clearing follows
 // the text as it slides in
-const SETTLE_MS = 900;
+const SETTLE_MS = 1100;
 
 const SEED = newSeed();
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');

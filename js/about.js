@@ -199,8 +199,8 @@ export function initAbout() {
 // tab switch timing: each block slides in quickly, a beat after the one above it,
 // while the height eases a little longer
 const TAB_RESIZE_MS = 320;
-const TAB_FADE_MS = 180;
-const TAB_STAGGER_MS = 35;
+const TAB_FADE_MS = 280;
+const TAB_STAGGER_MS = 50;
 const TAB_STAGGER_MAX = 10;
 const TAB_EASING = 'cubic-bezier(0.22, 0.8, 0.3, 1)';
 
