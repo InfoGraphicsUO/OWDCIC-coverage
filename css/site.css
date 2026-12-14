@@ -158,10 +158,9 @@ textarea {
     width: min(1040px, 100%);
 }
 
-/* desktop: the top stays put at a quarter of the way down so switching tabs only moves
-   the bottom edge, and the tabs never jump out from under the cursor. the dialog grows
-   down to fit the open tab, stopping a quarter of the way up from the bottom.
-   phones keep their full-screen layout from mobile.css */
+/* desktop: the dialog fills the middle half of the screen, a quarter in from the top
+   and the bottom, so switching tabs never moves it or the tabs under the cursor. a tab
+   longer than that scrolls. phones keep their full-screen layout from mobile.css */
 @media not ((max-width: 640px) or ((max-height: 500px) and (pointer: coarse))) {
     .modal.about-modal {
         place-items: start center;
@@ -170,7 +169,7 @@ textarea {
 
     .modal__dialog.about-modal__dialog {
         box-sizing: border-box;
-        max-height: 50vh;
+        height: 50vh;
     }
 }
 
@@ -231,8 +230,8 @@ textarea {
     outline-offset: 2px;
 }
 
-/* only the open tab takes up room, so the dialog fits that tab's content. the 1fr
-   row shrinks with the dialog on short screens, and the open panel then scrolls */
+/* only the open tab takes up room in the body. the 1fr row fills the dialog's set
+   height, and the open panel scrolls when its content runs past it */
 .modal__body.about-modal__body {
     display: grid;
     grid-template-rows: minmax(0, 1fr);
