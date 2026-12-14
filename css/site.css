@@ -508,19 +508,17 @@ textarea {
     color: #fff;
 }
 
-/* mission priorities: each title sits on its own line, sized between the body text
-   and the section headings, so the list can be skimmed by its titles alone */
+/* mission priorities: each title leads its sentence in the larger heading font, so the
+   list can be skimmed by its titles alone */
 .about-modal__points--styled {
     gap: 14px;
 }
 
 .about-modal__points--styled strong {
-    display: block;
-    margin-bottom: 2px;
+    margin-right: 2px;
     font-family: var(--font-heading);
-    font-size: 18px;
+    font-size: 20px;
     font-weight: 600;
-    line-height: 1.3;
 }
 
 .about-modal__section .about-modal__points + p {
