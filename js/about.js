@@ -212,7 +212,7 @@ const ABOUT_TABS = Object.freeze([
     label: 'Mission',
     build: () => [
       element('p', '', MISSION),
-      pointList(PRIORITIES),
+      pointList(PRIORITIES, 'about-modal__points--styled'),
     ],
   }),
   Object.freeze({
@@ -358,12 +358,13 @@ function timeline() {
   return list;
 }
 
-// a list of points, each led by its title in bold
-function pointList(points) {
-  const list = element('ul', 'about-modal__points');
+// a list of points, each led by its title in bold. the styled variant sets the
+// titles in the heading font, which sets them apart without a colon
+function pointList(points, modifier) {
+  const list = element('ul', modifier ? `about-modal__points ${modifier}` : 'about-modal__points');
   for (const [title, text] of points) {
     const item = element('li');
-    item.append(element('strong', '', `${title}:`), ` ${text}`);
+    item.append(element('strong', '', modifier ? title : `${title}:`), ` ${text}`);
     list.append(item);
   }
   return list;

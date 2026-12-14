@@ -493,6 +493,12 @@ textarea {
     color: #fff;
 }
 
+.about-modal__points--styled strong {
+    font-family: var(--font-heading);
+    font-size: 1.1em;
+    font-weight: 600;
+}
+
 .about-modal__section .about-modal__points + p {
     margin-top: 14px;
 }
