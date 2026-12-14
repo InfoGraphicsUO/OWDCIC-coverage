@@ -470,8 +470,34 @@ textarea {
     font-style: italic;
 }
 
-.about-modal__panel > .about-modal__closing {
-    margin-top: 18px;
+.about-modal__section + .about-modal__section {
+    margin-top: 22px;
+}
+
+/* bold lead-in points, as in "How this map helps" and the mission priorities */
+.about-modal__points {
+    display: grid;
+    gap: 10px;
+    margin: 0;
+    padding: 0 0 0 18px;
+    font-size: 15px;
+    line-height: 1.6;
+}
+
+.about-modal__points li::marker {
+    color: var(--ohaz-yellow);
+}
+
+.about-modal__points strong {
+    color: #fff;
+}
+
+.about-modal__section .about-modal__points + p {
+    margin-top: 14px;
+}
+
+.about-modal__panel > p + .about-modal__points {
+    margin-top: 14px;
 }
 
 .about-modal__orgs {

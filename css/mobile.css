@@ -601,7 +601,17 @@
         padding: 8px 10px;
     }
 
-    .about-modal__panel > .about-modal__closing { margin-top: 12px; }
+    .about-modal__section + .about-modal__section { margin-top: 16px; }
+
+    .about-modal__points {
+        gap: 8px;
+        padding-left: 16px;
+        font-size: 12.5px;
+        line-height: 1.5;
+    }
+
+    .about-modal__section .about-modal__points + p,
+    .about-modal__panel > p + .about-modal__points { margin-top: 10px; }
 
     /* timeline: each date sits over its text, with the dots and rail down the left edge */
     .about-modal__milestone {
