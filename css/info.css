@@ -27,6 +27,8 @@
     margin: 0;
     padding: 0;
     border: 0;
+    font-size: 19px;
+    line-height: 1.6;
 }
 
 .modal__button.info-modal__learn-more {
@@ -86,8 +88,8 @@
     flex-wrap: wrap;
     align-items: baseline;
     gap: 0 8px;
-    margin: 26px 0 16px;
-    padding-top: 22px;
+    margin: 20px 0 12px;
+    padding-top: 16px;
     border-top: 1px solid #444;
     text-decoration: none;
     font-size: 24px;
@@ -175,7 +177,7 @@
 }
 
 .about-modal__section.info-modal__section p {
-    line-height: 1.75;
+    line-height: 1.6;
 }
 
 .about-modal__section.info-modal__section p + p {
@@ -196,7 +198,7 @@
     margin: 0;
     padding: 0 0 0 22px;
     font-size: 15px;
-    line-height: 1.75;
+    line-height: 1.6;
 }
 
 .info-modal__steps li::marker {
@@ -213,6 +215,7 @@
     display: block;
     width: 100%;
     aspect-ratio: 16 / 10;
+    object-fit: contain;
     background: #1f1f1f;
     border: 1px solid #444;
     border-radius: var(--ui-radius-sm);
@@ -380,6 +383,11 @@ button.info-ui--secondary:focus-visible {
         flex-direction: column;
         align-items: stretch;
         gap: 12px;
+    }
+
+    .about-modal__panel > .info-modal__intro .info-modal__lead {
+        font-size: 14px;
+        line-height: 1.5;
     }
 
     .modal__button.info-modal__learn-more {

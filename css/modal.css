@@ -36,6 +36,11 @@
     animation: modal-in 220ms ease-in;
 }
 
+/* the dialog takes focus on open only so Tab starts inside it; it isn't a control */
+.modal__dialog:focus {
+    outline: none;
+}
+
 .modal__header {
     display: flex;
     align-items: center;
