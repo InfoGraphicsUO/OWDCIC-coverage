@@ -275,8 +275,9 @@ textarea {
 .about-modal__source-heading {
     margin: 0 0 12px;
     color: #fff;
-    font-size: 18px;
-    font-weight: 700;
+    font-family: var(--font-heading);
+    font-size: 20px;
+    font-weight: 600;
     text-decoration: underline var(--ohaz-yellow) 2px;
     text-underline-offset: 5px;
 }
