@@ -1,7 +1,9 @@
 import { openModal } from './modal.js';
 import { viewshedDiagram } from './viewshed-diagram.js';
 
-const SUMMARY = 'The Fire Camera Coverage Map is an interactive GIS tool that combines the viewsheds of wildfire detection cameras across Oregon and Washington into one visual layer. Instead of using separate portals for each camera network, this map brings together networks from state agencies, utilities, and the Oregon Hazards Lab.';
+// the map's name leads the summary in bold
+const SUMMARY_NAME = 'The Fire Camera Coverage Map';
+const SUMMARY = ' is an interactive GIS tool that combines the viewsheds of wildfire detection cameras across Oregon and Washington into one visual layer. Instead of using separate portals for each camera network, this map brings together networks from state agencies, utilities, and the Oregon Hazards Lab.';
 
 const PURPOSE = 'As wildfire seasons get longer and more severe in the Pacific Northwest, quickly detecting new fires is essential to prevent small fires from becoming major disasters. In the past, agencies, utilities, and others set up wildfire detection cameras on their own, creating a fragmented view of regional coverage. The Oregon Wildfire Detection Camera Interoperability Committee (OWDCIC) was created to close this gap and shift efforts to a unified regional strategy. The main goal? Ensure every camera, current or new, strengthens wildfire monitoring, detection, and response.';
 
@@ -199,7 +201,7 @@ const ABOUT_TABS = Object.freeze([
     id: 'overview',
     label: 'Overview',
     build: () => [
-      element('p', 'about-modal__lead', SUMMARY),
+      lead(),
       section('Purpose', element('p', '', PURPOSE)),
       section('How this map helps', pointList(MAP_USES), element('p', '', MAP_USES_CLOSING)),
       section('Timeline', timeline()),
@@ -332,6 +334,12 @@ function openAboutModal(onClose) {
   body.append(...panels);
   dialog.append(body);
   selectTab(0);
+}
+
+function lead() {
+  const node = element('p', 'about-modal__lead');
+  node.append(element('strong', '', SUMMARY_NAME), SUMMARY);
+  return node;
 }
 
 function section(title, ...children) {
