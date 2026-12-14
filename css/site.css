@@ -158,6 +158,22 @@ textarea {
     width: min(1040px, 100%);
 }
 
+/* desktop: the top stays put 10% of the way down so switching tabs only moves the
+   bottom edge, and the tabs never jump out from under the cursor. the dialog grows
+   down to fit the open tab, stopping 10% up from the bottom, and scrolls past that.
+   phones keep their full-screen layout from mobile.css */
+@media not ((max-width: 640px) or ((max-height: 500px) and (pointer: coarse))) {
+    .modal.about-modal {
+        place-items: start center;
+        padding-top: 10vh;
+    }
+
+    .modal__dialog.about-modal__dialog {
+        box-sizing: border-box;
+        max-height: 80vh;
+    }
+}
+
 /* equal side columns keep the tabs centered on the dialog */
 .about-modal__dialog .modal__header {
     display: grid;
@@ -215,9 +231,8 @@ textarea {
     outline-offset: 2px;
 }
 
-/* panels share one grid cell so the dialog is as tall as the longest tab
-   and doesn't resize when switching. the 1fr row shrinks with the dialog on
-   short screens, and the active panel is then the only thing that scrolls */
+/* only the open tab takes up room in the body. the 1fr row fills the dialog's set
+   height, and the open panel scrolls when its content runs past it */
 .modal__body.about-modal__body {
     display: grid;
     grid-template-rows: minmax(0, 1fr);
@@ -232,11 +247,10 @@ textarea {
     min-height: 0;
     padding: 22px 28px 26px;
     overflow-y: auto;
-    visibility: hidden;
 }
 
-.about-modal__panel.is-active {
-    visibility: visible;
+.about-modal__panel:not(.is-active) {
+    display: none;
 }
 
 /* a hidden tab's overlay bar would otherwise flash over the open tab when switching */
@@ -260,13 +274,8 @@ textarea {
     text-decoration: none;
 }
 
-/* data sources tab: sized out of the shared grid cell so its long list scrolls
-   inside the height the other tabs set, instead of stretching every tab.
-   citations follow GIUM and Western Migrations: headed groups, hanging indent */
-.about-modal__panel:has(> .about-modal__source-group) {
-    contain: size;
-}
-
+/* data sources tab: citations follow GIUM and Western Migrations, headed groups
+   with a hanging indent */
 .about-modal__source-group + .about-modal__source-group {
     margin-top: 22px;
 }
@@ -275,8 +284,9 @@ textarea {
 .about-modal__source-heading {
     margin: 0 0 12px;
     color: #fff;
-    font-size: 18px;
-    font-weight: 700;
+    font-family: var(--font-heading);
+    font-size: 24px;
+    font-weight: 600;
     text-decoration: underline var(--ohaz-yellow) 2px;
     text-underline-offset: 5px;
 }
@@ -391,6 +401,13 @@ textarea {
     line-height: 1.6;
 }
 
+/* the map's name at the start of the overview, in the heading font like the subheadings */
+.about-modal__name {
+    font-family: var(--font-heading);
+    font-size: 1.1em;
+    font-weight: 600;
+}
+
 .about-modal__section p {
     margin: 0;
     font-size: 15px;
@@ -470,8 +487,47 @@ textarea {
     font-style: italic;
 }
 
-.about-modal__panel > .about-modal__closing {
-    margin-top: 18px;
+.about-modal__panel > .about-modal__section + .about-modal__section {
+    margin-top: 22px;
+}
+
+/* bold lead-in points, as in "How this map helps" and the mission priorities */
+.about-modal__points {
+    display: grid;
+    gap: 10px;
+    margin: 0;
+    padding: 0 0 0 18px;
+    font-size: 15px;
+    line-height: 1.6;
+}
+
+.about-modal__points li::marker {
+    color: var(--ohaz-yellow);
+}
+
+.about-modal__points strong {
+    color: #fff;
+}
+
+/* mission priorities: each title leads its sentence in the larger heading font, so the
+   list can be skimmed by its titles alone */
+.about-modal__points--styled {
+    gap: 14px;
+}
+
+.about-modal__points--styled strong {
+    margin-right: 2px;
+    font-family: var(--font-heading);
+    font-size: 22px;
+    font-weight: 600;
+}
+
+.about-modal__section .about-modal__points + p {
+    margin-top: 14px;
+}
+
+.about-modal__panel > p + .about-modal__points {
+    margin-top: 14px;
 }
 
 .about-modal__orgs {
@@ -496,8 +552,27 @@ textarea {
     border-left: 2px solid #444;
 }
 
-/* the panel stretches to the tallest tab's height, so a column lets the logo sink to its bottom */
-.about-modal__panel:has(> .about-modal__lab-logo) {
+/* the partners tab's drifting camera background (js/partners-network.js) sits behind
+   the lists and logo, which stay painted above it */
+.about-modal__panel:has(> .about-modal__network) {
+    position: relative;
+}
+
+.about-modal__network {
+    position: absolute;
+    top: 0;
+    left: 0;
+    /* quieter than the banner so the lists stay the focus */
+    opacity: 0.5;
+    pointer-events: none;
+}
+
+.about-modal__panel:has(> .about-modal__network) > :not(.about-modal__network) {
+    position: relative;
+}
+
+/* a column lets the logo sink to the bottom when the panel is taller than its list (phones fill the screen) */
+.about-modal__panel.is-active:has(> .about-modal__lab-logo) {
     display: flex;
     flex-direction: column;
     gap: 28px;

@@ -1,31 +1,51 @@
 import { openModal } from './modal.js';
 import { viewshedDiagram } from './viewshed-diagram.js';
+import { partnersNetwork } from './partners-network.js';
 
-const SUMMARY = 'The Fire Camera Coverage Map shows where wildfire detection cameras in Oregon and Washington can see, so partners can review combined coverage across camera networks, find gaps, and plan new sites without conflicts.';
+// the map's name leads the summary in bold
+const SUMMARY_NAME = 'The Fire Camera Coverage Map';
+const SUMMARY = ' is an interactive GIS tool that combines the viewsheds of wildfire detection cameras across Oregon and Washington into one visual layer. Instead of using separate portals for each camera network, this map brings together networks from state agencies, utilities, and the Oregon Hazards Lab.';
 
-// dated milestones shown down the left edge of the history section
+const PURPOSE = 'As wildfire seasons get longer and more severe in the Pacific Northwest, quickly detecting new fires is essential to prevent small fires from becoming major disasters. In the past, agencies, utilities, and others set up wildfire detection cameras on their own, creating a fragmented view of regional coverage. The Oregon Wildfire Detection Camera Interoperability Committee (OWDCIC) was created to close this gap and shift efforts to a unified regional strategy. The main goal? Ensure every camera, current or new, strengthens wildfire monitoring, detection, and response.';
+
+// each point is [lead-in, text], shown as a bold lead-in followed by its sentence
+const MAP_USES = Object.freeze([
+  ['Eliminating blind spots', 'By layering camera viewsheds over different terrains, planners can spot high-risk areas, wildland-urban edges, and remote spaces without camera coverage.'],
+  ['Preventing siting and permitting conflicts', 'Agencies can use the map early in planning to coordinate tower locations, shared communications hubs, and permits based on land ownership boundaries, avoiding competition for the same site or overlapping funding.'],
+  ['Improving incident response', 'During active fires, dispatchers and incident commanders can use the map to speed up verification and right-size resources across agencies.'],
+  ['Aligning resources', 'Data from the combined coverage layer gives local governments, utilities, and state agencies solid evidence to combine funding for areas that need more coverage.'],
+]);
+
+const MAP_USES_CLOSING = 'This project shows that different technologies and agencies can work together as one early-warning system, guiding multi-state wildfire cooperation across the West.';
+
+// dated milestones shown down the left edge of the timeline section
 const TIMELINE = Object.freeze([
   Object.freeze({
     date: 'Feb 2022',
-    text: 'In February 2022, the Oregon Governor\'s office, BLM, and USFS requested that a work group be formed to establish cooperation between agencies across the state in detection camera efforts. The Oregon Wildfire Detection Camera Interoperability Committee (OWDCIC) was established to bring together partners from agencies that work in structural and wildland fire, emergency management, and the electrical utility sector.',
+    text: 'In February 2022, Oregon launched the first Interoperability Committee. The Oregon Governor\'s Office, the Bureau of Land Management (BLM), and the U.S. Forest Service (USFS) asked agencies to join forces and form the Oregon Wildfire Detection Camera Interoperability Committee (OWDCIC). This was the first group like this in the country. OWDCIC brought together fire agencies, emergency managers, and electric utilities to coordinate detection efforts statewide.',
   }),
   Object.freeze({
     date: '2024',
-    text: 'In 2024, under leadership from the USFS the Washington camera interoperability group formed to pursue similar solutions as the Oregon counterpart.',
+    text: 'In 2024, the program expanded into Washington. Following Oregon\'s example, the USFS led the creation of a similar group in Washington to help coordinate camera networks in the region and share technical solutions between the two states.',
   }),
 ]);
 
-const MISSION = 'The OWDCIC\'s mission is to build relationships, increase interoperability and resilience, ensure cross governmental and cross jurisdictional communications and cooperation, and to identify and implement best practices to achieve interoperable fire tools that support response agencies at a statewide scale. The first group of its kind in the nation, the OWDCIC is now serving as a model for new regional and state interoperability workgroups in the Pacific Northwest. Committee work has resulted in opportunities and accomplishments such as development of a statewide combined detection map GIS layer, annual efficacy reporting and elimination of conflicts in siting and permitting between agencies.';
+const MISSION = 'As the nation\'s first group of its kind, OWDCIC brings together fire agencies, emergency managers, and utility partners to build a strong, interoperable detection network. Its work is guided by a clear set of priorities and outcomes:';
 
-const GOAL = 'The OWDCIC\'s goal is to define and establish true interoperability between camera systems regarding technological products and data products – the work proposed here is targeted to advance this goal.';
-
-const CLOSING = 'Through the work of the OWDCIC and a commitment to collaboration on technology, policy funding opportunities and strengthening relationships between the partners utilizing detection camera platforms in Oregon.';
+const PRIORITIES = Object.freeze([
+  ['Unify statewide coverage', 'Maintain a combined GIS detection map layer that gives all response partners a single, accurate picture of camera visibility and blind spots.'],
+  ['Break down agency silos', 'Foster direct communication and collaboration across local, state, federal, and tribal jurisdictions. This helps connect structural fire, wildland fire, emergency management, and electric utilities.'],
+  ['Achieve true system interoperability', 'Set shared standards for camera hardware and data products so feeds, alerts, and mapping tools work smoothly across platforms.'],
+  ['Eliminate conflicts', 'Coordinate camera placement early to avoid duplicate coverage, resolve permitting issues, and maximize infrastructure investments.'],
+  ['Measure performance', 'Support annual efficacy reports to track detection speed, operational value, and network reliability.'],
+  ['Align resources', 'Pool and coordinate resources and policy strategies to sustainably expand detection infrastructure across the Pacific Northwest.'],
+]);
 
 // draft copy for the data process tab until Leland's final text is ready
 const DATA_PROCESS = Object.freeze([
   Object.freeze({
     title: 'What is a viewshed?',
-    text: 'A viewshed is the area of ground a camera can see from where it sits. Each shaded area on the map is the terrain we estimate is in a camera\'s line of sight, out to 12 miles.',
+    text: 'A viewshed is the area of ground a camera can see from where it sits. Each shaded area on the map is the terrain we estimate is in a camera\'s line of sight, capped at 12 miles.',
   }),
   Object.freeze({
     title: 'Why they matter',
@@ -176,14 +196,24 @@ export function initAbout() {
   });
 }
 
+// tab switch timing: each block slides in quickly, a beat after the one above it,
+// while the height eases a little longer
+const TAB_RESIZE_MS = 320;
+const TAB_FADE_MS = 280;
+const TAB_STAGGER_MS = 50;
+const TAB_STAGGER_MAX = 10;
+const TAB_EASING = 'cubic-bezier(0.22, 0.8, 0.3, 1)';
+
 // each tab builds its own panel content the first time the modal opens
 const ABOUT_TABS = Object.freeze([
   Object.freeze({
     id: 'overview',
     label: 'Overview',
     build: () => [
-      element('p', 'about-modal__lead', SUMMARY),
-      section('How it started', timeline()),
+      lead(),
+      section('Purpose', element('p', '', PURPOSE)),
+      section('How this map helps', pointList(MAP_USES), element('p', '', MAP_USES_CLOSING)),
+      section('Timeline', timeline()),
     ],
   }),
   Object.freeze({
@@ -191,8 +221,7 @@ const ABOUT_TABS = Object.freeze([
     label: 'Mission',
     build: () => [
       element('p', '', MISSION),
-      callout(GOAL),
-      element('p', 'about-modal__closing', CLOSING),
+      pointList(PRIORITIES, 'about-modal__points--styled'),
     ],
   }),
   Object.freeze({
@@ -228,7 +257,7 @@ const ABOUT_TABS = Object.freeze([
       for (const group of ORGANIZATION_GROUPS) {
         columns.append(section(group.title, organizationList(group.names)));
       }
-      return [columns, labLogo()];
+      return [partnersNetwork(), columns, labLogo()];
     },
   }),
 ]);
@@ -285,7 +314,17 @@ function openAboutModal(onClose) {
     tabs[next].focus();
   });
 
+  // switching tabs eases the dialog's height from the old tab's to the new one's, and
+  // every pick, the first one on open included, reveals the panel's blocks top to bottom
+  let resize = null;
+
   function selectTab(index) {
+    const animate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const switching = panels.some((panel) => panel.classList.contains('is-active'));
+    // read mid-animation height before stopping it, so a quick second click carries on from there
+    const from = dialog.getBoundingClientRect().height;
+    resize?.cancel();
+
     tabs.forEach((tab, i) => {
       const selected = i === index;
       tab.classList.toggle('is-active', selected);
@@ -296,6 +335,16 @@ function openAboutModal(onClose) {
     });
     body.scrollTop = 0;
     centerTab(tabs[index]);
+
+    if (!animate) return;
+    const to = dialog.getBoundingClientRect().height;
+    if (switching && Math.abs(to - from) > 1) {
+      resize = dialog.animate(
+        [{ height: `${from}px` }, { height: `${to}px` }],
+        { duration: TAB_RESIZE_MS, easing: TAB_EASING },
+      );
+    }
+    revealPanel(panels[index]);
   }
 
   // on phones the tabs scroll sideways, so the picked one is brought fully into view
@@ -316,6 +365,36 @@ function openAboutModal(onClose) {
   selectTab(0);
 }
 
+function lead() {
+  const node = element('p', 'about-modal__lead');
+  node.append(element('strong', 'about-modal__name', SUMMARY_NAME), SUMMARY);
+  return node;
+}
+
+// the panel's blocks fade in from a little to the right one after another, top to
+// bottom. each heading, paragraph, list item, callout or figure is one block; blocks
+// past the cap all start together so long tabs don't keep animating
+const REVEAL_BLOCKS = 'h3, p, li, blockquote, figure, .about-modal__diagram, .about-modal__lab-logo, details';
+
+function revealPanel(panel) {
+  const blocks = [...panel.querySelectorAll(REVEAL_BLOCKS)]
+    .filter((block) => !block.parentElement.closest(REVEAL_BLOCKS))
+    .map((block) => ({ block, box: block.getBoundingClientRect() }))
+    .sort((a, b) => a.box.top - b.box.top || a.box.left - b.box.left);
+
+  blocks.forEach(({ block }, i) => {
+    block.animate(
+      [{ opacity: 0, transform: 'translateX(12px)' }, { opacity: 1, transform: 'none' }],
+      {
+        duration: TAB_FADE_MS,
+        delay: Math.min(i, TAB_STAGGER_MAX) * TAB_STAGGER_MS,
+        easing: TAB_EASING,
+        fill: 'backwards',
+      },
+    );
+  });
+}
+
 function section(title, ...children) {
   const node = element('section', 'about-modal__section');
   node.append(element('h3', 'about-modal__heading', title), ...children);
@@ -327,6 +406,18 @@ function timeline() {
   for (const { date, text } of TIMELINE) {
     const item = element('li', 'about-modal__milestone');
     item.append(element('span', 'about-modal__date', date), element('p', '', text));
+    list.append(item);
+  }
+  return list;
+}
+
+// a list of points, each led by its title in bold. the styled variant sets the
+// titles in the heading font, which sets them apart without a colon
+function pointList(points, modifier) {
+  const list = element('ul', modifier ? `about-modal__points ${modifier}` : 'about-modal__points');
+  for (const [title, text] of points) {
+    const item = element('li');
+    item.append(element('strong', '', modifier ? title : `${title}:`), ` ${text}`);
     list.append(item);
   }
   return list;
