@@ -195,9 +195,12 @@ export function initAbout() {
   });
 }
 
-// tab switch timing: the height eases a little longer than the content fades in
+// tab switch timing: each block slides in quickly, a beat after the one above it,
+// while the height eases a little longer
 const TAB_RESIZE_MS = 320;
-const TAB_FADE_MS = 240;
+const TAB_FADE_MS = 180;
+const TAB_STAGGER_MS = 35;
+const TAB_STAGGER_MAX = 10;
 const TAB_EASING = 'cubic-bezier(0.22, 0.8, 0.3, 1)';
 
 // each tab builds its own panel content the first time the modal opens
@@ -311,7 +314,8 @@ function openAboutModal(onClose) {
   });
 
   // switching tabs eases the dialog's height from the old tab's to the new one's and
-  // fades the new panel in. the first pick on open is left to the modal's own entrance
+  // reveals the new panel's blocks top to bottom. the first pick on open is left to
+  // the modal's own entrance
   let resize = null;
 
   function selectTab(index) {
@@ -340,10 +344,7 @@ function openAboutModal(onClose) {
         { duration: TAB_RESIZE_MS, easing: TAB_EASING },
       );
     }
-    panels[index].animate(
-      [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }],
-      { duration: TAB_FADE_MS, easing: TAB_EASING },
-    );
+    revealPanel(panels[index]);
   }
 
   // on phones the tabs scroll sideways, so the picked one is brought fully into view
@@ -368,6 +369,30 @@ function lead() {
   const node = element('p', 'about-modal__lead');
   node.append(element('strong', 'about-modal__name', SUMMARY_NAME), SUMMARY);
   return node;
+}
+
+// the panel's blocks fade in from a little to the right one after another, top to
+// bottom. each heading, paragraph, list item, callout or figure is one block; blocks
+// past the cap all start together so long tabs don't keep animating
+const REVEAL_BLOCKS = 'h3, p, li, blockquote, figure, .about-modal__diagram, .about-modal__lab-logo, details';
+
+function revealPanel(panel) {
+  const blocks = [...panel.querySelectorAll(REVEAL_BLOCKS)]
+    .filter((block) => !block.parentElement.closest(REVEAL_BLOCKS))
+    .map((block) => ({ block, box: block.getBoundingClientRect() }))
+    .sort((a, b) => a.box.top - b.box.top || a.box.left - b.box.left);
+
+  blocks.forEach(({ block }, i) => {
+    block.animate(
+      [{ opacity: 0, transform: 'translateX(12px)' }, { opacity: 1, transform: 'none' }],
+      {
+        duration: TAB_FADE_MS,
+        delay: Math.min(i, TAB_STAGGER_MAX) * TAB_STAGGER_MS,
+        easing: TAB_EASING,
+        fill: 'backwards',
+      },
+    );
+  });
 }
 
 function section(title, ...children) {
