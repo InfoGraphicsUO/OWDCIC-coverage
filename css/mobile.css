@@ -592,7 +592,7 @@
     .about-modal__heading,
     .about-modal__source-heading {
         margin-bottom: 8px;
-        font-size: 16px;
+        font-size: 19px;
         text-underline-offset: 4px;
     }
 
@@ -612,7 +612,7 @@
 
     .about-modal__points--styled { gap: 12px; }
 
-    .about-modal__points--styled strong { font-size: 16px; }
+    .about-modal__points--styled strong { font-size: 17px; }
 
     .about-modal__section .about-modal__points + p,
     .about-modal__panel > p + .about-modal__points { margin-top: 10px; }
