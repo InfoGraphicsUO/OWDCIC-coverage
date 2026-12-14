@@ -392,6 +392,13 @@ textarea {
     line-height: 1.6;
 }
 
+/* the map's name at the start of the overview, in the heading font like the subheadings */
+.about-modal__name {
+    font-family: var(--font-heading);
+    font-size: 1.1em;
+    font-weight: 600;
+}
+
 .about-modal__section p {
     margin: 0;
     font-size: 15px;

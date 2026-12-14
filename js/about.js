@@ -338,7 +338,7 @@ function openAboutModal(onClose) {
 
 function lead() {
   const node = element('p', 'about-modal__lead');
-  node.append(element('strong', '', SUMMARY_NAME), SUMMARY);
+  node.append(element('strong', 'about-modal__name', SUMMARY_NAME), SUMMARY);
   return node;
 }
 
