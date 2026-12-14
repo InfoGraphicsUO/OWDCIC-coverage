@@ -61,3 +61,20 @@
     border-right: 0;
     border-left: 8px solid var(--tooltip-bg);
 }
+
+.info-tooltip[data-side="bottom"] {
+    /* keep the upward arrow visible above the tooltip box */
+    overflow: visible;
+}
+
+.info-tooltip[data-side="bottom"]::before {
+    top: auto;
+    right: auto;
+    bottom: 100%;
+    left: 50%;
+    border-top: 0;
+    border-right: 6px solid transparent;
+    border-bottom: 8px solid var(--tooltip-bg);
+    border-left: 6px solid transparent;
+    transform: translateX(-50%);
+}
