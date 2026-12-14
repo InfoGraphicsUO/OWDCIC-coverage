@@ -552,6 +552,23 @@ textarea {
     border-left: 2px solid #444;
 }
 
+/* the partners tab's drifting camera background (js/partners-network.js) sits behind
+   the lists and logo, which stay painted above it */
+.about-modal__panel:has(> .about-modal__network) {
+    position: relative;
+}
+
+.about-modal__network {
+    position: absolute;
+    top: 0;
+    left: 0;
+    pointer-events: none;
+}
+
+.about-modal__panel:has(> .about-modal__network) > :not(.about-modal__network) {
+    position: relative;
+}
+
 /* a column lets the logo sink to the bottom when the panel is taller than its list (phones fill the screen) */
 .about-modal__panel.is-active:has(> .about-modal__lab-logo) {
     display: flex;

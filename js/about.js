@@ -1,5 +1,6 @@
 import { openModal } from './modal.js';
 import { viewshedDiagram } from './viewshed-diagram.js';
+import { partnersNetwork } from './partners-network.js';
 
 // the map's name leads the summary in bold
 const SUMMARY_NAME = 'The Fire Camera Coverage Map';
@@ -256,7 +257,7 @@ const ABOUT_TABS = Object.freeze([
       for (const group of ORGANIZATION_GROUPS) {
         columns.append(section(group.title, organizationList(group.names)));
       }
-      return [columns, labLogo()];
+      return [partnersNetwork(), columns, labLogo()];
     },
   }),
 ]);
