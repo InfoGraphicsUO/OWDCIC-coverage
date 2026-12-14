@@ -23,16 +23,15 @@ const TUTORIALS = Object.freeze([
     columns: [
       [
         ['Exploring data and locating specific areas', [
-          'On the sidebar, there are three tabs. The [[coverage-report]] tab allows you to view specific areas, divisions, cameras, or government boundaries and find statistics about camera coverage within those areas. If you want to find a location not represented by a coverage report, simply click the [[search]] search button over the map to search and zoom to a specific location (or coordinates!).',
+          'On the sidebar, there are three specific tabs. The [[coverage-report]] tab allows you to view specific areas, divisions, cameras, or government boundaries and find statistics about camera coverage within those areas. If you want to find a location not represented by a coverage report, simply click the [[search]] search button over the map to search and zoom to a specific location (or coordinates!).',
         ]],
         ['Exploring and modifying the appearance of the map', [
-          'There are two other tabs on the sidebar. [[layers]] allows you to turn on or off different map features, and also works as a legend to better understand what is shown on the map. Many layers are off by default, so we encourage you to explore this tab and experiment with map features.',
-          '[[basemap]] allows you to change the look of the underlying map. There are three: our [[basemap-default]] green basemap, a [[basemap-satellite]] satellite basemap, and a [[basemap-simple]] simple white basemap. The satellite basemap can help with locating real features like mountains and forests, and the simple basemap makes layers on the map pop and feel less cluttered. All of these map changes can be edited when exporting a print report as well!',
+          'There are two other tabs on the sidebar. [[layers]] allows you to turn on or off different map features, and also functions as a legend to better understand what is represented on the map. There are many layers we have that are off by default, so we encourage you to explore this tab and experiment with map features. [[basemap]] allows you to modify the appearance of the underlying map. We have three available: our default [[basemap-default]] green basemap, a [[basemap-satellite]] satellite basemap, and a [[basemap-simple]] simple white basemap. The satellite basemap might be more helpful for locating real features like mountains and forests, and the simple basemap might be more helpful for making layers on the map pop and feel less cluttered. All of these map modifications can be edited when exporting a print report as well!',
         ]],
       ],
       [
         ['Learning who and what is behind the creation of this map', [
-          'Either click the [[about]] button in the banner above the map, or click [[learn-more]] here. The About page covers the goals and mission of the project, who is behind it, the data powering the map, how camera viewsheds are made, and more.',
+          'Either click the [[about]] button in the banner in the map view or click [[learn-more]] in this current view. The About page features information about the goals and mission of the project, who is behind the project, the underlying data powering this project, explanations of camera viewsheds, and more.',
         ]],
       ],
     ],
@@ -41,12 +40,13 @@ const TUTORIALS = Object.freeze([
     id: 'print-report',
     label: 'create a print report for a specific area',
     steps: [
-      'On the sidebar in the [[coverage-report]] tab, click the type of area you\'d like to analyze, like [[row-federal-land]].',
+      'On the sidebar in the [[coverage-report]] tab, click the type of area you\'d like to analyze, like [[row-federal-land]] and then [[row-national-forest]].',
       'Then, click the specific sub-area you\'d like to see, like [[row-deschutes]] (or choose an "All" option to see an overview of all sub-areas).',
-      'Once you\'ve selected your area, choose [[export-as]] on the analysis panel on the right.',
-      '(Optional) Edit the map layers or drag and zoom the view before making your print report, then click [[export]].',
+      'Once you\'ve selected your area, choose [[export-as]] on the analysis panel on the right. For an "All" option, then pick [[map-report]].',
+      '(Optional) Edit the map layers or view before accessing your print report, then click [[export]].',
       'Export the report in the format of your choosing: [[download-png]] or [[download-pdf]].',
     ],
+    desktopOnly: 'Print reports are made on a computer.',
     video: 'img/tutorials/print-report.mp4',
     caption: 'A video demonstration showing a print report for Deschutes National Forest',
   }),
@@ -61,6 +61,7 @@ const TUTORIALS = Object.freeze([
       '(Optional) Edit the map layers or drag and zoom the overview map, then click [[export]].',
       'Look through the report pages, then click [[download-pdf]].',
     ],
+    desktopOnly: 'Summary reports are made on a computer.',
     video: 'img/tutorials/summary-report.mp4',
     caption: 'A video demonstration showing a summary report for All National Forests',
   }),
@@ -68,7 +69,7 @@ const TUTORIALS = Object.freeze([
     id: 'tilt',
     label: 'tilt the map for a 3D view',
     steps: [
-      'Zoom in on an area with mountains or valleys, like Mount Hood, by scrolling over the map. The map shows the terrain in 3D, so tilting shows the most up close.',
+      'Zoom in on an area with mountains or valleys, like Mount Hood, by scrolling over the map. The map draws the terrain in 3D, so tilting shows it best when you\'re zoomed in close.',
       'Hold the right mouse button (or hold Ctrl and the left mouse button) and drag up to tilt the map. Drag left or right to turn it. On a touchscreen, drag up or down with two fingers.',
       'Look around from different angles to see how ridges and valleys shape what each camera can see.',
       'The [[compass]] compass shows which way is north. Click it to turn north back to the top, or click [[home]] to go back to the default flat view of both states.',
@@ -100,6 +101,7 @@ const CONTROLS = Object.freeze({
   'report-icon': ['icon', null, 'fa-file-pdf', 'PDF report icon'],
   'full-report': ['option', 'Full summary report (PDF)', 'fa-file-pdf'],
   'summary-csv': ['option', 'Summary data (CSV)', 'fa-file-csv'],
+  'map-report': ['option', 'Map report', 'fa-map'],
   'basemap-default': ['swatch', null, 'outdoors', 'Default basemap'],
   'basemap-satellite': ['swatch', null, 'satellite', 'Satellite basemap'],
   'basemap-simple': ['swatch', null, 'simple', 'Simple basemap'],
@@ -127,18 +129,32 @@ export function initInfo({ openCamera, autoOpen = true }) {
   if (autoOpen && !seenLatest()) openInfo();
 }
 
+// the visitor's storage, or the tab's when that's blocked (as in some embedded frames),
+// so blocked storage shows the splash once per tab instead of on every load
+function storage() {
+  for (const name of ['localStorage', 'sessionStorage']) {
+    try {
+      const store = window[name];
+      store.getItem(SEEN_KEY);
+      return store;
+    } catch {
+      // blocked; try the next
+    }
+  }
+  return null;
+}
+
 function seenLatest() {
   try {
-    return localStorage.getItem(SEEN_KEY) === LATEST_UPDATE.date;
+    return storage()?.getItem(SEEN_KEY) === LATEST_UPDATE.date;
   } catch {
-    // storage blocked: show it, since there's no way to remember it was seen
     return false;
   }
 }
 
 function markSeen() {
   try {
-    localStorage.setItem(SEEN_KEY, LATEST_UPDATE.date);
+    storage()?.setItem(SEEN_KEY, LATEST_UPDATE.date);
   } catch {
     // nothing to remember it in
   }
@@ -290,6 +306,10 @@ function tutorialView(tutorial, showAbout) {
 
   node.classList.add('info-modal__steps-layout');
   const steps = element('ol', 'info-modal__steps');
+  // phones hide Export as…, so the report tutorials point to a computer there
+  if (tutorial.desktopOnly) {
+    node.prepend(element('p', 'info-modal__desktop-note', tutorial.desktopOnly));
+  }
   for (const text of tutorial.steps) steps.append(withControls(element('li'), text, showAbout));
 
   const figure = element('figure', 'info-modal__demo');

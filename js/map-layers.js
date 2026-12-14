@@ -1327,13 +1327,15 @@ async function loadFilterOptions(typeValue) {
 
 // open the filter named by the URL query string; unknown names leave the page as it is
 async function applyAnchor() {
-  const request = ++anchorRequest;
   // a refresh starts over from the default view; settings are kept separately
   if (isPageReload()) {
     setAnchor('');
     return;
   }
-  await openAnchor(parseAnchor(window.location.search), request);
+  // a page without a link leaves alone any open the Info splash started while loading
+  const anchor = parseAnchor(window.location.search);
+  if (!anchor) return;
+  await openAnchor(anchor, ++anchorRequest);
 }
 
 // opens the view an anchor names, as { type, option } slugs; the Info splash's camera

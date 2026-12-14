@@ -90,7 +90,7 @@
     padding-top: 22px;
     border-top: 1px solid #444;
     text-decoration: none;
-    font-size: 26px;
+    font-size: 24px;
 }
 
 .info-modal__question-label {
@@ -137,6 +137,16 @@
 
 .info-modal__question-mark {
     margin-left: -4px;
+}
+
+/* phones can't export, so the report tutorials say so there */
+.info-modal__desktop-note {
+    display: none;
+    grid-column: 1 / -1;
+    margin: 0;
+    color: #c8c8c8;
+    font-size: 12.5px;
+    font-style: italic;
 }
 
 /* only the picked tutorial shows */
@@ -238,7 +248,7 @@
 /* the sidebar's rail tabs */
 .info-ui--rail {
     background: #3a3939;
-    border: 1px solid var(--control-chrome-border);
+    box-shadow: 2px 2px 6px rgba(0, 0, 0, .22);
     border-radius: 0 var(--ui-radius-sm) var(--ui-radius-sm) 0;
 }
 
@@ -270,11 +280,9 @@
     background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='17' viewBox='0 0 9 17'%3E%3Cpath d='M4.5 .5 8.5 8h-8z' fill='%23fff'/%3E%3Cpath d='M.9 9h7.2L4.5 15.8z' fill='none' stroke='%23fff' stroke-width='1'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
-/* the banner's About, uppercase on the banner grey */
+/* the banner's About: plain uppercase text on the banner grey */
 .info-ui--banner {
-    background: var(--ohaz-grey);
-    border: 1px solid #555;
-    border-bottom: 2px solid var(--ohaz-yellow);
+    background: #1f1f1f;
     letter-spacing: 0.06em;
     text-transform: uppercase;
 }
@@ -396,4 +404,6 @@ button.info-ui--secondary:focus-visible {
     .info-modal__subheading { font-size: 16px; }
 
     .info-ui { font-size: 11px; }
+
+    .info-modal__desktop-note { display: block; }
 }
