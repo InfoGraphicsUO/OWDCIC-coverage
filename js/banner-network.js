@@ -1,4 +1,4 @@
-// fills the banner behind the title and About with drifting cameras (drawn by
+// fills the banner behind the title and the Info and About buttons with drifting cameras (drawn by
 // js/camera-network.js), fading out around the text
 import { onSettingChange } from './settings.js';
 import { camera, drawCameras, loadRings, newSeed, seededRandom } from './camera-network.js';
@@ -6,8 +6,8 @@ import { camera, drawCameras, loadRings, newSeed, seededRandom } from './camera-
 (() => {
     const banner = document.querySelector(".site-banner");
     const title = banner?.querySelector(".site-banner__title");
-    const about = banner?.querySelector(".site-banner__about");
-    if (!banner || !title || !about) return;
+    const buttons = [...(banner?.querySelectorAll(".site-banner__about") ?? [])];
+    if (!banner || !title || !buttons.length) return;
 
     const canvas = document.createElement("canvas");
     canvas.className = "site-banner__network";
@@ -24,7 +24,7 @@ import { camera, drawCameras, loadRings, newSeed, seededRandom } from './camera-
     // spacing between cameras, and how far each one wanders from its home spot
     const SPACING = 52;
     const DRIFT = 3;
-    // how far either side of the title and About the rings take to fade out
+    // how far either side of the title and buttons the rings take to fade out
     const FADE = 56;
 
     let width = 0;
@@ -58,13 +58,12 @@ import { camera, drawCameras, loadRings, newSeed, seededRandom } from './camera-
     function resize() {
         const bannerRect = banner.getBoundingClientRect();
         const titleRect = title.getBoundingClientRect();
-        const aboutRect = about.getBoundingClientRect();
         const left = titleRect.left - bannerRect.left;
 
         width = Math.max(0, bannerRect.width - left);
         height = bannerRect.height - 5;
         // the text the rings fade away from, in canvas coordinates
-        clearRects = [titleRect, aboutRect].map((rect) => ({
+        clearRects = [titleRect, ...buttons.map((button) => button.getBoundingClientRect())].map((rect) => ({
             left: rect.left - bannerRect.left - left,
             right: rect.right - bannerRect.left - left,
             top: rect.top - bannerRect.top,

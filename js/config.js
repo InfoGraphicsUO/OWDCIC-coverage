@@ -366,3 +366,12 @@ export const REGION_DATA_BOUNDS = Object.freeze([
 export function emptyFeatureCollection() {
   return { type: 'FeatureCollection', features: [] };
 }
+
+// the newest camera data update, shown under "Latest update" in the Info splash
+// date is the update's day; a new date opens the splash again for returning visitors
+// a camera name in {braces} links to that camera: the splash closes and the map opens its report
+// change this with each data update that adds cameras (see docs/data-maintenance.csv)
+export const LATEST_UPDATE = Object.freeze({
+  date: '2026-12-02',
+  text: 'Two new cameras installed and added! View {Mount Olive} in Okanogan County, WA, and view {Deer Creek Flat} in Snohomish County, WA.',
+});

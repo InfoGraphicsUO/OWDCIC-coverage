@@ -73,6 +73,7 @@ import { addHoverLayer, pointerCanHover } from './hover-info.js';
 import { showFeaturePopup } from './popups.js';
 import { getSetting, onSettingChange, setSetting } from './settings.js';
 import { initAbout } from './about.js';
+import { initInfo } from './info.js';
 
 const LABEL_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -675,6 +676,11 @@ const FIRE_MARKER_SIZES = [
 
 // render control shells before Mapbox and providers finish loading
 initAbout();
+// a shared link opens its own view first, so the splash waits for the Info button then
+initInfo({
+  openCamera: (name) => openAnchor({ type: 'camera', option: anchorSlug(name) }),
+  autoOpen: !parseAnchor(window.location.search),
+});
 
 // rows left out of js/visible-content.js are kept aside so their layers stay off
 const legendRows = visibleLegendItems(legendItems(), VISIBLE_LAYERS);
@@ -1328,13 +1334,20 @@ async function loadFilterOptions(typeValue) {
 
 // open the filter named by the URL query string; unknown names leave the page as it is
 async function applyAnchor() {
-  const request = ++anchorRequest;
   // a refresh starts over from the default view; settings are kept separately
   if (isPageReload()) {
     setAnchor('');
     return;
   }
+  // a page without a link leaves alone any open the Info splash started while loading
   const anchor = parseAnchor(window.location.search);
+  if (!anchor) return;
+  await openAnchor(anchor, ++anchorRequest);
+}
+
+// opens the view an anchor names, as { type, option } slugs; the Info splash's camera
+// links come through here too. request is the anchorRequest that owns this open
+async function openAnchor(anchor, request = ++anchorRequest) {
   if (!anchor) return;
 
   const type = anchorType(FILTER_TYPES, anchor.type);
