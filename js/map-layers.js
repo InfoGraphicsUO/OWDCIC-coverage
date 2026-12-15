@@ -676,7 +676,7 @@ const FIRE_MARKER_SIZES = [
 
 // render control shells before Mapbox and providers finish loading
 initAbout();
-// a shared link opens its own view first, so the splash waits for the Info button then
+// a shared link opens its own view first, so the splash stays closed then
 initInfo({
   openCamera: (name) => openAnchor({ type: 'camera', option: anchorSlug(name) }),
   autoOpen: !parseAnchor(window.location.search),

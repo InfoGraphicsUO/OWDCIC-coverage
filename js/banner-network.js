@@ -1,4 +1,4 @@
-// fills the banner behind the title and the Info and About buttons with drifting cameras (drawn by
+// fills the banner behind the title and the About button with drifting cameras (drawn by
 // js/camera-network.js), fading out around the text
 import { onSettingChange } from './settings.js';
 import { camera, drawCameras, loadRings, newSeed, seededRandom } from './camera-network.js';

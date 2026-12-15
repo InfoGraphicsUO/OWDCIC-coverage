@@ -4,8 +4,7 @@ import { LATEST_UPDATE } from './config.js';
 import { anchorSlug, formatAnchor } from './anchor-links.js';
 
 // the Info splash: a short welcome and the latest camera update
-// it opens by itself on a first visit and again after each new LATEST_UPDATE, and the
-// banner's Info button opens it any time
+// it opens by itself on a first visit and again after each new LATEST_UPDATE
 
 const TITLE = 'Welcome to Fire Camera Coverage';
 const INTRO = 'This interactive map shows what wildfire detection cameras in Oregon and Washington can see, so partners can review combined coverage across camera networks, find gaps, and plan new sites without conflicts.';
@@ -15,25 +14,14 @@ const LEARN_MORE = 'Learn more about the project';
 const SEEN_KEY = 'owdcic-info-seen-update';
 
 /**
- * wires the banner's Info button and opens the splash on a first visit or a new update
+ * opens the splash on a first visit or a new update
  * openCamera(name) selects that camera on the map, after the splash has closed
  * autoOpen is false when the page was opened from a shared link, so the link's view shows first
  */
 export function initInfo({ openCamera, autoOpen = true }) {
-  const button = document.getElementById('info-button');
-  if (!button) return;
-
-  const openInfo = () => {
-    button.setAttribute('aria-expanded', 'true');
-    markSeen();
-    openInfoModal({
-      openCamera,
-      onClose: () => button.setAttribute('aria-expanded', 'false'),
-    });
-  };
-  button.addEventListener('click', openInfo);
-
-  if (autoOpen && !seenLatest()) openInfo();
+  if (!autoOpen || seenLatest()) return;
+  markSeen();
+  openInfoModal({ openCamera });
 }
 
 // the visitor's storage, or the tab's when that's blocked (as in some embedded frames),
@@ -67,13 +55,12 @@ function markSeen() {
   }
 }
 
-function openInfoModal({ openCamera, onClose }) {
+function openInfoModal({ openCamera }) {
   const { overlay, dialog, close } = openModal({
     id: 'info',
     title: TITLE,
     closeLabel: 'Close info',
     className: 'about-modal',
-    onClose,
   });
   overlay.classList.add('info-modal');
   dialog.classList.add('info-modal__dialog');
