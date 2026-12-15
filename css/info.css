@@ -43,15 +43,15 @@
     margin: 0;
     padding: 0;
     border: 0;
-    font-size: 19px;
-    line-height: 1.6;
+    font-size: 14px;
+    line-height: 1.55;
 }
 
 .modal__button.info-modal__learn-more {
     flex: 0 0 auto;
     max-width: 240px;
     padding: 12px 18px;
-    font-size: 15px;
+    font-size: 13px;
     line-height: 1.3;
 }
 
@@ -63,7 +63,7 @@
 .info-modal__update-heading {
     margin: 0 0 4px;
     font-family: var(--font-heading);
-    font-size: 19px;
+    font-size: 16px;
     font-weight: 600;
 }
 
@@ -71,12 +71,12 @@
     margin-left: 6px;
     color: #b8b8b8;
     font-family: "Clarity City", sans-serif;
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 500;
 }
 
 .about-modal__goal.info-modal__update p {
-    font-size: 15px;
+    font-size: 13px;
     font-style: normal;
 }
 
@@ -135,26 +135,26 @@
     }
 
     .about-modal__panel > .info-modal__intro .info-modal__lead {
-        font-size: 14px;
+        font-size: 12.5px;
         line-height: 1.5;
     }
 
     .modal__button.info-modal__learn-more {
         max-width: none;
-        font-size: 13px;
+        font-size: 12px;
     }
 
     /* still one line on a phone, a little over the banner title's phone size */
     .about-modal__dialog.info-modal__dialog .modal__header h2 { font-size: clamp(18px, 5.3vw, 24px); }
 
-    .info-modal__update-heading { font-size: 16px; }
+    .info-modal__update-heading { font-size: 14px; }
 
     .info-modal__logos { gap: 24px; margin-top: 18px; }
     .info-modal__logo--igl img { height: 40px; }
     .info-modal__logo--ohaz img { height: 56px; }
 
     .about-modal__goal.info-modal__update p {
-        font-size: 12.5px;
+        font-size: 12px;
         line-height: 1.6;
     }
 }
