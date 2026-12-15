@@ -669,9 +669,17 @@ function initLocationSearch(map) {
   });
 }
 
+// listeners notified when the map is sent home, so queued report zooms can stand down
+const mapHomeListeners = [];
+
+export function onMapHome(listener) {
+  mapHomeListeners.push(listener);
+}
+
 // sends the camera to the starting view and leaves the coverage report as it is;
 // the globe button does only this, and Reset map clears the report first
 export function moveMapHome(map) {
+  for (const listener of mapHomeListeners) listener();
   const padding = mapPanelPadding(map);
   // a phone's home is the whole region, since the desktop view doesn't fit its screen
   if (isPhoneLayout()) {

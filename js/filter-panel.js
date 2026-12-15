@@ -57,6 +57,8 @@ export function initFilterPanel({
 
   // folders (groups of types) the user has open, as joined name paths
   const openFolders = new Set();
+  // cleared once the category list is actually visible and scrolled back to its first row
+  let resetCategoryScroll = false;
 
   const header = document.createElement('div');
   header.className = 'filter-panel__header';
@@ -157,6 +159,15 @@ export function initFilterPanel({
     ? types.find(({ value }) => value === activeType.parent.type) ?? null
     : null);
 
+  const flushCategoryScroll = () => {
+    if (!resetCategoryScroll || categoryView.hidden || root.closest('[hidden]')) return;
+    categoryList.scrollTop = 0;
+    // a collapsed phone sheet can defer layout until reopened, so keep the reset armed until then
+    if (!document.getElementById('control-sidebar')?.classList.contains('is-collapsed')) {
+      resetCategoryScroll = false;
+    }
+  };
+
   const showCategoryView = ({ animate = true } = {}) => {
     reportHover(null);
     title.textContent = 'Coverage report by...';
@@ -166,6 +177,7 @@ export function initFilterPanel({
     // render again so the current search term and active type are reflected
     viewFade.show(categoryView, { animate });
     renderCategories();
+    flushCategoryScroll();
   };
 
   const showOptionView = ({ animate = true } = {}) => {
@@ -182,16 +194,30 @@ export function initFilterPanel({
     syncOptionSearch();
   };
 
-  // a list made only of further menus, like Federal land's two, is too short to need a search
-  const listsOnlyMenus = () => options.length > 0 && options.every((option) => nestedType(option));
+  // a type whose options only open further menus, like Federal land, hides its search up front
+  // so it never flashes while loading; if direct options ever load, the search returns
+  const listsOnlyMenus = () => Boolean(activeType) && (
+    options.length
+      ? options.every((option) => nestedType(option))
+      : types.some(({ parent }) => parent?.type === activeType.value)
+  );
   const syncOptionSearch = () => {
-    optionSearch.wrapper.hidden = listsOnlyMenus();
+    const hide = listsOnlyMenus();
+    optionSearch.wrapper.hidden = hide;
+    if (hide) optionSearch.input.value = '';
   };
 
-  // lands keyboard focus in the open type: its search, or the list when the search is hidden
+  // lands keyboard focus in the category view: its search on desktop, or a row on phones so the
+  // on-screen keyboard does not pop up
+  const focusCategoryView = () => {
+    if (isPhoneLayout()) listTabStop(categoryList)?.focus();
+    else categorySearch.input.focus();
+  };
+
+  // lands keyboard focus in the open type: its search on desktop, or a row when the search is
+  // hidden or on phones where focusing an input would raise the on-screen keyboard
   const focusOptionView = () => {
-    if (isPhoneLayout()) return;
-    if (optionSearch.wrapper.hidden) listTabStop(optionList)?.focus();
+    if (optionSearch.wrapper.hidden || isPhoneLayout()) listTabStop(optionList)?.focus();
     else optionSearch.input.focus();
   };
 
@@ -326,8 +352,8 @@ export function initFilterPanel({
     reportHover(null);
     // a row that had keyboard focus gets it back once the rows are rebuilt
     const focusedValue = optionList.contains(document.activeElement) ? rowValue(document.activeElement) : null;
-    drawOptions();
     syncOptionSearch();
+    drawOptions();
     keepTabStop(optionList);
     if (focusedValue != null) {
       optionList.querySelector(`.filter-panel__item[data-value="${CSS.escape(focusedValue)}"]`)?.focus();
@@ -442,8 +468,8 @@ export function initFilterPanel({
     options = [];
     if (!keepFolders) {
       openFolders.clear();
-      // a fresh start shows the list from its first report, not wherever it was scrolled
-      categoryList.scrollTop = 0;
+      // a fresh start shows the list from its first report once the view is visible
+      resetCategoryScroll = true;
     }
     groupExpandedState.clear();
     categorySearch.input.value = '';
@@ -474,8 +500,8 @@ export function initFilterPanel({
     // the list of every report holds no selection, so leaving a type clears the map too
     const leaving = reset({ animate: true, keepFolders: true });
 
-    // return focus to the search that led into this category; on phones that would raise the keyboard
-    if (!isPhoneLayout()) categorySearch.input.focus();
+    // return focus to the category view; on phones focus a row rather than raising the keyboard
+    focusCategoryView();
     await leaving;
   });
 
@@ -485,6 +511,11 @@ export function initFilterPanel({
     if (isPhoneLayout()) shellApi?.collapse();
     await reset();
     onResetMap();
+  });
+  shellApi?.onShow?.('filter', () => {
+    flushCategoryScroll();
+    const list = optionView.hidden ? categoryList : optionList;
+    if (!listTabStop(list)) keepTabStop(list);
   });
   renderCategories();
 
@@ -552,12 +583,11 @@ export function initFilterPanel({
     // keyboard focus back into the open list, e.g. after the results panel closes
     // when another tab or a collapsed sidebar hides the list, the open tab takes focus instead
     focus() {
-      if (isPhoneLayout()) return;
       const shell = document.getElementById('control-sidebar');
       if (root.closest('[hidden]') || shell?.classList.contains('is-collapsed')) {
         shell?.querySelector('.control-rail__button.is-active')?.focus();
       } else if (!optionView.hidden) focusOptionView();
-      else categorySearch.input.focus();
+      else focusCategoryView();
     },
   };
 }
@@ -583,18 +613,32 @@ function bindControlShell() {
   const body = shell.querySelector('.control-shell__body');
   const collapse = shell.querySelector('.control-shell__collapse');
 
+  const showListeners = [];
+  const notifyShown = () => {
+    if (shell.classList.contains('is-collapsed')) return;
+    const active = tabs.find((tab) => tab.classList.contains('is-active'))?.dataset.controlTab;
+    if (!active) return;
+    for (const { name, listener } of showListeners) {
+      if (name === active) listener();
+    }
+  };
+
   // hide collapsed content from keyboard and assistive technology without disabling the rail
   const setCollapsed = (collapsed) => {
+    const wasCollapsed = shell.classList.contains('is-collapsed');
     shell.classList.toggle('is-collapsed', collapsed);
     body?.toggleAttribute('inert', collapsed);
     rail?.removeAttribute('inert');
     collapse?.setAttribute('aria-expanded', `${!collapsed}`);
     collapse?.setAttribute('aria-label', collapsed ? 'Expand map controls' : 'Collapse map controls');
 
-    // move focus to the remaining visible control before collapsing the focused menu
+    // move focus to the remaining visible control before collapsing the focused menu;
+    // on phones the grab handle hides with the sheet, so focus moves to the active tab instead
     if (collapsed && (rail?.contains(document.activeElement) || body?.contains(document.activeElement))) {
-      collapse?.focus();
+      if (isPhoneLayout()) rail?.querySelector('.control-rail__button.is-active')?.focus();
+      else collapse?.focus();
     }
+    if (!collapsed && wasCollapsed) notifyShown();
   };
 
   // tabs use roving focus so arrow keys move through one stop at a time
@@ -614,6 +658,7 @@ function bindControlShell() {
     }
 
     if (expand) setCollapsed(false);
+    notifyShown();
 
     // clicks keep normal browser focus behavior; keyboard moves request focus explicitly
     if (focus) tab.focus();
@@ -660,6 +705,9 @@ function bindControlShell() {
     },
     collapse() {
       setCollapsed(true);
+    },
+    onShow(name, listener) {
+      showListeners.push({ name, listener });
     },
   };
 
@@ -738,10 +786,14 @@ function createPanelFade(panels) {
   };
 }
 
-// the rows the keyboard can reach: every row and folder heading not inside a closed folder
+// the rows the keyboard can reach: every row and folder heading not inside a closed folder;
+// hidden ancestors outside the list (e.g. an inactive tab) must not strip its tab stop
 function visibleRows(list) {
   return [...list.querySelectorAll('.filter-panel__item, .disclosure__toggle')]
-    .filter((item) => !item.closest('[hidden]'));
+    .filter((item) => {
+      const hidden = item.closest('[hidden]');
+      return !hidden || hidden === list || !list.contains(hidden);
+    });
 }
 
 // the row Tab lands on in a list

@@ -56,6 +56,7 @@ import {
   mapReady,
   motionDuration,
   onBasemapChange,
+  onMapHome,
   setBasemap,
 } from './map.js';
 import {
@@ -1632,8 +1633,9 @@ function hidePresetLayers() {
 
 // list category change resets map selection and stale camera requests
 function typeSelected(type) {
-  // invalidate pending camera metrics before the old result panel is cleared
+  // invalidate pending camera metrics and queued zooms before the old result panel is cleared
   cameraResultRequest += 1;
+  cancelMapFraming();
   polygonSelected = false;
 
   // dropping the picked option reselects the same type, which keeps its layers as they are,
@@ -1711,8 +1713,9 @@ async function cameraClicked(cameraId, mapFeature) {
 }
 
 function clearFilter() {
-  // prevent a late metrics response from refilling the cleared panel
+  // prevent a late metrics response or queued zoom from overtaking the cleared state
   cameraResultRequest += 1;
+  cancelMapFraming();
   polygonSelected = false;
   activeFilterType = null;
   hidePresetLayers();
@@ -1729,6 +1732,7 @@ function clearFilter() {
 async function showCameraResult(map, feature) {
   // each selection owns a token; only its latest response may update the panel
   const request = ++cameraResultRequest;
+  const framing = framingRequest;
   const properties = feature.properties || {};
   selectCameraViewshed(map, properties.viewshed_id, properties.name);
   const iconUrl = cameraMarkerUrl(properties);
@@ -1746,7 +1750,7 @@ async function showCameraResult(map, feature) {
     : null;
   resultsControl.showCamera(properties, metrics, feature, { iconUrl });
   collapseControlsOnNarrowScreen();
-  fitMapToCamera(map, feature);
+  if (framing === framingRequest) fitMapToCamera(map, feature);
 }
 
 // the marker the camera is drawn with, so the panel title shows its operator
@@ -2259,9 +2263,25 @@ function fitMapToBounds(map, bounds, { maxZoom = 10, duration = 800 } = {}) {
   });
 }
 
+// incremented whenever a selection clears or the map moves home, dropping stale queued zooms
+let framingRequest = 0;
+
+function cancelMapFraming() {
+  framingRequest += 1;
+}
+
+onMapHome(cancelMapFraming);
+
 function afterPanelLayout(callback) {
   // two frames cover the panel update and its resulting responsive layout pass
-  requestAnimationFrame(() => requestAnimationFrame(callback));
+  const request = ++framingRequest;
+  requestAnimationFrame(() => {
+    if (request !== framingRequest) return;
+    requestAnimationFrame(() => {
+      if (request !== framingRequest) return;
+      callback();
+    });
+  });
 }
 
 // what the export opens framed on: an area's bounds, or a camera close enough to see it
