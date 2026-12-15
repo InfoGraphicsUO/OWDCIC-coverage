@@ -179,9 +179,6 @@
         -webkit-touch-callout: none;
     }
 
-    /* Reset map sits under the coverage list only, to leave the other sheets their room */
-    .control-shell:not(:has(#filter-menu.is-open)) .control-shell__clear { display: none; }
-
     .control-shell__clear {
         padding: 13px 12px;
         font-size: 14px;

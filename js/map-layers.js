@@ -1355,8 +1355,9 @@ async function applyAnchor() {
   if (request !== anchorRequest) return;
   const id = anchorOptionValue(anchorSlugsByType.get(type.value), anchor.option);
 
-  // an option that no longer exists still lands on its filter type
-  if (id == null || !(await filterControl.select(type.value, id))) {
+  // an option that no longer exists still lands on its filter type, but a link that Back,
+  // Reset map or another pick overtook (null) stays dropped
+  if (id == null || (await filterControl.select(type.value, id)) === false) {
     await filterControl.selectType(type.value);
   }
 }

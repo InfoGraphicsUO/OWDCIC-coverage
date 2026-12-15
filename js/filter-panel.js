@@ -111,16 +111,22 @@ export function initFilterPanel({
     if (activeType) onOptionHover(activeType.value, value, details);
   };
   const rowValue = (target) => target?.closest?.('.filter-panel__item[data-value]')?.dataset.value ?? null;
+  // the picked row never previews: focus lands on it after a pick, and its rebuilt row comes
+  // up under a still pointer, while the map already shows it as picked
+  const previewRow = (target) => {
+    const value = rowValue(target);
+    reportHover(activeId != null && value === `${activeId}` ? null : value);
+  };
 
   // a touch has no hover, so only a mouse previews; group headers and gaps clear it
   optionList.addEventListener('pointerover', (event) => {
-    if (event.pointerType === 'mouse') reportHover(rowValue(event.target));
+    if (event.pointerType === 'mouse') previewRow(event.target);
   });
   optionList.addEventListener('pointerleave', (event) => {
     if (event.pointerType === 'mouse') reportHover(null);
   });
   // keyboard focus previews the same way as a mouse
-  optionList.addEventListener('focusin', (event) => reportHover(rowValue(event.target)));
+  optionList.addEventListener('focusin', (event) => previewRow(event.target));
   optionList.addEventListener('focusout', (event) => {
     if (!optionList.contains(event.relatedTarget)) reportHover(null);
   });
@@ -332,9 +338,12 @@ export function initFilterPanel({
 
       // option hits skip the intermediate view and apply the exact matching option
       // search hits come from the names-only list, so pick the loaded option with the same value
-      await chooseType(item.type, { focusSearch: false });
+      const opening = chooseType(item.type, { focusSearch: false });
+      const pick = pickId;
+      await opening;
+      // another pick, Back or Reset map while the options loaded takes over from this one
       const option = options.find((entry) => `${entry.value}` === `${item.option.value}`);
-      if (activeType?.value !== item.type.value || !option) return;
+      if (pick !== pickId || activeType?.value !== item.type.value || !option) return;
       await chooseOption(option);
       categorySearch.input.value = '';
       // the result row is gone with the search view, so focus moves to the picked row
@@ -383,7 +392,10 @@ export function initFilterPanel({
 
   // the latest type change, so a map pick made while its options load can wait for them
   let typeChange = Promise.resolve();
+  // counts picks, type changes and resets, so a pick that waited on options can tell it was overtaken
+  let pickId = 0;
   const chooseType = (type, choice) => {
+    pickId += 1;
     typeChange = openType(type, choice);
     return typeChange;
   };
@@ -463,6 +475,7 @@ export function initFilterPanel({
     // invalidate pending category loads and searches before clearing their UI
     requestId += 1;
     globalSearchId += 1;
+    pickId += 1;
     activeType = null;
     activeId = null;
     options = [];
@@ -526,17 +539,22 @@ export function initFilterPanel({
     if (!type) return false;
     const request = requestId;
     let expected = request;
+    let pick;
     if (!activeType || activeType.value !== typeValue) {
-      await chooseType(type, { focusSearch: false });
+      const opening = chooseType(type, { focusSearch: false });
+      // the type change this pick starts counts as the pick itself
+      pick = pickId;
       expected = request + 1;
+      await opening;
     } else {
+      pick = ++pickId;
       showOptionView({ animate: false });
       // a second pick of the same type, e.g. another camera, waits for the options the first is loading
       await typeChange;
     }
 
     // Back, Reset map or another pick while the options loaded takes over from this one
-    if (activeType?.value !== typeValue || requestId !== expected) return null;
+    if (pick !== pickId || activeType?.value !== typeValue || requestId !== expected) return null;
 
     // provider ids may arrive as numbers from map features and strings from option data
     const option = options.find((entry) => `${entry.value}` === `${id}`);
@@ -544,14 +562,16 @@ export function initFilterPanel({
     // a search the pick doesn't match would hide its row, so the list shows in full again
     optionSearch.input.value = '';
     await chooseOption(option);
-    return true;
+    return pick === pickId ? true : null;
   };
 
   const clearSelection = async () => {
     // without a chosen type there is nothing to stay in, so clear everything
     if (!activeType) return reset();
 
-    // drop only the picked option and keep the user in the current type
+    // drop only the picked option and keep the user in the current type; a pick still waiting
+    // on options must not bring one back
+    pickId += 1;
     activeId = null;
     showOptionView({ animate: false });
     renderOptions();
