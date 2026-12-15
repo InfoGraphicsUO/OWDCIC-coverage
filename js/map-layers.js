@@ -1687,6 +1687,9 @@ async function polygonClicked(type, id) {
   if (synced === false) optionSelected(type, id);
 }
 
+// browser click events already turned into a camera pick, so overlapping provider layers act once
+const handledCameraClicks = new WeakSet();
+
 async function cameraClicked(cameraId, mapFeature) {
   if (!activeMap || cameraId == null || cameraId === '') return;
 
@@ -2686,7 +2689,14 @@ async function addCameraLayers(map) {
         symbol: (feature) => ({ iconUrl: providerMarkerUrl(provider, feature.properties) }),
       },
       click: (clickedMap, event) => {
-        const feature = event.features?.[0];
+        // markers from different providers can overlap, and each provider's layer gets the same
+        // click, so only the first handler acts, on the marker drawn on top
+        if (event.originalEvent) {
+          if (handledCameraClicks.has(event.originalEvent)) return;
+          handledCameraClicks.add(event.originalEvent);
+        }
+        const layers = CAMERA_LAYER_IDS.filter((id) => clickedMap.getLayer(id));
+        const feature = clickedMap.queryRenderedFeatures(event.point, { layers })[0] ?? event.features?.[0];
         if (feature) cameraClicked(cameraOptionId(feature), feature);
       },
       clickWithMouse: true,

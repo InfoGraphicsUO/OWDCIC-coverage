@@ -252,8 +252,11 @@ export function initFilterPanel({
       try {
         const loaded = await ensureSearchOptionsLoaded(type.value);
         if (searchId !== globalSearchId) return;
+        // "Deschutes County" finds Deschutes in County as well as "Deschutes" does
+        const typeLabel = `${type.label}`.toLowerCase();
         loaded
-          .filter((option) => optionMatchesQuery(option, query))
+          .filter((option) => optionMatchesQuery(option, query) ||
+            `${parseStateLabel(option).displayLabel} ${typeLabel}`.toLowerCase().includes(query))
           .forEach((option) => optionMatches.push({ type, option }));
       } catch (error) {
         // keep other categories searchable when one provider request fails
@@ -308,6 +311,8 @@ export function initFilterPanel({
       if (activeType?.value !== item.type.value || !option) return;
       await chooseOption(option);
       categorySearch.input.value = '';
+      // the result row is gone with the search view, so focus moves to the picked row
+      if (!isPhoneLayout()) optionList.querySelector('.filter-panel__item[aria-selected="true"]')?.focus();
     });
     keepTabStop(categoryList);
 
@@ -350,7 +355,14 @@ export function initFilterPanel({
     else setStatus('');
   };
 
-  const chooseType = async (type, { focusSearch = true } = {}) => {
+  // the latest type change, so a map pick made while its options load can wait for them
+  let typeChange = Promise.resolve();
+  const chooseType = (type, choice) => {
+    typeChange = openType(type, choice);
+    return typeChange;
+  };
+
+  const openType = async (type, { focusSearch = true } = {}) => {
     if (activeType?.value === type.value && options.length) {
       // reopening the loaded category should preserve its current option selection
       showOptionView();
@@ -428,7 +440,11 @@ export function initFilterPanel({
     activeType = null;
     activeId = null;
     options = [];
-    if (!keepFolders) openFolders.clear();
+    if (!keepFolders) {
+      openFolders.clear();
+      // a fresh start shows the list from its first report, not wherever it was scrolled
+      categoryList.scrollTop = 0;
+    }
     groupExpandedState.clear();
     categorySearch.input.value = '';
     optionSearch.input.value = '';
@@ -478,14 +494,18 @@ export function initFilterPanel({
     const type = types.find((entry) => entry.value === typeValue);
     if (!type) return false;
     const request = requestId;
+    let expected = request;
     if (!activeType || activeType.value !== typeValue) {
       await chooseType(type, { focusSearch: false });
+      expected = request + 1;
     } else {
       showOptionView({ animate: false });
+      // a second pick of the same type, e.g. another camera, waits for the options the first is loading
+      await typeChange;
     }
 
     // Back, Reset map or another pick while the options loaded takes over from this one
-    if (activeType?.value !== typeValue || requestId > request + 1) return null;
+    if (activeType?.value !== typeValue || requestId !== expected) return null;
 
     // provider ids may arrive as numbers from map features and strings from option data
     const option = options.find((entry) => `${entry.value}` === `${id}`);
@@ -530,9 +550,14 @@ export function initFilterPanel({
     reset,
     clearSelection,
     // keyboard focus back into the open list, e.g. after the results panel closes
+    // when another tab or a collapsed sidebar hides the list, the open tab takes focus instead
     focus() {
-      if (!optionView.hidden) focusOptionView();
-      else if (!isPhoneLayout()) categorySearch.input.focus();
+      if (isPhoneLayout()) return;
+      const shell = document.getElementById('control-sidebar');
+      if (root.closest('[hidden]') || shell?.classList.contains('is-collapsed')) {
+        shell?.querySelector('.control-rail__button.is-active')?.focus();
+      } else if (!optionView.hidden) focusOptionView();
+      else categorySearch.input.focus();
     },
   };
 }
@@ -724,13 +749,17 @@ function listTabStop(list) {
   return visibleRows(list).find((item) => item.tabIndex === 0) ?? null;
 }
 
-// keeps exactly one reachable row in the tab order, preferring the picked one, so a search
-// that hides the picked row or a folder that closes over the tab stop can't drop the list from Tab
+// keeps exactly one reachable row in the tab order, so Tab enters the list once and leaves it next;
+// the focused row keeps it, then the picked one, then the first, so a search that hides the picked
+// row or a folder that closes over the tab stop can't drop the list from Tab
 function keepTabStop(list) {
   const rows = visibleRows(list);
-  if (!rows.length || rows.some((item) => item.tabIndex === 0)) return;
-  for (const item of list.querySelectorAll('.filter-panel__item, .disclosure__toggle')) item.tabIndex = -1;
-  (rows.find((item) => item.getAttribute('aria-selected') === 'true') ?? rows[0]).tabIndex = 0;
+  const stop = rows.find((item) => item === document.activeElement)
+    ?? rows.find((item) => item.getAttribute('aria-selected') === 'true')
+    ?? rows[0];
+  for (const item of list.querySelectorAll('.filter-panel__item, .disclosure__toggle')) {
+    item.tabIndex = item === stop ? 0 : -1;
+  }
 }
 
 // scrolls only the list, not the page or map around it
