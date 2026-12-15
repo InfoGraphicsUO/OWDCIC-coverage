@@ -10,17 +10,13 @@ const DIAGRAM_MARKUP = `
       <stop offset="0" stop-color="#4b4947"/>
       <stop offset="1" stop-color="#353433"/>
     </linearGradient>
-    <pattern id="viewshed-diagram-hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-      <line x1="0" y1="0" x2="0" y2="5" stroke="#8a8a8a" stroke-width="1.4"/>
-    </pattern>
+    <!-- guides for the ground labels, running parallel to the terrain just under the ground line -->
+    <path id="viewshed-diagram-visible-guide" d="M50.3,194.8 C77.4,209.3 110.9,216.9 134.0,189.8"/>
+    <path id="viewshed-diagram-hidden-guide" d="M203.3,183.7 C224.5,208.0 261.8,204.7 286.0,186.7"/>
   </defs>
 
-  <path d="M0,200 C3.7,198.3 14,193.3 22,190 C30,186.7 40,180.2 48,180 C56,179.8 61.3,184.7 70,187 C78.7,189.3 87.8,198 100,194 C112.2,190 131.7,173.2 143,163 C149.3,157.3 152.3,154.6 157,150.4 C163.2,144.7 169,142.4 175,143 C181.7,143.7 184.7,149 189,153 C193.3,157 195.7,160.5 201,167 C206.3,173.5 213.7,185.8 221,192 C228.3,198.2 237.3,203.2 245,204 C252.7,204.8 259.3,202.5 267,197 C274.7,191.5 284.4,177.6 291,171 C297.6,164.4 300.6,162.7 306.9,157.2 C313.2,151.7 323.5,142.4 329,138 C334.5,133.6 334.8,134 340,130.5 C345.2,127 356.7,119.2 360,117 L360,250 L0,250 Z"
+  <path d="M0,200 C3.7,198.3 14,193.3 22,190 C30,186.7 40,180.2 48,180 C56,179.8 61.3,184.7 70,187 C78.7,189.3 87.8,198 100,194 C112.2,190 131.7,173.2 143,163 C149.3,157.3 152.3,154.6 157,150.4 C163.2,144.7 169,142.4 175,143 C190,144.3 197,160 210,174 C220,184.8 231,190 244,190 C262,190 288,173.8 309.5,154.9 C316.5,148.8 324,142 329,138 C334.5,133.6 334.8,134 340,130.5 C345.2,127 356.7,119.2 360,117 L360,250 L0,250 Z"
         fill="url(#viewshed-diagram-ground)"/>
-
-  <!-- ground between the terrain and the dotted sight line above it -->
-  <path d="M175,143 C181.7,143.7 184.7,149 189,153 C193.3,157 195.7,160.5 201,167 C206.3,173.5 213.7,185.8 221,192 C228.3,198.2 237.3,203.2 245,204 C252.7,204.8 259.3,202.5 267,197 C274.7,191.5 284.4,177.6 291,171 C297.6,164.4 300.6,162.7 306.9,157.2 C307.7,156.5 308.6,155.7 309.5,154.9 L309.5,151.7 L175,139.8 Z"
-        fill="url(#viewshed-diagram-hatch)" opacity="0.85"/>
 
   <!-- terrain past the 12 mile limit -->
   <path d="M340,130.5 C345.2,127 356.7,119.2 360,117" fill="none" stroke="#777" stroke-width="2" stroke-linecap="round"/>
@@ -29,7 +25,7 @@ const DIAGRAM_MARKUP = `
   <line x1="48" y1="181.5" x2="48" y2="130" stroke="#d9d9d9" stroke-width="2.5"/>
 
   <!-- hidden ground line sits under the visible ground where they meet -->
-  <path d="M175,143 C181.7,143.7 184.7,149 189,153 C193.3,157 195.7,160.5 201,167 C206.3,173.5 213.7,185.8 221,192 C228.3,198.2 237.3,203.2 245,204 C252.7,204.8 259.3,202.5 267,197 C274.7,191.5 284.4,177.6 291,171 C297.6,164.4 300.6,162.7 306.9,157.2 C307.7,156.5 308.6,155.7 309.5,154.9"
+  <path d="M175,143 C190,144.3 197,160 210,174 C220,184.8 231,190 244,190 C262,190 288,173.8 309.5,154.9"
             fill="none" stroke="#8a8a8a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 
   <!-- the sight line starts at the camera lens, grazes the ridge, and lands where the far slope comes back into view;
@@ -56,13 +52,13 @@ const DIAGRAM_MARKUP = `
   <text x="67" y="161" fill="#fff" font-size="11" font-weight="600">Height</text>
 
   <text x="175" y="126" text-anchor="middle" fill="#fff" font-size="11" font-weight="600">Ridge blocks the view</text>
-  <text x="252" y="176" text-anchor="middle" fill="#e6e6e6" font-size="11" font-weight="600"
-        stroke="#2f2e2e" stroke-width="3" paint-order="stroke">Hidden</text>
-</svg>
-<ul class="about-modal__diagram-legend">
-  <li><span class="about-modal__swatch about-modal__swatch--visible"></span>Visible ground</li>
-  <li><span class="about-modal__swatch about-modal__swatch--hidden"></span>Hidden behind terrain</li>
-</ul>`;
+
+  <!-- ground labels follow the terrain and match the color of the ground line they describe -->
+  <g font-size="10" font-weight="600" text-anchor="middle">
+    <text fill="#F28D05"><textPath href="#viewshed-diagram-visible-guide" startOffset="50%">Visible ground</textPath></text>
+    <text fill="#c8c8c8"><textPath href="#viewshed-diagram-hidden-guide" startOffset="50%">Hidden ground</textPath></text>
+  </g>
+</svg>`;
 
 export function viewshedDiagram() {
   const figure = document.createElement('figure');
