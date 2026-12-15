@@ -1,10 +1,5 @@
 /* the Info splash, built by js/info.js on the About dialog's shell and type */
 
-/* Info sits just left of About in the banner */
-.site-banner__info + .site-banner__about {
-    margin-left: 4px;
-}
-
 /* About pins its top so its tabs stay put; Info has no tabs, so it sits in the middle */
 @media not ((max-width: 640px) or ((max-height: 500px) and (pointer: coarse))) {
     .modal.about-modal.info-modal {
