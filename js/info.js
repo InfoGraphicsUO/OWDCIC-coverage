@@ -125,8 +125,8 @@ function latestUpdate(openCamera, close) {
 function logos() {
   const row = element('div', 'info-modal__logos');
   [
-    ['https://infographics.uoregon.edu/', 'img/logos/IGL_MIDDLE_WHITE_UO_1200.png', 'UO InfoGraphics Lab', 'info-modal__logo--igl'],
     ['https://ohaz.uoregon.edu/', 'img/logos/ohaz-full-color.png', 'OHAZ', 'info-modal__logo--ohaz'],
+    ['https://infographics.uoregon.edu/', 'img/logos/IGL_MIDDLE_WHITE_UO_1200.png', 'UO InfoGraphics Lab', 'info-modal__logo--igl'],
   ].forEach(([href, src, alt, modifier]) => {
     const link = element('a', `info-modal__logo ${modifier}`);
     link.href = href;
