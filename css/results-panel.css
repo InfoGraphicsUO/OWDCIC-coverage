@@ -320,6 +320,17 @@
     margin-top: 10px;
 }
 
+/* a drawn chart labels its own slices, so its rows stay only for screen readers */
+.results-panel__chart.js-plotly-plot + .results-panel__land-stats {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
 .results-panel__land-stat {
     display: flex;
     align-items: center;

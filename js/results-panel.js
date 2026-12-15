@@ -865,7 +865,8 @@ function landMixSection(landMix, chartLabel) {
   chart.setAttribute('role', 'img');
   chart.setAttribute('aria-label', chartLabel);
 
-  // stat rows remain the readable source of truth if chart rendering is unavailable
+  // stat rows remain the readable source of truth if chart rendering is unavailable;
+  // once the chart draws, its slice labels show the same shares and these rows stay for screen readers
   const stats = document.createElement('div');
   stats.className = 'results-panel__land-stats';
   stats.dataset.resultsLandStats = '';
@@ -915,6 +916,22 @@ export function loadPlotly() {
   return plotlyLoad;
 }
 
+// tall enough that the slice labels outside the ring leave it a readable size
+const DONUT_HEIGHT = 240;
+// slice labels break onto a new line past this many characters so they stay beside the ring
+const SLICE_LABEL_CHARS = 16;
+
+// e.g. "Tribal reservation/trust area" becomes "Tribal<br>reservation/trust<br>area"
+function wrapSliceLabel(label) {
+  const lines = [];
+  for (const word of `${label}`.split(' ')) {
+    const last = lines.length - 1;
+    if (last >= 0 && `${lines[last]} ${word}`.length <= SLICE_LABEL_CHARS) lines[last] += ` ${word}`;
+    else lines.push(word);
+  }
+  return lines.join('<br>');
+}
+
 async function renderDonut(host, landMix) {
   // the text breakdown survives both missing data and a missing Plotly bundle
   const rows = usableLandMix(landMix);
@@ -932,19 +949,26 @@ async function renderDonut(host, landMix) {
   // reduced motion keeps the chart static and non-interactive
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // keep data order stable so slice colors match the adjacent text swatches
+  // keep data order stable so slice colors follow the same order as the text rows
+  // each slice is named beside it instead of in a legend, with the share the text rows give
   return window.Plotly.newPlot(host, [{
     type: 'pie',
     hole: 0.6,
     labels: rows.map(landMixLabel),
     values: rows.map((x) => x.percentage),
-    textinfo: 'none',
-    hoverinfo: reducedMotion ? 'skip' : 'label+percent',
-    hovertemplate: reducedMotion ? null : '%{label}: %{percent}<extra></extra>',
+    text: rows.map((row) => `${wrapSliceLabel(landMixLabel(row))}<br>${formatPercent(row.percentage)}%`),
+    textinfo: 'text',
+    textposition: 'outside',
+    outsidetextfont: { size: 11, color: '#e8e8e8' },
+    automargin: true,
+    // the labels already say what a hover would
+    hoverinfo: 'skip',
     marker: { colors: rows.map((row, i) => landMixColor(landMixLabel(row), i)) },
     sort: false,
+    direction: 'clockwise',
   }], {
-    margin: { t: 8, r: 4, b: 4, l: 4 },
+    height: DONUT_HEIGHT,
+    margin: { t: 8, r: 8, b: 8, l: 8 },
     showlegend: false,
     paper_bgcolor: 'transparent',
     plot_bgcolor: 'transparent',
@@ -1104,8 +1128,9 @@ async function loadOverlayAssets(chart) {
     try {
       // rasterize Plotly separately so the canvas export does not depend on SVG internals
       // the panel titles the chart in HTML, so the raster needs its own title
+      // the export lists the shares beside the chart, so its slices go unlabelled
       const figure = chart.data ? {
-        data: chart.data,
+        data: chart.data.map((trace) => ({ ...trace, textposition: 'none' })),
         layout: {
           ...chart.layout,
           margin: { ...chart.layout?.margin, t: 36 },
