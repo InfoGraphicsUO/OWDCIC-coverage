@@ -264,6 +264,10 @@
     opacity: .55;
 }
 
+/* Reset map sits under the coverage list only; under Layers or Basemap it would read as
+   resetting those, which it doesn't */
+.control-shell:not(:has(#filter-menu.is-open)) .control-shell__clear { display: none; }
+
 .control-shell__collapse {
     display: flex;
     align-items: center;
