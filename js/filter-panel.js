@@ -1,7 +1,8 @@
 /**
  * builds the two-step filter menu
  * list and map picks share the same callbacks
- * callbacks: onTypeSelected(type), onSelection(type, id), onClear()
+ * callbacks: onTypeSelected(type), onSelection(type, id), onClear(), onResetMap()
+ * onResetMap runs after the Reset map button clears the panel, to send the map home
  * onTypeSelected gets null while options load, then the selected type
  * select(type, id) is the programmatic path used by map feature clicks
  * selectType(type) opens a type without picking an option, used by anchor links
@@ -10,6 +11,8 @@
  * e.g. names without geometry; it defaults to loadOptions
  * a type with parent { type, option } opens from that option of its parent type
  * instead of listing on its own, and its back button returns to the parent
+ * going back always drops the picked option, so the list of every report never opens
+ * with an area or camera still selected
  * onOptionHover(type, id) names the option row under the mouse or keyboard focus,
  * and gets a null id once no row is hovered, so the map can preview it; that null id
  * comes with { chosen: true } when the hovered row was just picked
@@ -28,6 +31,7 @@ export function initFilterPanel({
   onTypeSelected = () => {},
   onSelection = () => {},
   onClear = () => {},
+  onResetMap = () => {},
   onOptionHover = () => {},
 } = {}) {
   const root = document.getElementById('filter-panel');
@@ -59,9 +63,12 @@ export function initFilterPanel({
   backButton.type = 'button';
   backButton.className = 'filter-panel__back';
 
-  // icon is decorative; the text label remains available to assistive technology
-  backButton.setAttribute('aria-label', 'Back to coverage types');
-  backButton.innerHTML = '<i class="fa-solid fa-arrow-left" aria-hidden="true"></i><span>Back</span>';
+  // icon is decorative; the text label names the list it goes back to
+  const backIcon = document.createElement('i');
+  backIcon.className = 'fa-solid fa-arrow-left';
+  backIcon.setAttribute('aria-hidden', 'true');
+  const backLabel = document.createElement('span');
+  backButton.append(backIcon, backLabel);
 
   const title = document.createElement('h2');
   title.className = 'control-menu__title filter-panel__title';
@@ -162,7 +169,9 @@ export function initFilterPanel({
   const showOptionView = ({ animate = true } = {}) => {
     title.textContent = activeType ? `Coverage report by ${activeType.label}` : 'Coverage report by...';
     const parent = parentType();
-    backButton.setAttribute('aria-label', parent ? `Back to ${parent.label}` : 'Back to coverage types');
+    backLabel.textContent = parent
+      ? `Back to all ${lowerFirst(parent.label)} reports`
+      : 'Back to all coverage reports';
     backButton.classList.add('is-visible');
     viewFade.show(optionView, { animate });
 
@@ -370,7 +379,7 @@ export function initFilterPanel({
     await onSelection(activeType.value, option.value);
   };
 
-  const reset = async () => {
+  const reset = async ({ animate = false } = {}) => {
     // invalidate pending category loads and searches before clearing their UI
     requestId += 1;
     globalSearchId += 1;
@@ -388,7 +397,7 @@ export function initFilterPanel({
     optionList.removeAttribute('aria-busy');
     categoryList.removeAttribute('aria-busy');
     setStatus('');
-    showCategoryView({ animate: false });
+    showCategoryView({ animate });
 
     // let the caller remove map layers and restore its own dependent controls
     await onClear();
@@ -397,21 +406,26 @@ export function initFilterPanel({
   // searches rerender from current state, while selection callbacks own map updates
   categorySearch.input.addEventListener('input', renderCategories);
   optionSearch.input.addEventListener('input', renderOptions);
-  backButton.addEventListener('click', () => {
+  backButton.addEventListener('click', async () => {
     const parent = parentType();
     if (parent) {
-      // a nested type steps back to the list it opened from
+      // a nested type steps back to the list it opened from, which drops the nested pick
       chooseType(parent);
       return;
     }
 
-    showCategoryView();
+    // the list of every report holds no selection, so leaving a type clears the map too
+    const leaving = reset({ animate: true });
 
     // return focus to the search that led into this category; on phones that would raise the keyboard
     if (!isPhoneLayout()) categorySearch.input.focus();
+    await leaving;
   });
 
-  clearButton.addEventListener('click', reset);
+  clearButton.addEventListener('click', async () => {
+    await reset();
+    onResetMap();
+  });
   renderCategories();
 
   const select = async (typeValue, id) => {
@@ -650,11 +664,17 @@ function createPanelFade(panels) {
   };
 }
 
+// "Federal land" reads "federal land" mid-sentence, while "ODF ..." keeps its capitals
+function lowerFirst(text) {
+  const value = `${text}`;
+  return /^[A-Z][a-z]/.test(value) ? value.charAt(0).toLowerCase() + value.slice(1) : value;
+}
+
 function makeClearButton() {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'filter-panel__clear';
-  button.textContent = 'Clear coverage';
+  button.textContent = 'Reset map';
   button.disabled = true;
   return button;
 }

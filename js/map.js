@@ -673,7 +673,11 @@ function initLocationSearch(map) {
 function resetMapView(map) {
   // listeners clear the active filter before the camera returns home
   map.fire(MAP_HOME_EVENT);
+  moveMapHome(map);
+}
 
+// sends the camera to the starting view without touching the filter, for callers that clear it themselves
+export function moveMapHome(map) {
   const padding = mapPanelPadding(map);
   // a phone's home is the whole region, since the desktop view doesn't fit its screen
   if (isPhoneLayout()) {

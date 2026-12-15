@@ -51,6 +51,7 @@ import { openExportConfig } from './export-config.js';
 import { hideMapLoading } from './loading.js';
 import {
   MAP_HOME_EVENT,
+  moveMapHome,
   getBasemap,
   mapPanelPadding,
   mapReady,
@@ -760,6 +761,10 @@ const filterControl = initFilterPanel({
   onTypeSelected: typeSelected,
   onSelection: optionSelected,
   onClear: clearFilter,
+  // Reset map also puts the map back where it started
+  onResetMap: () => {
+    if (activeMap) moveMapHome(activeMap);
+  },
   onOptionHover: optionHovered,
 });
 
@@ -1690,7 +1695,9 @@ async function cameraClicked(cameraId, mapFeature) {
   // keep polygon details in the result panel while highlighting the camera
   if (polygonFilterIsActive()) return;
 
-  if (activeFilterType === 'camera') {
+  // with no report open, a camera click opens the camera reports, so the list of every report
+  // never sits behind a selection
+  if (activeFilterType === 'camera' || !activeFilterType) {
     // selecting the matching row preserves the filter panel's active choice
     const synced = await filterControl.select('camera', cameraOptionId(feature));
     if (!synced) showCameraResult(activeMap, feature);
