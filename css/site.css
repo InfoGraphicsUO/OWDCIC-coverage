@@ -356,39 +356,6 @@ textarea {
     height: auto;
 }
 
-.about-modal__diagram-legend {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 6px 18px;
-    margin: 10px 0 0;
-    padding: 0;
-    list-style: none;
-    color: #c8c8c8;
-    font-size: 13px;
-}
-
-.about-modal__diagram-legend li {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-}
-
-.about-modal__swatch {
-    width: 18px;
-    height: 10px;
-    border-radius: 2px;
-}
-
-.about-modal__swatch--visible {
-    background: #F28D05;
-}
-
-.about-modal__swatch--hidden {
-    background: repeating-linear-gradient(45deg, #8a8a8a 0 1.5px, transparent 1.5px 4px);
-    outline: 1px solid #666;
-}
-
 .about-modal__data + .about-modal__goal {
     margin-top: 26px;
 }
