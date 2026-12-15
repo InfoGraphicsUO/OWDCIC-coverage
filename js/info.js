@@ -93,7 +93,7 @@ function openInfoModal({ openCamera, onClose }) {
   learnMore.addEventListener('click', showAbout);
   intro.append(element('p', 'about-modal__lead info-modal__lead', INTRO), learnMore);
 
-  panel.append(intro, latestUpdate(openCamera, close));
+  panel.append(intro, latestUpdate(openCamera, close), logos());
   body.append(panel);
   dialog.append(body);
   if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) revealPanel(panel);
@@ -132,6 +132,23 @@ function latestUpdate(openCamera, close) {
 
   node.append(heading, text);
   return node;
+}
+
+// the InfoGraphics Lab and OHAZ logos, centered under the update and linked to their sites
+function logos() {
+  const row = element('div', 'info-modal__logos');
+  [
+    ['https://infographics.uoregon.edu/', 'img/logos/IGL_MIDDLE_WHITE_UO_1200.png', 'UO InfoGraphics Lab', 'info-modal__logo--igl'],
+    ['https://ohaz.uoregon.edu/', 'img/logos/ohaz-full-color.png', 'OHAZ', 'info-modal__logo--ohaz'],
+  ].forEach(([href, src, alt, modifier]) => {
+    const link = element('a', `info-modal__logo ${modifier}`);
+    link.href = href;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.append(Object.assign(document.createElement('img'), { src, alt }));
+    row.append(link);
+  });
+  return row;
 }
 
 function element(tag, className, text) {

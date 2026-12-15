@@ -19,6 +19,14 @@
     justify-content: space-between;
 }
 
+/* the title matches the banner's "Fire Camera Coverage" */
+.about-modal__dialog.info-modal__dialog .modal__header h2 {
+    font-size: clamp(24px, 2.9vw, 42px);
+    font-weight: 500;
+    line-height: 1.1;
+    letter-spacing: 0.01em;
+}
+
 .info-modal__panel {
     padding-top: 20px;
 }
@@ -89,6 +97,32 @@
     border-radius: 2px;
 }
 
+/* the lab and OHAZ logos, side by side in the middle under the update */
+.info-modal__logos {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 36px;
+    margin-top: 24px;
+}
+
+.info-modal__logo {
+    border-radius: var(--ui-radius-sm);
+}
+
+.info-modal__logo:focus-visible {
+    outline: 2px solid var(--ohaz-yellow);
+    outline-offset: 4px;
+}
+
+.info-modal__logo img {
+    display: block;
+    width: auto;
+}
+
+.info-modal__logo--igl img { height: 56px; }
+.info-modal__logo--ohaz img { height: 76px; }
+
 @media (max-width: 640px), ((max-height: 500px) and (pointer: coarse)) {
     /* About fills the phone screen so its tabs never resize it; Info has no tabs, so it
        fits its content */
@@ -110,7 +144,14 @@
         font-size: 13px;
     }
 
+    /* still one line on a phone, a little over the banner title's phone size */
+    .about-modal__dialog.info-modal__dialog .modal__header h2 { font-size: clamp(18px, 5.3vw, 24px); }
+
     .info-modal__update-heading { font-size: 16px; }
+
+    .info-modal__logos { gap: 24px; margin-top: 18px; }
+    .info-modal__logo--igl img { height: 40px; }
+    .info-modal__logo--ohaz img { height: 56px; }
 
     .about-modal__goal.info-modal__update p {
         font-size: 12.5px;
