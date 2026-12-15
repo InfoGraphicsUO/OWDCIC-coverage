@@ -50,7 +50,6 @@ import { initResultsPanel, loadPlotly, offersSummaryReport } from './results-pan
 import { openExportConfig } from './export-config.js';
 import { hideMapLoading } from './loading.js';
 import {
-  MAP_HOME_EVENT,
   moveMapHome,
   getBasemap,
   mapPanelPadding,
@@ -811,8 +810,6 @@ async function loadMapLayers(map) {
   // a link that names a filter opens it as soon as its options can load
   applyAnchor();
 
-  // home fires before its camera animation starts
-  map.on(MAP_HOME_EVENT, home);
   bindApplicationSourceErrors(map);
   addViewshedLayers(map);
   addFireHistoryLayers(map);
@@ -1719,19 +1716,8 @@ function clearFilter() {
     selectCameraViewshed(activeMap, null);
   }
 
-  filterControl.setClearEnabled(false);
   resultsControl.clear();
   writeAnchor(null);
-}
-
-function home() {
-  // map home fires before the camera animation begins
-  filterControl.reset();
-}
-
-function enableClearForResult() {
-  // camera-only results have no active type, so the menu would leave Clear off
-  filterControl.setClearEnabled(true);
 }
 
 async function showCameraResult(map, feature) {
@@ -1739,7 +1725,6 @@ async function showCameraResult(map, feature) {
   const request = ++cameraResultRequest;
   const properties = feature.properties || {};
   selectCameraViewshed(map, properties.viewshed_id, properties.name);
-  enableClearForResult();
   const iconUrl = cameraMarkerUrl(properties);
   resultsControl.showLoading(properties.name || 'Camera', { iconUrl });
   writeAnchor('camera', cameraOptionId(feature));

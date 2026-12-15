@@ -144,7 +144,6 @@ let basemapStylePending = false;
 let basemapPicker;
 let basemapMap;
 
-export const MAP_HOME_EVENT = 'apphome';
 const NARROW_LAYOUT_QUERY = '(max-width: 900px)';
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
@@ -350,7 +349,7 @@ async function initializeMap() {
     'top-left'
   );
   map.addControl(new ButtonControl('mapboxgl-ctrl-home', 'Reset to the default map extent',
-    'fa-earth-americas', (button) => button.addEventListener('click', () => resetMapView(map))), 'top-left');
+    'fa-earth-americas', (button) => button.addEventListener('click', () => moveMapHome(map))), 'top-left');
   initLocationSearch(map);
   if (SETTINGS_ENABLED) {
     map.addControl(new ButtonControl('mapboxgl-ctrl-settings', 'Developer settings',
@@ -670,13 +669,8 @@ function initLocationSearch(map) {
   });
 }
 
-function resetMapView(map) {
-  // listeners clear the active filter before the camera returns home
-  map.fire(MAP_HOME_EVENT);
-  moveMapHome(map);
-}
-
-// sends the camera to the starting view without touching the filter, for callers that clear it themselves
+// sends the camera to the starting view and leaves the coverage report as it is;
+// the globe button does only this, and Reset map clears the report first
 export function moveMapHome(map) {
   const padding = mapPanelPadding(map);
   // a phone's home is the whole region, since the desktop view doesn't fit its screen

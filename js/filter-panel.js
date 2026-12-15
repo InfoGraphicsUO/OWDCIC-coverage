@@ -328,9 +328,6 @@ export function initFilterPanel({
     // open the folders holding this type so the back button lands on it
     (type.group ?? []).forEach((_, depth) => openFolders.add(folderKey(type.group.slice(0, depth + 1))));
     groupExpandedState.clear();
-
-    // choosing any category makes clearing available, even before an option is picked
-    clearButton.disabled = false;
     optionSearch.input.value = '';
     showOptionView();
     optionList.replaceChildren();
@@ -393,7 +390,6 @@ export function initFilterPanel({
 
     // reset the category-specific search name with the visible category view
     setOptionSearchLabel(ALL_REPORTS_SEARCH);
-    clearButton.disabled = true;
     optionList.removeAttribute('aria-busy');
     categoryList.removeAttribute('aria-busy');
     setStatus('');
@@ -482,9 +478,6 @@ export function initFilterPanel({
     selectType,
     reset,
     clearSelection,
-    setClearEnabled(enabled) {
-      clearButton.disabled = !enabled;
-    },
   };
 }
 
@@ -675,7 +668,6 @@ function makeClearButton() {
   button.type = 'button';
   button.className = 'filter-panel__clear';
   button.textContent = 'Reset map';
-  button.disabled = true;
   return button;
 }
 

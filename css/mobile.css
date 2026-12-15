@@ -179,10 +179,8 @@
         -webkit-touch-callout: none;
     }
 
-    /* clearing only makes sense next to the coverage list, once an option has been picked */
-    .control-shell:not(:has(#filter-menu.is-open)) .control-shell__clear,
-    .control-shell:not(:has(.filter-panel__item[aria-selected="true"])) .control-shell__clear,
-    .control-shell__clear:disabled { display: none; }
+    /* Reset map sits under the coverage list only, to leave the other sheets their room */
+    .control-shell:not(:has(#filter-menu.is-open)) .control-shell__clear { display: none; }
 
     .control-shell__clear {
         padding: 13px 12px;
