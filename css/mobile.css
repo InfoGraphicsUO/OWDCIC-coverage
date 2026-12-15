@@ -474,7 +474,7 @@
 
     .results-panel__header {
         align-items: center;
-        padding: 0 8px 10px 16px;
+        padding: 0 8px 6px 16px;
         cursor: pointer;
         touch-action: none;
     }

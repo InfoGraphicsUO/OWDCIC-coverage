@@ -38,7 +38,7 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: 10px;
-    padding: 16px 18px 14px;
+    padding: 10px 18px 8px;
     border-bottom: 4px solid var(--ohaz-yellow);
 }
 
@@ -544,7 +544,7 @@
     }
 
     .results-panel__header {
-        padding-top: 10px;
+        padding-top: 6px;
     }
 }
 
