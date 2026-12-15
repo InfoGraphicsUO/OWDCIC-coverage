@@ -526,6 +526,10 @@ export function initResultsPanel({
   function destroyChart() {
     // bump first so an already queued render callback cannot restore the old chart
     chartGeneration += 1;
+    if (chart?._cleanupDonut) {
+      chart._cleanupDonut();
+      delete chart._cleanupDonut;
+    }
     if (chart && typeof window.Plotly?.purge === 'function') {
       try { window.Plotly.purge(chart); } catch (_) { /* purge can fail during chart teardown */ }
     }
@@ -916,20 +920,268 @@ export function loadPlotly() {
   return plotlyLoad;
 }
 
-// tall enough that the slice labels outside the ring leave it a readable size
-const DONUT_HEIGHT = 240;
-// slice labels break onto a new line past this many characters so they stay beside the ring
-const SLICE_LABEL_CHARS = 16;
+// target ring size matches the panel's original unlabelled donut; labels sit around it in an SVG overlay
+const DONUT_MAX_DIAMETER = 166;
+const DONUT_MIN_DIAMETER = 112;
+const DONUT_MIN_SIDE_WIDTH = 82;
+const DONUT_LABEL_FONT_SIZE = 11;
+const DONUT_LABEL_LINE_HEIGHT = 13.5;
+const DONUT_LABEL_GAP = 6;
+const DONUT_EDGE_PAD = 4;
+const DONUT_RING_CLEARANCE = 10;
+const DONUT_STUB_LENGTH = 8;
+const DONUT_TEXT_GAP = 4;
+const DONUT_TOP_PAD = 6;
+const DONUT_BOTTOM_PAD = 6;
+const SVG_NS = 'http://www.w3.org/2000/svg';
 
-// e.g. "Tribal reservation/trust area" becomes "Tribal<br>reservation/trust<br>area"
-function wrapSliceLabel(label) {
-  const lines = [];
-  for (const word of `${label}`.split(' ')) {
-    const last = lines.length - 1;
-    if (last >= 0 && `${lines[last]} ${word}`.length <= SLICE_LABEL_CHARS) lines[last] += ` ${word}`;
-    else lines.push(word);
+let donutMeasureContext = null;
+
+function measureDonutText(text, bold = false) {
+  if (!donutMeasureContext && typeof document?.createElement === 'function') {
+    try {
+      donutMeasureContext = document.createElement('canvas').getContext('2d');
+    } catch (_) {
+      donutMeasureContext = null;
+    }
   }
-  return lines.join('<br>');
+  if (donutMeasureContext?.measureText) {
+    donutMeasureContext.font = `${bold ? '600 ' : ''}${DONUT_LABEL_FONT_SIZE}px "Clarity City", sans-serif`;
+    return donutMeasureContext.measureText(text).width;
+  }
+  return String(text).length * (bold ? 6.4 : 6.0);
+}
+
+// splits at spaces, and after "/" only when a compound word like "Other/unclassified" exceeds maxWidth
+function wrapDonutLabel(label, pctText, maxWidth) {
+  const tokens = [];
+  for (const word of `${label}`.split(/\s+/).filter(Boolean)) {
+    if (word.includes('/') && measureDonutText(word) > maxWidth) {
+      const parts = word.split('/');
+      parts.forEach((part, index) => {
+        if (!part && index === parts.length - 1) return;
+        tokens.push(index < parts.length - 1 ? `${part}/` : part);
+      });
+    } else {
+      tokens.push(word);
+    }
+  }
+
+  const lines = [];
+  for (const token of tokens) {
+    const last = lines.length - 1;
+    if (last >= 0 && measureDonutText(`${lines[last]} ${token}`) <= maxWidth) {
+      lines[last] += ` ${token}`;
+    } else {
+      lines.push(token);
+    }
+  }
+
+  if (!lines.length) return [{ text: '', pct: pctText }];
+  const lastIndex = lines.length - 1;
+  const lastWidth = measureDonutText(`${lines[lastIndex]} `) + measureDonutText(pctText, true);
+  if (lastWidth <= maxWidth) {
+    return lines.map((text, index) => ({ text, pct: index === lastIndex ? pctText : null }));
+  }
+  return [...lines.map((text) => ({ text, pct: null })), { text: '', pct: pctText }];
+}
+
+function circleHalfWidthAtSpan(yTop, yBottom, cy, radius) {
+  const dy = yTop <= cy && cy <= yBottom
+    ? 0
+    : Math.min(Math.abs(yTop - cy), Math.abs(yBottom - cy));
+  return dy >= radius ? 0 : Math.sqrt(radius * radius - dy * dy);
+}
+
+function computeDonutLayout(rows, width) {
+  const safeWidth = Math.max(220, Math.round(width || 338));
+  const diameter = Math.round(Math.min(
+    DONUT_MAX_DIAMETER,
+    Math.max(DONUT_MIN_DIAMETER, safeWidth - DONUT_MIN_SIDE_WIDTH * 2),
+  ));
+  const radius = diameter / 2;
+  const cx = safeWidth / 2;
+  const total = rows.reduce((sum, row) => sum + row.percentage, 0) || 1;
+
+  let cumulative = 0;
+  const items = rows.map((row) => {
+    const startFrac = cumulative / total;
+    cumulative += row.percentage;
+    const midFrac = (startFrac + cumulative / total) / 2;
+    const theta = midFrac * Math.PI * 2;
+    const ux = Math.sin(theta);
+    const uy = -Math.cos(theta);
+    return {
+      label: landMixLabel(row),
+      pctText: `${formatPercent(row.percentage)}%`,
+      theta,
+      ux,
+      uy,
+      side: rows.length === 1 ? 'center' : (ux >= 0 ? 'right' : 'left'),
+      rimX: cx + radius * ux,
+      rimY: radius * uy,
+      stubX: cx + (radius + DONUT_STUB_LENGTH) * ux,
+      stubY: (radius + DONUT_STUB_LENGTH) * uy,
+      y: (radius + DONUT_STUB_LENGTH) * uy,
+      textX: cx,
+      availW: safeWidth - DONUT_EDGE_PAD * 2,
+      lines: [],
+      h: DONUT_LABEL_LINE_HEIGHT,
+    };
+  });
+
+  if (items.length === 1) {
+    const item = items[0];
+    item.lines = wrapDonutLabel(item.label, item.pctText, safeWidth - DONUT_EDGE_PAD * 2);
+    item.h = item.lines.length * DONUT_LABEL_LINE_HEIGHT;
+    item.textX = cx;
+    item.y = radius + 16 + item.h / 2;
+    item.points = [[cx, radius], [cx, radius + 11]];
+  } else {
+    // left runs top-to-bottom as theta decreases from 2*pi to pi; right as theta increases from 0 to pi
+    const left = items.filter((item) => item.side === 'left').sort((a, b) => b.theta - a.theta);
+    const right = items.filter((item) => item.side === 'right').sort((a, b) => a.theta - b.theta);
+
+    const placeHorizontally = (item) => {
+      const ringHalf = circleHalfWidthAtSpan(item.y - item.h / 2, item.y + item.h / 2, 0, radius + DONUT_RING_CLEARANCE);
+      if (item.side === 'left') {
+        const textRight = Math.max(
+          DONUT_EDGE_PAD + 64,
+          Math.min(cx - ringHalf, item.stubX - DONUT_TEXT_GAP - 2, cx - 6),
+        );
+        item.textX = textRight;
+        item.availW = textRight - DONUT_EDGE_PAD;
+      } else {
+        const textLeft = Math.min(
+          safeWidth - DONUT_EDGE_PAD - 64,
+          Math.max(cx + ringHalf, item.stubX + DONUT_TEXT_GAP + 2, cx + 6),
+        );
+        item.textX = textLeft;
+        item.availW = (safeWidth - DONUT_EDGE_PAD) - textLeft;
+      }
+    };
+
+    const spreadSide = (sideItems) => {
+      sideItems.forEach((item) => { item.y = item.stubY; });
+      // push upper-half labels upward away from the equator and lower-half labels downward
+      const upper = sideItems.filter((item) => item.uy <= 0).reverse();
+      const lower = sideItems.filter((item) => item.uy > 0);
+      for (let i = 1; i < upper.length; i += 1) {
+        const maxCenterY = upper[i - 1].y - upper[i - 1].h / 2 - DONUT_LABEL_GAP - upper[i].h / 2;
+        if (upper[i].y > maxCenterY) upper[i].y = maxCenterY;
+      }
+      for (let i = 1; i < lower.length; i += 1) {
+        const minCenterY = lower[i - 1].y + lower[i - 1].h / 2 + DONUT_LABEL_GAP + lower[i].h / 2;
+        if (lower[i].y < minCenterY) lower[i].y = minCenterY;
+      }
+      if (upper.length && lower.length) {
+        const overlap = (upper[0].y + upper[0].h / 2 + DONUT_LABEL_GAP) - (lower[0].y - lower[0].h / 2);
+        if (overlap > 0) {
+          const shiftUp = overlap / 2;
+          const shiftDown = overlap - shiftUp;
+          upper.forEach((item) => { item.y -= shiftUp; });
+          lower.forEach((item) => { item.y += shiftDown; });
+        }
+      }
+    };
+
+    // relax width -> line count -> vertical spread; moving away from the equator only widens available room
+    for (let pass = 0; pass < 3; pass += 1) {
+      items.forEach((item) => {
+        placeHorizontally(item);
+        item.lines = wrapDonutLabel(item.label, item.pctText, item.availW);
+        item.h = item.lines.length * DONUT_LABEL_LINE_HEIGHT;
+      });
+      spreadSide(left);
+      spreadSide(right);
+    }
+
+    items.forEach((item) => {
+      placeHorizontally(item);
+      const lineY = item.y;
+      const ringAtLine = circleHalfWidthAtSpan(lineY, lineY, 0, radius + 4);
+      const isLeft = item.side === 'left';
+      const endX = isLeft ? item.textX + DONUT_TEXT_GAP : item.textX - DONUT_TEXT_GAP;
+      const kneeX = isLeft
+        ? Math.min(item.stubX, cx - ringAtLine)
+        : Math.max(item.stubX, cx + ringAtLine);
+      const needsRadialStub = (item.uy < 0 && lineY < item.stubY - 2)
+        || (item.uy > 0 && lineY > item.stubY + 2);
+      const hasHorizontal = isLeft ? kneeX > endX + 1 : kneeX < endX - 1;
+      if (!hasHorizontal) {
+        item.points = [[item.rimX, item.rimY], [endX, lineY]];
+      } else if (needsRadialStub) {
+        item.points = [[item.rimX, item.rimY], [item.stubX, item.stubY], [kneeX, lineY], [endX, lineY]];
+      } else {
+        item.points = [[item.rimX, item.rimY], [kneeX, lineY], [endX, lineY]];
+      }
+    });
+  }
+
+  const minY = Math.min(-radius, ...items.map((item) => item.y - item.h / 2));
+  const maxY = Math.max(radius, ...items.map((item) => item.y + item.h / 2));
+  const rawCy = DONUT_TOP_PAD - minY;
+  const height = Math.ceil(maxY - minY + DONUT_TOP_PAD + DONUT_BOTTOM_PAD);
+
+  // align SVG coordinates to Plotly's exact integer margin box so leaders meet the ring pixel-for-pixel
+  const leftMargin = Math.round(cx - radius);
+  const rightMargin = safeWidth - leftMargin - diameter;
+  const topMargin = Math.round(rawCy - radius);
+  const bottomMargin = height - topMargin - diameter;
+  const shiftX = (leftMargin + radius) - cx;
+  const shiftY = topMargin + radius;
+
+  items.forEach((item) => {
+    item.textX += shiftX;
+    item.y += shiftY;
+    item.points = item.points.map(([px, py]) => [px + shiftX, py + shiftY]);
+  });
+
+  return {
+    width: safeWidth,
+    height,
+    margin: { t: topMargin, r: rightMargin, b: bottomMargin, l: leftMargin },
+    items,
+  };
+}
+
+function buildDonutLabelOverlay(layout) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', 'results-panel__chart-labels');
+  svg.setAttribute('viewBox', `0 0 ${layout.width} ${layout.height}`);
+  svg.setAttribute('width', String(layout.width));
+  svg.setAttribute('height', String(layout.height));
+  svg.setAttribute('aria-hidden', 'true');
+
+  for (const item of layout.items) {
+    const polyline = document.createElementNS(SVG_NS, 'polyline');
+    polyline.setAttribute('class', 'results-panel__chart-leader');
+    polyline.setAttribute('points', item.points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' '));
+    svg.append(polyline);
+
+    const text = document.createElementNS(SVG_NS, 'text');
+    text.setAttribute('class', 'results-panel__chart-label');
+    text.setAttribute('x', item.textX.toFixed(1));
+    text.setAttribute('text-anchor', item.side === 'left' ? 'end' : item.side === 'right' ? 'start' : 'middle');
+
+    // position first baseline so the full multi-line block centers vertically on item.y
+    const firstBaseline = item.y - item.h / 2 + DONUT_LABEL_FONT_SIZE * 0.85;
+    item.lines.forEach((line, index) => {
+      const tspan = document.createElementNS(SVG_NS, 'tspan');
+      tspan.setAttribute('x', item.textX.toFixed(1));
+      tspan.setAttribute('y', (firstBaseline + index * DONUT_LABEL_LINE_HEIGHT).toFixed(1));
+      if (line.text) tspan.append(line.pct ? `${line.text} ` : line.text);
+      if (line.pct) {
+        const pctSpan = document.createElementNS(SVG_NS, 'tspan');
+        pctSpan.setAttribute('class', 'results-panel__chart-pct');
+        pctSpan.textContent = line.pct;
+        tspan.append(pctSpan);
+      }
+      text.append(tspan);
+    });
+    svg.append(text);
+  }
+  return svg;
 }
 
 async function renderDonut(host, landMix) {
@@ -948,39 +1200,85 @@ async function renderDonut(host, landMix) {
 
   // reduced motion keeps the chart static and non-interactive
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  // keep data order stable so slice colors follow the same order as the text rows
-  // each slice is named beside it instead of in a legend, with the share the text rows give
-  return window.Plotly.newPlot(host, [{
+  const trace = {
     type: 'pie',
     hole: 0.6,
     labels: rows.map(landMixLabel),
     values: rows.map((x) => x.percentage),
-    text: rows.map((row) => `${wrapSliceLabel(landMixLabel(row))}<br>${formatPercent(row.percentage)}%`),
-    textinfo: 'text',
-    textposition: 'outside',
-    outsidetextfont: { size: 11, color: '#e8e8e8' },
-    automargin: true,
-    // the labels already say what a hover would
+    textinfo: 'none',
+    textposition: 'none',
+    // the labels beside the ring already say what a hover would
     hoverinfo: 'skip',
     marker: { colors: rows.map((row, i) => landMixColor(landMixLabel(row), i)) },
     sort: false,
     direction: 'clockwise',
-  }], {
-    height: DONUT_HEIGHT,
-    margin: { t: 8, r: 8, b: 8, l: 8 },
-    showlegend: false,
-    paper_bgcolor: 'transparent',
-    plot_bgcolor: 'transparent',
-    font: { color: '#fff', family: '"Clarity City", sans-serif' },
-  }, {
+  };
+  const plotConfig = {
     displayModeBar: false,
-    responsive: true,
+    responsive: false,
     staticPlot: reducedMotion,
-  }).then(() => host, () => {
+  };
+
+  let lastWidth = 0;
+  let disposed = false;
+
+  const draw = async (width, isUpdate = false) => {
+    const layout = computeDonutLayout(rows, width);
+    lastWidth = layout.width;
+    const plotLayout = {
+      width: layout.width,
+      height: layout.height,
+      margin: layout.margin,
+      showlegend: false,
+      paper_bgcolor: 'transparent',
+      plot_bgcolor: 'transparent',
+      font: { color: '#fff', family: '"Clarity City", sans-serif' },
+    };
+    if (isUpdate && typeof window.Plotly?.react === 'function') {
+      await window.Plotly.react(host, [trace], plotLayout, plotConfig);
+    } else {
+      await window.Plotly.newPlot(host, [trace], plotLayout, plotConfig);
+    }
+    if (disposed || !host.isConnected) return;
+    host.querySelector('.results-panel__chart-labels')?.remove();
+    if (typeof document.createElementNS === 'function') {
+      host.append(buildDonutLabelOverlay(layout));
+    }
+  };
+
+  try {
+    await draw(host.clientWidth);
+  } catch (_) {
     host.textContent = 'Chart unavailable. Land shares are listed below.';
     return host;
+  }
+
+  let resizeObserver = null;
+  if (typeof ResizeObserver === 'function') {
+    resizeObserver = new ResizeObserver(() => {
+      if (disposed || !host.isConnected) return;
+      const nextWidth = Math.round(host.clientWidth);
+      if (nextWidth > 0 && Math.abs(nextWidth - lastWidth) >= 2) {
+        draw(nextWidth, true).catch(() => {});
+      }
+    });
+    resizeObserver.observe(host);
+  }
+
+  // re-measure once web fonts finish loading so wrapped widths match the rendered font
+  document.fonts?.ready?.then(() => {
+    if (disposed || !host.isConnected) return;
+    draw(host.clientWidth || lastWidth, true).catch(() => {});
   });
+
+  host._cleanupDonut = () => {
+    disposed = true;
+    resizeObserver?.disconnect();
+    resizeObserver = null;
+    host.querySelector('.results-panel__chart-labels')?.remove();
+  };
+
+  return host;
 }
 
 // export overlay measurements are CSS pixels before canvas scaling
@@ -1129,11 +1427,12 @@ async function loadOverlayAssets(chart) {
       // rasterize Plotly separately so the canvas export does not depend on SVG internals
       // the panel titles the chart in HTML, so the raster needs its own title
       // the export lists the shares beside the chart, so its slices go unlabelled
+      const { width: _w, height: _h, ...exportLayout } = chart.layout || {};
       const figure = chart.data ? {
         data: chart.data.map((trace) => ({ ...trace, textposition: 'none' })),
         layout: {
-          ...chart.layout,
-          margin: { ...chart.layout?.margin, t: 36 },
+          ...exportLayout,
+          margin: { t: 36, r: 4, b: 4, l: 4 },
           title: {
             text: LAND_MIX_TITLE,
             x: 0.5,

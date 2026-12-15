@@ -304,14 +304,49 @@
 }
 
 .results-panel__chart {
+    position: relative;
     min-height: 180px;
-    width: 100%;
+    width: calc(100% + 16px);
+    margin: 0 -8px;
+}
+
+.results-panel__chart:not(.js-plotly-plot):not(:empty) {
+    box-sizing: border-box;
+    padding: 0 8px;
 }
 
 .results-panel__chart:not(:empty) {
     color: #c8c8c8;
     font-size: 13px;
     line-height: 1.4;
+}
+
+.results-panel__chart-labels {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.results-panel__chart-leader {
+    fill: none;
+    stroke: rgba(232, 232, 232, 0.55);
+    stroke-width: 1;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.results-panel__chart-label {
+    fill: #e8e8e8;
+    font-family: "Clarity City", sans-serif;
+    font-size: 11px;
+}
+
+.results-panel__chart-pct {
+    fill: #fff;
+    font-weight: 600;
 }
 
 .results-panel__land-stats {
