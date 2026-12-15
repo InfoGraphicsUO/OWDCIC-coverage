@@ -50,12 +50,13 @@ import { initResultsPanel, loadPlotly, offersSummaryReport } from './results-pan
 import { openExportConfig } from './export-config.js';
 import { hideMapLoading } from './loading.js';
 import {
-  MAP_HOME_EVENT,
+  moveMapHome,
   getBasemap,
   mapPanelPadding,
   mapReady,
   motionDuration,
   onBasemapChange,
+  onMapHome,
   setBasemap,
 } from './map.js';
 import {
@@ -731,8 +732,12 @@ const resultsControl = initResultsPanel({
   getMemberFeatures: (type, ids) => ids
     .map((id) => divisionFeatures.get(type)?.get(id))
     .filter(Boolean),
-  // clears the picked option but keeps the filter panel on its current type
-  onClose: () => filterControl.clearSelection(),
+  // clears the picked option but keeps the filter panel on its current type,
+  // and hands keyboard focus back to that list since the close button is gone
+  onClose: async () => {
+    await filterControl.clearSelection();
+    filterControl.focus();
+  },
 });
 
 // one request per fire history file, shared by its selected and outside year rows
@@ -760,6 +765,10 @@ const filterControl = initFilterPanel({
   onTypeSelected: typeSelected,
   onSelection: optionSelected,
   onClear: clearFilter,
+  // Reset map also puts the map back where it started
+  onResetMap: () => {
+    if (activeMap) moveMapHome(activeMap);
+  },
   onOptionHover: optionHovered,
 });
 
@@ -806,8 +815,6 @@ async function loadMapLayers(map) {
   // a link that names a filter opens it as soon as its options can load
   applyAnchor();
 
-  // home fires before its camera animation starts
-  map.on(MAP_HOME_EVENT, home);
   bindApplicationSourceErrors(map);
   addViewshedLayers(map);
   addFireHistoryLayers(map);
@@ -1348,8 +1355,9 @@ async function applyAnchor() {
   if (request !== anchorRequest) return;
   const id = anchorOptionValue(anchorSlugsByType.get(type.value), anchor.option);
 
-  // an option that no longer exists still lands on its filter type
-  if (id == null || !(await filterControl.select(type.value, id))) {
+  // an option that no longer exists still lands on its filter type, but a link that Back,
+  // Reset map or another pick overtook (null) stays dropped
+  if (id == null || (await filterControl.select(type.value, id)) === false) {
     await filterControl.selectType(type.value);
   }
 }
@@ -1626,14 +1634,17 @@ function hidePresetLayers() {
 
 // list category change resets map selection and stale camera requests
 function typeSelected(type) {
-  // invalidate pending camera metrics before the old result panel is cleared
+  // invalidate pending camera metrics and queued zooms before the old result panel is cleared
   cameraResultRequest += 1;
+  cancelMapFraming();
   polygonSelected = false;
 
-  // dropping the picked option reselects the same type, which keeps its layers
-  if ((type || null) !== activeFilterType) hidePresetLayers();
+  // dropping the picked option reselects the same type, which keeps its layers as they are,
+  // including any the user switched off since
+  const changed = (type || null) !== activeFilterType;
+  if (changed) hidePresetLayers();
   activeFilterType = type || null;
-  if (type) applyLayerPresetForFilter(type);
+  if (type && changed) applyLayerPresetForFilter(type);
 
   // null is the brief gap while options load, so the link waits for the real type
   if (type) writeAnchor(type);
@@ -1674,9 +1685,13 @@ async function polygonClicked(type, id) {
   if (!type || !id) return;
   // use the filter panel path when its options are ready so both controls stay in sync
   const synced = await filterControl.select(type, id);
-  // map selection still works before its option list finishes loading
-  if (!synced) optionSelected(type, id);
+  // map selection still works before its option list finishes loading,
+  // but not once Back or Reset map has taken over (null)
+  if (synced === false) optionSelected(type, id);
 }
+
+// browser click events already turned into a camera pick, so overlapping provider layers act once
+const handledCameraClicks = new WeakSet();
 
 async function cameraClicked(cameraId, mapFeature) {
   if (!activeMap || cameraId == null || cameraId === '') return;
@@ -1690,19 +1705,18 @@ async function cameraClicked(cameraId, mapFeature) {
   // keep polygon details in the result panel while highlighting the camera
   if (polygonFilterIsActive()) return;
 
-  if (activeFilterType === 'camera') {
-    // selecting the matching row preserves the filter panel's active choice
-    const synced = await filterControl.select('camera', cameraOptionId(feature));
-    if (!synced) showCameraResult(activeMap, feature);
-    return;
-  }
-
-  showCameraResult(activeMap, feature);
+  // with no area picked, a camera click opens the camera reports with that camera picked,
+  // so the menu, map, results and link always agree
+  const synced = await filterControl.select('camera', cameraOptionId(feature));
+  // camera options that can't load still show the result, but a click that Back or
+  // Reset map overtook (null) is dropped
+  if (synced === false) showCameraResult(activeMap, feature);
 }
 
 function clearFilter() {
-  // prevent a late metrics response from refilling the cleared panel
+  // prevent a late metrics response or queued zoom from overtaking the cleared state
   cameraResultRequest += 1;
+  cancelMapFraming();
   polygonSelected = false;
   activeFilterType = null;
   hidePresetLayers();
@@ -1712,27 +1726,16 @@ function clearFilter() {
     selectCameraViewshed(activeMap, null);
   }
 
-  filterControl.setClearEnabled(false);
   resultsControl.clear();
   writeAnchor(null);
-}
-
-function home() {
-  // map home fires before the camera animation begins
-  filterControl.reset();
-}
-
-function enableClearForResult() {
-  // camera-only results have no active type, so the menu would leave Clear off
-  filterControl.setClearEnabled(true);
 }
 
 async function showCameraResult(map, feature) {
   // each selection owns a token; only its latest response may update the panel
   const request = ++cameraResultRequest;
+  const framing = framingRequest;
   const properties = feature.properties || {};
   selectCameraViewshed(map, properties.viewshed_id, properties.name);
-  enableClearForResult();
   const iconUrl = cameraMarkerUrl(properties);
   resultsControl.showLoading(properties.name || 'Camera', { iconUrl });
   writeAnchor('camera', cameraOptionId(feature));
@@ -1748,7 +1751,7 @@ async function showCameraResult(map, feature) {
     : null;
   resultsControl.showCamera(properties, metrics, feature, { iconUrl });
   collapseControlsOnNarrowScreen();
-  fitMapToCamera(map, feature);
+  if (framing === framingRequest) fitMapToCamera(map, feature);
 }
 
 // the marker the camera is drawn with, so the panel title shows its operator
@@ -2261,9 +2264,25 @@ function fitMapToBounds(map, bounds, { maxZoom = 10, duration = 800 } = {}) {
   });
 }
 
+// incremented whenever a selection clears or the map moves home, dropping stale queued zooms
+let framingRequest = 0;
+
+function cancelMapFraming() {
+  framingRequest += 1;
+}
+
+onMapHome(cancelMapFraming);
+
 function afterPanelLayout(callback) {
   // two frames cover the panel update and its resulting responsive layout pass
-  requestAnimationFrame(() => requestAnimationFrame(callback));
+  const request = ++framingRequest;
+  requestAnimationFrame(() => {
+    if (request !== framingRequest) return;
+    requestAnimationFrame(() => {
+      if (request !== framingRequest) return;
+      callback();
+    });
+  });
 }
 
 // what the export opens framed on: an area's bounds, or a camera close enough to see it
@@ -2691,7 +2710,14 @@ async function addCameraLayers(map) {
         symbol: (feature) => ({ iconUrl: providerMarkerUrl(provider, feature.properties) }),
       },
       click: (clickedMap, event) => {
-        const feature = event.features?.[0];
+        // markers from different providers can overlap, and each provider's layer gets the same
+        // click, so only the first handler acts, on the marker drawn on top
+        if (event.originalEvent) {
+          if (handledCameraClicks.has(event.originalEvent)) return;
+          handledCameraClicks.add(event.originalEvent);
+        }
+        const layers = CAMERA_LAYER_IDS.filter((id) => clickedMap.getLayer(id));
+        const feature = clickedMap.queryRenderedFeatures(event.point, { layers })[0] ?? event.features?.[0];
         if (feature) cameraClicked(cameraOptionId(feature), feature);
       },
       clickWithMouse: true,

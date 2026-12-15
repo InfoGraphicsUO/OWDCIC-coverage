@@ -77,6 +77,9 @@
     pointer-events: none;
 }
 
+/* a list of only further menus hides its search; the display rule below would otherwise win */
+.filter-panel__search[hidden] { display: none; }
+
 .filter-panel__search {
     display: block;
     margin: 0 16px 8px;
