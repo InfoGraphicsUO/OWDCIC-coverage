@@ -31,9 +31,8 @@ const TIMELINE = Object.freeze([
   }),
 ]);
 
-// placeholder citation until Leland's final version is ready
-// follows gium's order: authors, year, title, publisher, link, last updated
-const CITATION = 'University of Oregon InfoGraphics Lab and Oregon Hazards Lab. 2026. Fire Camera Coverage Map: Oregon and Washington. Oregon Wildfire Detection Camera Interoperability Committee. https://infographics.uoregon.edu/fire-camera-coverage-orwa/ Last updated: ';
+// follows gium's order: authors, year, title, link, last updated
+const CITATION = 'University of Oregon InfoGraphics Lab and Oregon Hazards Lab. 2026. Fire Camera Coverage Map: Oregon and Washington. https://infographics.uoregon.edu/fire-camera-coverage-orwa/ Last updated: ';
 
 // last updated is the newest viewshed rebuild across the providers,
 // this date only shows if none of the manifests load
