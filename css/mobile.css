@@ -187,8 +187,10 @@
         font-size: 14px;
     }
 
+    /* the sheet's handle already spaces the top, so the Back row sits right under it */
     .filter-panel__back {
         min-height: 44px;
+        margin-top: 0;
         font-size: 15px;
     }
 

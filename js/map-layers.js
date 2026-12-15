@@ -731,8 +731,12 @@ const resultsControl = initResultsPanel({
   getMemberFeatures: (type, ids) => ids
     .map((id) => divisionFeatures.get(type)?.get(id))
     .filter(Boolean),
-  // clears the picked option but keeps the filter panel on its current type
-  onClose: () => filterControl.clearSelection(),
+  // clears the picked option but keeps the filter panel on its current type,
+  // and hands keyboard focus back to that list since the close button is gone
+  onClose: async () => {
+    await filterControl.clearSelection();
+    filterControl.focus();
+  },
 });
 
 // one request per fire history file, shared by its selected and outside year rows
@@ -1632,10 +1636,12 @@ function typeSelected(type) {
   cameraResultRequest += 1;
   polygonSelected = false;
 
-  // dropping the picked option reselects the same type, which keeps its layers
-  if ((type || null) !== activeFilterType) hidePresetLayers();
+  // dropping the picked option reselects the same type, which keeps its layers as they are,
+  // including any the user switched off since
+  const changed = (type || null) !== activeFilterType;
+  if (changed) hidePresetLayers();
   activeFilterType = type || null;
-  if (type) applyLayerPresetForFilter(type);
+  if (type && changed) applyLayerPresetForFilter(type);
 
   // null is the brief gap while options load, so the link waits for the real type
   if (type) writeAnchor(type);
@@ -1676,8 +1682,9 @@ async function polygonClicked(type, id) {
   if (!type || !id) return;
   // use the filter panel path when its options are ready so both controls stay in sync
   const synced = await filterControl.select(type, id);
-  // map selection still works before its option list finishes loading
-  if (!synced) optionSelected(type, id);
+  // map selection still works before its option list finishes loading,
+  // but not once Back or Reset map has taken over (null)
+  if (synced === false) optionSelected(type, id);
 }
 
 async function cameraClicked(cameraId, mapFeature) {
@@ -1692,16 +1699,12 @@ async function cameraClicked(cameraId, mapFeature) {
   // keep polygon details in the result panel while highlighting the camera
   if (polygonFilterIsActive()) return;
 
-  // with no report open, a camera click opens the camera reports, so the list of every report
-  // never sits behind a selection
-  if (activeFilterType === 'camera' || !activeFilterType) {
-    // selecting the matching row preserves the filter panel's active choice
-    const synced = await filterControl.select('camera', cameraOptionId(feature));
-    if (!synced) showCameraResult(activeMap, feature);
-    return;
-  }
-
-  showCameraResult(activeMap, feature);
+  // with no area picked, a camera click opens the camera reports with that camera picked,
+  // so the menu, map, results and link always agree
+  const synced = await filterControl.select('camera', cameraOptionId(feature));
+  // camera options that can't load still show the result, but a click that Back or
+  // Reset map overtook (null) is dropped
+  if (synced === false) showCameraResult(activeMap, feature);
 }
 
 function clearFilter() {
