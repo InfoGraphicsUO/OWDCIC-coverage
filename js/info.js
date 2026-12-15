@@ -88,7 +88,7 @@ function openInfoModal({ openCamera, onClose }) {
   const panel = element('div', 'about-modal__panel is-active info-modal__panel');
 
   const intro = element('div', 'info-modal__intro');
-  const learnMore = element('button', 'modal__button modal__button--secondary info-modal__learn-more', LEARN_MORE);
+  const learnMore = element('button', 'modal__button info-modal__learn-more', LEARN_MORE);
   learnMore.type = 'button';
   learnMore.addEventListener('click', showAbout);
   intro.append(element('p', 'about-modal__lead info-modal__lead', INTRO), learnMore);
