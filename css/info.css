@@ -82,6 +82,10 @@
 }
 
 @media (max-width: 640px), ((max-height: 500px) and (pointer: coarse)) {
+    /* About fills the phone screen so its tabs never resize it; Info has no tabs, so it
+       fits its content */
+    .about-modal__dialog.info-modal__dialog { height: auto; }
+
     .info-modal__intro {
         flex-direction: column;
         align-items: stretch;
