@@ -235,13 +235,69 @@
     border-top: 3px solid #c2188f;
 }
 
+/* the measured land and the whole outlined area around it */
+.results-panel__swatch {
+    flex: none;
+    box-sizing: border-box;
+    width: 14px;
+    height: 14px;
+    border: 2.5px solid var(--ohaz-yellow, #f8e109);
+}
+
 /* light fill matches the map's measured-area fill and the export legend swatch:
    SELECTED_MEASURED_FILL_OPACITY yellow over white, from js/map-layers.js */
-.results-panel__qualifier--measured-area::before {
+.results-panel__swatch--measured-area {
     border: 0;
     background:
         linear-gradient(rgba(248, 225, 9, 0.3), rgba(248, 225, 9, 0.3)),
         #fff;
+}
+
+.results-panel__area-name {
+    flex: 1;
+    min-width: 0;
+}
+
+.results-panel__area-percent {
+    font-variant-numeric: tabular-nums;
+}
+
+.results-panel__note {
+    margin: -6px 0 14px;
+    color: #c8c8c8;
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+/* collapsible sections: the first sits under the header, the next under a divider */
+.results-panel__whole-area {
+    padding-top: 0;
+}
+
+.results-panel__area-section {
+    border-bottom: 1px solid #444;
+}
+
+.results-panel__area-section:last-child {
+    border-bottom: 0;
+}
+
+.results-panel__area-section .disclosure__toggle {
+    justify-content: flex-start;
+    padding: 14px 0;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.results-panel__area-section .disclosure__toggle:hover,
+.results-panel__area-section .disclosure__toggle:focus-visible {
+    background: transparent;
+    color: var(--ohaz-yellow, #f8e109);
+}
+
+.results-panel__area-section .disclosure__items {
+    padding-bottom: 2px;
 }
 
 .results-panel__line {
