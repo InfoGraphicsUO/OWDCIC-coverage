@@ -36,11 +36,11 @@
 
 .legend-row:has(> input[type="checkbox"]:checked),
 .legend-group:has(input[type="checkbox"]:checked) {
-    background: var(--sidebar-selected-bg);
+    background: var(--sidebar-layer-on-bg);
     box-shadow: var(--sidebar-selected-bar);
 }
 
-/* a group that's on highlights as one block, so its rows don't stack their own tint and bar */
+/* a group that's on darkens as one block, so its rows don't stack their own background and bar */
 .legend-group .legend-row:has(> input[type="checkbox"]:checked) {
     background: transparent;
     box-shadow: none;
@@ -86,7 +86,7 @@
     border-left: 1px solid var(--control-chrome-border);
 }
 
-/* the tinted block brightens the guide so it still reads */
+/* the darkened block brightens the guide so it still reads */
 .legend-group:has(input[type="checkbox"]:checked) .legend-group__children {
     border-left-color: rgba(248, 225, 9, .45);
 }

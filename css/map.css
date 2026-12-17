@@ -19,9 +19,11 @@
     /* shared by every sidebar list row: coverage types, layers, and basemaps */
     --sidebar-row-padding: 10px 16px;
     --sidebar-row-font: 400 15px/1.3 "Clarity City", "Segoe UI", sans-serif;
-    /* the chosen coverage, basemap, and every layer that's on */
+    /* the chosen coverage and basemap; layers that are on share only the bar */
     --sidebar-selected-bg: rgba(248, 225, 9, .14);
     --sidebar-selected-bar: inset 3px 0 0 var(--ohaz-yellow);
+    /* layers that are on darken instead, so a yellow tint doesn't shift their translucent samples */
+    --sidebar-layer-on-bg: rgba(0, 0, 0, .25);
 }
 
 #map {
