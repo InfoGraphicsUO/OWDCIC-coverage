@@ -1,7 +1,7 @@
 // camera to viewshed join must key on id or location, not only display names
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
-import { attachViewshedIds, camerasToGeoJSON, countPointsInGeometry, outsideApiSitesToCameras, providerSitesToCameras } from '../js/geojson-transform.js';
+import { attachViewshedIds, camerasToGeoJSON, countPointsInGeometry, featureBbox, outsideApiSitesToCameras, providerSitesToCameras, windRingsInsideRight } from '../js/geojson-transform.js';
 
 const manifest = JSON.parse(readFileSync(new URL('../data/live/alertwest-viewshed-manifest.json', import.meta.url), 'utf8'));
 const entry = (id) => manifest.viewsheds.find((item) => item.viewshed_id === id);
@@ -96,6 +96,16 @@ assert.deepEqual(
   enviroVisionSites.features.map((f) => f.properties.sharesAlertWestSite === true),
 );
 
+// ODF cameras name the district and unit ODF assigns them; associations keep their FPA name
+const odfCamera = (site) => enviroVisionCameras.find((f) => f.properties.name === site).properties;
+assert.deepEqual([odfCamera('Bald Mountain').protectionDistrict, odfCamera('Bald Mountain').protectionUnit],
+  ['Northeast Oregon District', 'La Grande']);
+assert.equal(odfCamera('Baughman').protectionDistrict, 'Douglas FPA');
+// ODF assigns Black Mountain to Central Oregon although it sits inside the Northeast Oregon boundary
+assert.equal(odfCamera('Black Mountain').protectionDistrict, 'Central Oregon District');
+assert.ok(enviroVisionCameras.every((f) => f.properties.protectionDistrict && f.properties.protectionUnit));
+assert.ok(panoCameras.every((f) => f.properties.protectionDistrict === null && f.properties.protectionUnit === null));
+
 const pendingWithHeight = structuredClone(panoSites.features.find(f => f.properties.name === 'Midnight Gulch'));
 pendingWithHeight.properties.cameraHeightFt = 100;
 pendingWithHeight.properties.viewshedStatus = 'pending';
@@ -134,3 +144,25 @@ assert.deepEqual(
   ]).features.map((f) => f.properties.name),
   ['Portland West Hills 1', 'Wagontire', 'NatapocRidge', 'Camera'],
 );
+
+// outer rings come out clockwise and holes counterclockwise, whichever way they arrive
+{
+  const ccwSquare = [[0, 0], [4, 0], [4, 4], [0, 4], [0, 0]];
+  const cwHole = [[1, 1], [1, 2], [2, 2], [2, 1], [1, 1]];
+  const [polygon, multi] = windRingsInsideRight([
+    { geometry: { type: 'Polygon', coordinates: [ccwSquare.map((p) => [...p]), cwHole.map((p) => [...p])] } },
+    { geometry: { type: 'MultiPolygon', coordinates: [[[...ccwSquare].reverse()]] } },
+    { geometry: null },
+  ]);
+  assert.deepEqual(polygon.geometry.coordinates, [[...ccwSquare].reverse(), [...cwHole].reverse()]);
+  assert.deepEqual(multi.geometry.coordinates, [[[...ccwSquare].reverse()]]);
+}
+
+// bounds come from a usable bbox first, then from every position at any nesting depth
+assert.deepEqual(featureBbox({ bbox: ['-124', '42', '-116', '49'] }), [-124, 42, -116, 49]);
+assert.deepEqual(featureBbox({
+  bbox: [1, 2, 3],
+  geometry: { type: 'MultiPolygon', coordinates: [[[[-122, 44], [-121, 45], [NaN, 50], [-122, 44]]], [[[-120, 43], [-119.5, 43.5], [-120, 43]]]] },
+}), [-122, 43, -119.5, 45]);
+assert.equal(featureBbox({ geometry: { type: 'Polygon', coordinates: [] } }), null);
+assert.equal(featureBbox(null), null);

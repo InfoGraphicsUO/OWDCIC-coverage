@@ -1,7 +1,11 @@
 :root {
     --sidebar-width: 320px;
     --rail-width: 76px;
+    --rail-tab-height: 88px;
+    /* the concave curve where the tab strip meets the sidebar */
+    --rail-fillet: 10px;
     --collapse-tab-width: 25px;
+    --collapse-tab-height: 54px;
     --panel-gap: 12px;
     --control-chrome-bg: var(--overlay-dark-bg);
     --control-chrome-bg-hover: var(--overlay-dark-bg-hover);
@@ -14,10 +18,12 @@
     --menu-fade-duration: 110ms;
     /* shared by every sidebar list row: coverage types, layers, and basemaps */
     --sidebar-row-padding: 10px 16px;
-    --sidebar-row-font: 600 15px/1.3 "Clarity City", "Segoe UI", sans-serif;
-    /* the chosen coverage, basemap, and every layer that's on */
+    --sidebar-row-font: 400 15px/1.3 "Clarity City", "Segoe UI", sans-serif;
+    /* the chosen coverage and basemap; layers that are on share only the bar */
     --sidebar-selected-bg: rgba(248, 225, 9, .14);
     --sidebar-selected-bar: inset 3px 0 0 var(--ohaz-yellow);
+    /* layers that are on darken instead, so a yellow tint doesn't shift their translucent samples */
+    --sidebar-layer-on-bg: rgba(0, 0, 0, .25);
 }
 
 #map {
@@ -44,7 +50,7 @@
     top: 0;
     left: 0;
     bottom: 0;
-    width: calc(var(--sidebar-width) + var(--panel-gap) + var(--rail-width));
+    width: calc(var(--sidebar-width) + var(--rail-width));
     color: var(--control-chrome-text);
     transition: width var(--sidebar-duration) var(--sidebar-ease);
 }
@@ -63,7 +69,8 @@
     color: var(--control-chrome-text);
     /* solid like the banner; only the controls floating over the map are see-through */
     background: var(--ohaz-grey);
-    border-right: 1px solid var(--control-chrome-border);
+    /* dark to match the tabs and collapse button that hang off this edge */
+    border-right: 1px solid rgba(0, 0, 0, .35);
     transition: transform var(--sidebar-duration) var(--sidebar-ease);
     will-change: transform;
 }
@@ -72,46 +79,110 @@
     box-sizing: border-box;
     position: absolute;
     top: 0;
-    left: calc(var(--sidebar-width) + var(--panel-gap));
+    /* flush with the sidebar so the buttons read as its tabs */
+    left: var(--sidebar-width);
     display: flex;
     flex-direction: column;
     width: var(--rail-width);
     padding: var(--panel-gap) 0;
-    gap: var(--panel-gap);
     transition: transform var(--sidebar-duration) var(--sidebar-ease);
     will-change: transform;
 }
 
 .control-rail__button {
+    /* the fillets read this so they match the tab they hang off */
+    --tab-bg: var(--control-chrome-bg);
+    /* the only edge line: a divider between stacked neighbors */
+    --tab-divider: rgba(0, 0, 0, .35);
+    --tab-divider-width: 0px;
+    position: relative;
     display: flex;
-    flex: 0 0 72px;
+    flex: 0 0 var(--rail-tab-height);
     flex-direction: column;
     align-items: center;
     justify-content: flex-end;
     gap: 6px;
-    padding: 6px 3px 9px;
+    padding: 10px 3px 13px;
     color: var(--control-chrome-text);
-    background: var(--control-chrome-bg);
+    background: var(--tab-bg);
     -webkit-backdrop-filter: var(--overlay-backdrop);
     backdrop-filter: var(--overlay-backdrop);
-    border: 1px solid var(--control-chrome-border);
-    border-radius: var(--ui-radius);
-    box-shadow: 0 2px 6px rgba(0, 0, 0, .22);
+    border: 0;
+    border-top: var(--tab-divider-width) solid var(--tab-divider);
+    border-radius: 0 var(--ui-radius) var(--ui-radius) 0;
+    box-shadow: 2px 2px 6px rgba(0, 0, 0, .22);
     cursor: pointer;
-    font: 600 12px/1.15 "Clarity City", "Segoe UI", sans-serif;
+    /* tight leading so a two-line label (coverage report) still fits the tab */
+    font: 600 12px/1.05 "Clarity City", "Segoe UI", sans-serif;
 }
 
-.control-rail__button:hover { background: var(--control-chrome-bg-hover); }
+/* the tabs stack with no gap, each keeping its own rounded outer corners, split by a divider */
+.control-rail__button + .control-rail__button { --tab-divider-width: 1px; }
+
+/* fillets curve the strip's ends and the open tab into the sidebar edge */
+.control-rail__button:is(:first-child, .is-active)::before,
+.control-rail__button:is(:last-child, .is-active)::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    width: var(--rail-fillet);
+    height: var(--rail-fillet);
+    pointer-events: none;
+}
+
+.control-rail__button:is(:first-child, .is-active)::before {
+    bottom: calc(100% + var(--tab-divider-width));
+    background: radial-gradient(circle at 100% 0,
+        transparent calc(var(--rail-fillet) - .5px),
+        var(--tab-bg) var(--rail-fillet));
+}
+
+.control-rail__button:is(:last-child, .is-active)::after {
+    top: 100%;
+    background: radial-gradient(circle at 100% 100%,
+        transparent calc(var(--rail-fillet) - .5px),
+        var(--tab-bg) var(--rail-fillet));
+}
+
+/* where the open tab's fillet curves over a neighboring tab, outline the curve in the
+   divider color so it reads as an edge against that tab */
+.control-rail__button.is-active:not(:first-child)::before {
+    background: radial-gradient(circle at 100% 0,
+        transparent calc(var(--rail-fillet) - 1.5px),
+        rgba(0, 0, 0, .35) calc(var(--rail-fillet) - 1px) var(--rail-fillet),
+        var(--tab-bg) calc(var(--rail-fillet) + .5px));
+}
+
+.control-rail__button.is-active:not(:last-child)::after {
+    background: radial-gradient(circle at 100% 100%,
+        transparent calc(var(--rail-fillet) - 1.5px),
+        rgba(0, 0, 0, .35) calc(var(--rail-fillet) - 1px) var(--rail-fillet),
+        var(--tab-bg) calc(var(--rail-fillet) + .5px));
+}
+
+.control-rail__button:hover { --tab-bg: var(--control-chrome-bg-hover); }
 .control-rail__button:focus-visible {
-    background: var(--control-chrome-bg-hover);
+    --tab-bg: var(--control-chrome-bg-hover);
     outline: 2px solid var(--ohaz-yellow);
     outline-offset: 1px;
 }
 
+/* the open tab sits over its neighbors */
 .control-rail__button.is-active {
+    z-index: 1;
     color: var(--ohaz-yellow);
-    border-color: var(--ohaz-yellow);
-    box-shadow: 0 0 0 1px var(--ohaz-yellow);
+    box-shadow: inset -3px 0 0 var(--ohaz-yellow), 2px 2px 6px rgba(0, 0, 0, .22);
+}
+
+/* the open tab takes the sidebar's solid grey and covers its edge, so tab and menu read
+   as one piece. once the sidebar is collapsed there's nothing to join */
+.control-shell:not(.is-collapsed) .control-rail__button.is-active {
+    --tab-bg: var(--ohaz-grey);
+    /* its divider takes its own grey, so nothing cuts between it and its top fillet */
+    --tab-divider: var(--ohaz-grey);
+    margin-left: -1px;
+    /* no drop shadow: it would fall back onto the sidebar and show a dark seam */
+    box-shadow: inset -3px 0 0 var(--ohaz-yellow);
 }
 
 .control-rail__icon {
@@ -119,44 +190,18 @@
     flex: 1;
     align-items: center;
     justify-content: center;
-    width: 28px;
-    font-size: 22px;
+    width: 38px;
+    font-size: 30px;
     line-height: 1;
 }
 
-.control-rail__button[data-control-tab="basemap"] {
-    position: relative;
-    justify-content: flex-end;
-    padding: 7px 3px;
-    color: #111;
-    background: #fff center / cover no-repeat;
-    font-weight: 700;
-    -webkit-text-stroke: 2px #fff;
-    paint-order: stroke fill;
-    text-shadow: 0 0 2px #fff;
-    border: 3px solid #3a3939;
-}
-
-.control-rail__button[data-control-tab="basemap"][data-basemap="outdoors"] {
-    background-image: url("../img/basemaps/outdoors.png");
-}
-
-.control-rail__button[data-control-tab="basemap"][data-basemap="satellite"] {
-    background-image: url("../img/basemaps/satellite.png");
-}
-
-.control-rail__button[data-control-tab="basemap"][data-basemap="simple"] {
-    background-image: url("../img/basemaps/simple.png");
-}
-
-.control-rail__button[data-control-tab="basemap"]:hover,
-.control-rail__button[data-control-tab="basemap"]:focus-visible {
-    background-color: #f3f3f3;
-}
-
-.control-rail__button[data-control-tab="basemap"].is-active {
-    color: #111;
-    border-color: var(--ohaz-yellow);
+/* the icon file is a mask so the rings take the tab's text color, yellow when active */
+.control-rail__pulse {
+    width: 1.1em;
+    height: 1.1em;
+    background-color: currentColor;
+    -webkit-mask: url("../img/coverage-pulse.svg") center / contain no-repeat;
+    mask: url("../img/coverage-pulse.svg") center / contain no-repeat;
 }
 
 .control-menu {
@@ -176,12 +221,7 @@
 .control-menu[hidden] { display: none; }
 .control-menu--filter { overflow: hidden; }
 
-.control-menu.is-entering { animation: sidebar-menu-in var(--menu-fade-duration) ease-out both; }
-.control-menu.is-leaving {
-    animation: sidebar-menu-out var(--menu-fade-duration) ease-in both;
-    pointer-events: none;
-}
-
+/* also used by the coverage list's category and option views */
 @keyframes sidebar-menu-in {
     from { opacity: 0; }
     to { opacity: 1; }
@@ -206,9 +246,9 @@
     width: calc(100% - (var(--panel-gap) * 2));
     margin: var(--panel-gap);
     padding: 10px 12px;
-    color: var(--ohaz-grey, #2f2e2e);
-    background: var(--ohaz-yellow, #f8e109);
-    border: 1px solid var(--ohaz-yellow, #f8e109);
+    color: var(--ohaz-grey);
+    background: var(--ohaz-yellow);
+    border: 1px solid var(--ohaz-yellow);
     border-radius: var(--ui-radius-sm);
     cursor: pointer;
     font: 600 13px/1.2 "Clarity City", sans-serif;
@@ -217,7 +257,7 @@
 .control-shell__clear:hover:not(:disabled),
 .control-shell__clear:focus-visible:not(:disabled) { background: #fff6a8; }
 .control-shell__clear:focus-visible {
-    outline: 2px solid var(--ohaz-yellow, #f8e109);
+    outline: 2px solid var(--ohaz-yellow);
     outline-offset: 2px;
 }
 
@@ -226,21 +266,28 @@
     opacity: .55;
 }
 
+/* Reset map sits under the coverage list only; under Layers or Basemap it would read as
+   resetting those, which it doesn't */
+.control-shell:not(:has(#filter-menu.is-open)) .control-shell__clear { display: none; }
+
 .control-shell__collapse {
     display: flex;
     align-items: center;
     justify-content: center;
     position: absolute;
-    top: 50%;
-    left: var(--sidebar-width);
+    /* centered on the sidebar, but never up over the tab strip on short windows */
+    top: max(50%, calc(2 * var(--panel-gap) + 3 * var(--rail-tab-height) + var(--rail-fillet) + var(--collapse-tab-height) / 2));
+    /* one pixel over the sidebar's edge line, so button and sidebar read as one piece */
+    left: calc(var(--sidebar-width) - 1px);
     z-index: 2;
-    width: var(--collapse-tab-width);
-    height: 54px;
+    width: calc(var(--collapse-tab-width) + 1px);
+    height: var(--collapse-tab-height);
+    /* the fillets read this too, so the whole shape lights up on hover */
+    --collapse-bg: var(--ohaz-grey);
     padding: 0;
-    color: #fff;
-    background: var(--ohaz-grey);
-    border: 1px solid rgba(0, 0, 0, .35);
-    border-left: 0;
+    color: var(--control-chrome-text);
+    background: var(--collapse-bg);
+    border: 0;
     border-radius: 0 var(--ui-radius-sm) var(--ui-radius-sm) 0;
     cursor: pointer;
     font-size: 0;
@@ -249,6 +296,31 @@
         transform var(--sidebar-duration) var(--sidebar-ease),
         top var(--sidebar-duration) var(--sidebar-ease);
     will-change: transform;
+}
+
+/* the same fillets as the rail tabs curve the button into the sidebar edge */
+.control-shell__collapse::before,
+.control-shell__collapse::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    width: var(--rail-fillet);
+    height: var(--rail-fillet);
+    pointer-events: none;
+}
+
+.control-shell__collapse::before {
+    bottom: 100%;
+    background: radial-gradient(circle at 100% 0,
+        transparent calc(var(--rail-fillet) - .5px),
+        var(--collapse-bg) var(--rail-fillet));
+}
+
+.control-shell__collapse::after {
+    top: 100%;
+    background: radial-gradient(circle at 100% 100%,
+        transparent calc(var(--rail-fillet) - .5px),
+        var(--collapse-bg) var(--rail-fillet));
 }
 
 .control-shell__collapse span {
@@ -260,13 +332,16 @@
     transform: rotate(135deg);
 }
 
+.control-shell__collapse:hover,
+.control-shell__collapse:focus-visible { --collapse-bg: #3a3939; }
+
 .control-shell__collapse:focus-visible {
     outline: 2px solid var(--ohaz-yellow);
     outline-offset: 1px;
 }
 
 .control-shell.is-collapsed {
-    width: calc(var(--panel-gap) + var(--rail-width));
+    width: var(--rail-width);
 }
 
 .control-shell.is-collapsed .control-shell__body {
@@ -289,9 +364,16 @@
     position: absolute;
     top: 13px;
     right: min(360px, 32vw);
-    z-index: 1;
+    /* over the map panels and controls, under the banner and modals */
+    z-index: 999;
     color: #000;
     font: 13px/1 "Clarity City", "Segoe UI", sans-serif;
+    /* white halo keeps it readable over any basemap or fill */
+    text-shadow:
+        -1px -1px 0 #fff, 0 -1px 0 #fff, 1px -1px 0 #fff,
+        -1px 0 0 #fff, 1px 0 0 #fff,
+        -1px 1px 0 #fff, 0 1px 0 #fff, 1px 1px 0 #fff,
+        0 0 3px #fff;
 }
 
 .zoom-viewer[hidden] { display: none; }
@@ -375,143 +457,6 @@
     outline-offset: -2px;
 }
 
-/* layers menu: match filter row styling inside control shell */
-.control-menu .legend {
-    min-height: 0;
-    flex: 1;
-    padding: 0;
-    color: var(--control-chrome-text);
-    background: transparent;
-    /* a blur nested in the blurred sidebar only sees the sidebar's own tint, so it reads as a solid block */
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    border-radius: 0;
-    box-shadow: none;
-    font: inherit;
-}
-
-.control-menu .legend-title {
-    display: none;
-}
-
-.control-menu .legend-row,
-.control-menu .legend-group {
-    box-sizing: border-box;
-    margin: 0;
-    cursor: pointer;
-    user-select: none;
-    font: var(--sidebar-row-font);
-}
-
-.control-menu .legend-row {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: var(--sidebar-row-padding);
-    border: 0;
-    border-bottom: 1px solid var(--control-chrome-border);
-}
-
-.control-menu .legend-group {
-    display: block;
-    padding: 0;
-    border-bottom: 1px solid var(--control-chrome-border);
-}
-
-.control-menu .legend-row:hover {
-    background: rgba(255, 255, 255, .08);
-}
-
-.control-menu .legend-row:has(> input[type="checkbox"]:checked),
-.control-menu .legend-group:has(input[type="checkbox"]:checked) {
-    background: var(--sidebar-selected-bg);
-    box-shadow: var(--sidebar-selected-bar);
-}
-
-/* a group that's on highlights as one block, so its rows don't stack their own tint and bar */
-.control-menu .legend-group .legend-row:has(> input[type="checkbox"]:checked) {
-    background: transparent;
-    box-shadow: none;
-}
-
-.control-menu .legend-group .legend-row:hover {
-    background: rgba(255, 255, 255, .06);
-}
-
-/* a group reads as one row with its children hanging off a thin guide, divided only from its neighbors */
-.control-menu .legend-group__parent {
-    border-bottom: 0;
-}
-
-.control-menu .legend-label {
-    flex: 1;
-    color: var(--control-chrome-text);
-    font-weight: 400;
-    cursor: pointer;
-}
-
-/* section headings are styled in css/disclosure.css, shared with the filter panel's groups */
-/* the last row leaves the dividing line to the section's own border */
-.control-menu .legend-section .disclosure__items > :last-child {
-    border-bottom: 0;
-}
-
-.control-menu .legend-row input[type="checkbox"],
-.control-menu .legend-group__parent input[type="checkbox"] {
-    width: 18px;
-    height: 18px;
-    flex: 0 0 18px;
-    margin: 0;
-    accent-color: var(--ohaz-yellow);
-    cursor: pointer;
-}
-
-/* the guide runs down from the parent checkbox's center */
-.control-menu .legend-group__children {
-    margin: 0 0 6px 24px;
-    padding-left: 0;
-    border-left: 1px solid var(--control-chrome-border);
-}
-
-/* the tinted block brightens the guide so it still reads */
-.control-menu .legend-group:has(input[type="checkbox"]:checked) .legend-group__children {
-    border-left-color: rgba(248, 225, 9, .45);
-}
-
-.control-menu .legend-group__child {
-    padding-top: 6px;
-    padding-bottom: 6px;
-    padding-left: 31px;
-    /* a tighter gap leaves the longest provider label room on one line */
-    gap: 8px;
-    border-bottom: 0;
-}
-
-.control-menu .legend-group__key {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 12px;
-    margin: 0;
-    padding: 0 16px 6px 37px;
-    color: var(--control-chrome-muted);
-    font-size: 11px;
-}
-
-.control-menu .legend-info {
-    color: var(--control-chrome-muted);
-}
-
-.control-menu .legend-info:hover,
-.control-menu .legend-info:focus-visible {
-    color: #fff;
-}
-
-/* only keyboard focus outlines a row, not the checkbox someone just clicked */
-.control-menu .legend-row:has(:focus-visible) {
-    outline: 2px solid var(--ohaz-yellow);
-    outline-offset: -2px;
-}
-
 /* the corners sit at their collapsed position and translate with the sidebar body */
 .mapboxgl-ctrl-top-left,
 .mapboxgl-ctrl-bottom-left {
@@ -527,7 +472,7 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
 
 .mapboxgl-ctrl-top-left {
     top: var(--panel-gap);
-    left: calc(var(--rail-width) + var(--panel-gap) * 2);
+    left: calc(var(--rail-width) + var(--panel-gap));
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -535,8 +480,8 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
 
 .mapboxgl-ctrl-top-left .mapboxgl-ctrl {
     float: none;
-    /* the extra 4px over three gaps lines the gear's bottom up with the 72px rail buttons */
-    margin: 0 0 calc(var(--panel-gap) + 4px / 3);
+    /* the same gap as between these buttons and the tabs beside them */
+    margin: 0 0 var(--panel-gap);
 }
 
 .mapboxgl-ctrl-top-left .mapboxgl-ctrl-group {
@@ -623,11 +568,40 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
     border-radius: calc(var(--ui-radius) - 1px);
 }
 
-.location-search__toggle i {
+.location-search__toggle i,
+.location-search__close i {
     display: block;
     margin: auto;
     font-size: 15px;
     line-height: 20px;
+}
+
+/* sits over the input's right end and fades in with it */
+.mapboxgl-ctrl-top-left .location-search .location-search__close {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 1;
+    width: var(--location-search-size);
+    height: var(--location-search-size);
+    color: var(--control-chrome-text);
+    background: transparent;
+    /* it follows the toggle, so drop the divider the group draws between stacked buttons */
+    border: 0;
+    border-radius: calc(var(--ui-radius) - 1px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--sidebar-duration) var(--sidebar-ease);
+}
+
+.mapboxgl-ctrl-top-left .location-search.is-expanded .location-search__close {
+    opacity: .75;
+    pointer-events: auto;
+}
+
+.mapboxgl-ctrl-top-left .location-search.is-expanded .location-search__close:hover,
+.mapboxgl-ctrl-top-left .location-search.is-expanded .location-search__close:focus-visible {
+    opacity: 1;
 }
 
 /* collapsed, only the toggle button shows; expanding reveals the input */
@@ -644,7 +618,7 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
 
 .location-search div[class*="--SearchBox"] input {
     height: 100%;
-    padding: 0 8px 0 36px;
+    padding: 0 34px 0 36px;
     color: var(--control-chrome-text);
     background: transparent;
     border: 0;
@@ -675,13 +649,32 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
     display: none !important;
 }
 
+/* Mapbox stacks bottom controls and inserts new ones first, so a row puts the IGL mark after its logo */
 .mapboxgl-ctrl-bottom-left {
     left: var(--panel-gap) !important;
     bottom: 0 !important;
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
 }
 
 .mapboxgl-ctrl-bottom-left .mapboxgl-ctrl {
     margin-left: 0;
+}
+
+/* about the height of the Mapbox lettering, which is shorter than its 23px box */
+.mapboxgl-ctrl-bottom-left .igl-logo {
+    order: 1;
+    height: 16px;
+    margin-bottom: 9px;
+    /* returning to full strength eases in slowly once the map has been still a while */
+    transition: opacity 600ms ease;
+}
+
+/* steps back quickly while the user moves the map (map.js dimWhileMoving) */
+.mapboxgl-ctrl-bottom-left .igl-logo.is-moving {
+    opacity: 0.35;
+    transition-duration: 150ms;
 }
 
 .mapboxgl-ctrl-bottom-right {
@@ -704,9 +697,12 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
         left: calc(var(--sidebar-width) - var(--collapse-tab-width));
         transform: translate(0, 0);
     }
+    /* open, the button sits inside the sidebar with no edge to curve into */
+    .control-shell:not(.is-collapsed) .control-shell__collapse::before,
+    .control-shell:not(.is-collapsed) .control-shell__collapse::after { display: none; }
     .zoom-viewer { top: 4px; right: 4px; bottom: auto; }
     .control-shell.is-collapsed .control-shell__collapse {
-        top: calc(3 * 72px + 4 * var(--panel-gap));
+        top: calc(3 * var(--rail-tab-height) + 2 * var(--panel-gap));
         transform: translate(calc(var(--collapse-tab-width) - var(--sidebar-width)), 0);
     }
 }
@@ -718,11 +714,10 @@ body:has(#control-sidebar.is-collapsed) .mapboxgl-ctrl-bottom-left {
     .control-shell__collapse,
     .mapboxgl-ctrl-top-left,
     .mapboxgl-ctrl-bottom-left,
+    .mapboxgl-ctrl-bottom-left .igl-logo,
     .location-search,
+    .location-search__close,
     .location-search div[class*="--SearchBox"] input {
         transition: none;
     }
-
-    .control-menu.is-entering,
-    .control-menu.is-leaving { animation: none; }
 }

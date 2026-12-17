@@ -8,20 +8,22 @@ import csv
 import json
 import re
 from datetime import datetime
-from pathlib import Path
 
-from camera_providers import PANO_OWNERS, PROVIDER_LABELS, PROVIDERS, viewshed_prefix
+from camera_providers import PANO_OWNERS, PROVIDER_LABELS, PROVIDERS, ROOT, viewshed_prefix
 
 
 # providers built outside the sheet, such as EnviroVision from ODF's geodatabase
 EXTERNAL_PROVIDERS = tuple(provider for provider, record in PROVIDERS.items() if 'builtBy' in record)
 # counts in this doc sit between <!-- name --> and <!-- /name --> and are rewritten on every build
-STATUS_DOC = Path(__file__).resolve().parent.parent / 'cameras-without-viewsheds.md'
+STATUS_DOC = ROOT / 'docs/cameras-without-viewsheds.md'
+SOURCES_DOC = ROOT / 'SOURCES.md'
 
 
-def supplement_sites(by_provider, text, converter):
-    data = Path(__file__).resolve().parent.parent / "data"
-    live, source = data / "live", data / "source"
+def supplement_sites(by_provider, text, converter, write=True):
+    """applies the reviewed supplements to the sheet's sites, then queues the sites that need
+    viewsheds; without write, nothing is saved and the queue comes back as
+    ({provider: [ready names]}, [blocked sites]) for a preview"""
+    live, source = ROOT / 'data/live', ROOT / 'data/source'
     rows = {r[0].strip(): r for r in csv.reader(text.splitlines()) if r and r[0].strip()}
     digitized = {f['properties']['id']: f for f in json.loads((live / 'digitized-camera-sources.geojson').read_text())['features']}
     counties = converter.load_counties(converter.DEFAULT_COUNTIES)
@@ -32,21 +34,22 @@ def supplement_sites(by_provider, text, converter):
     for provider, collection in by_provider.items():
         collection['features'] = [f for f in collection['features'] if (provider, f['properties']['name']) not in excluded]
 
-    # sites outside the Oregon and Washington county polygons, such as Avista's Idaho stations
-    for record in supplements.get('outsideRegion', []):
+    def sheet_site(record, kind):
         site = next((f for f in by_provider[record['provider']]['features'] if f['properties']['name'] == record['sheetName']), None)
         if site is None:
-            raise ValueError(f"Unknown outsideRegion site: {record['sheetName']}")
-        site['properties'].update(county=record['county'], state=record['state'])
+            raise ValueError(f"Unknown {kind} site: {record['sheetName']}")
+        return site['properties']
+
+    # sites outside the Oregon and Washington county polygons, such as Avista's Idaho stations
+    for record in supplements.get('outsideRegion', []):
+        sheet_site(record, 'outsideRegion').update(county=record['county'], state=record['state'])
 
     # live sites ALERTWest keeps out of its API, so the map draws their markers from this file
     for record in supplements.get('outsideApi', []):
-        site = next((f for f in by_provider[record['provider']]['features'] if f['properties']['name'] == record['sheetName']), None)
-        if site is None:
-            raise ValueError(f"Unknown outsideApi site: {record['sheetName']}")
-        site['properties']['outsideApi'] = True
+        properties = sheet_site(record, 'outsideApi')
+        properties['outsideApi'] = True
         # the live API supplies no county for these, so the file carries it
-        site['properties'].update(county=record['county'], state=record['state'])
+        properties.update(county=record['county'], state=record['state'])
 
     for record in supplements['sites']:
         provider = record['provider']
@@ -107,17 +110,9 @@ def supplement_sites(by_provider, text, converter):
     # hand-collected viewer pages; rows without a link keep the panel's general viewer link
     links_path = source / 'pano-camera-links.csv'
     if links_path.exists():
+        pano = {feature['properties']['name']: feature['properties'] for feature in by_provider['pano']['features']}
 
-        pano = {}
-        for feature in by_provider['pano']['features']:
-            properties = feature['properties']
-            pano[properties['name']] = properties
-
-        links_text = links_path.read_text(encoding='utf-8-sig')
-        rows = csv.DictReader(links_text.splitlines())
-
-        for row in rows:
-
+        for row in csv.DictReader(links_path.read_text(encoding='utf-8-sig').splitlines()):
             name = (row.get('name') or '').strip()
             link = (row.get('link') or '').strip()
 
@@ -179,16 +174,22 @@ def supplement_sites(by_provider, text, converter):
                 # sourceId keeps the site's position in the full file when the queue is merged
                 ready.append({**feature, 'properties': {**props, 'sourceId': source_id}})
 
-        converter.write_geojson(source / f'{provider}-sites-needing-viewsheds.geojson', {'type': 'FeatureCollection', 'features': ready})
-        queued[provider] = len(ready)
+        queued[provider] = [feature['properties']['name'] for feature in ready]
+
+        if write:
+            converter.write_geojson(source / f'{provider}-sites-needing-viewsheds.geojson', {'type': 'FeatureCollection', 'features': ready})
+
+    # sheet rows with no usable location never become features, so list them here
+    blocked += [{'provider': r['provider'], 'name': r['sheetName'], 'reason': r['reason']} for r in supplements.get('unmapped', [])]
+
+    if not write:
+        return queued, blocked
 
     for provider, collection in external.items():
         converter.write_geojson(live / f'{provider}-sites.geojson', collection)
 
-    # sheet rows with no usable location never become features, so list them here
-    blocked += [{'provider': r['provider'], 'name': r['sheetName'], 'reason': r['reason']} for r in supplements.get('unmapped', [])]
     (source / 'camera-viewsheds-blocked.json').write_text(json.dumps(blocked, indent=2) + '\n', encoding='utf-8')
-    update_status_doc(published, queued, len(blocked), max(published_dates, default=None))
+    update_status_doc(published, {provider: len(names) for provider, names in queued.items()}, len(blocked), max(published_dates, default=None))
 
 
 def update_status_doc(published, queued, blocked_count, published_utc):
@@ -206,10 +207,22 @@ def update_status_doc(published, queued, blocked_count, published_utc):
         'blocked-count': f"Blocked: {blocked_count} {plural(blocked_count)}",
     }
 
-    text = STATUS_DOC.read_text(encoding='utf-8')
+    fill_markers(STATUS_DOC, values)
+
+    # SOURCES.md lists the same counts beside the viewshed tilesets
+    if published_utc:
+        counts = join_words([f"{published[provider]} {PROVIDER_LABELS.get(provider, provider)}" for provider in published])
+        fill_markers(SOURCES_DOC, {'viewshed-counts': f"{counts} as of {format_date(published_utc)}"})
+
+
+def fill_markers(path, values):
+    """replaces the text between each <!-- name --> and <!-- /name --> pair in a doc"""
+    if not path.exists():
+        return
+    text = path.read_text(encoding='utf-8')
     for name, value in values.items():
         text = re.sub(rf'(<!-- {name} -->).*?(<!-- /{name} -->)', lambda match: match[1] + value + match[2], text, flags=re.S)
-    STATUS_DOC.write_text(text, encoding='utf-8')
+    path.write_text(text, encoding='utf-8')
 
 
 def format_date(utc):

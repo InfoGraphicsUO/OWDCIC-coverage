@@ -28,7 +28,6 @@ import argparse
 from datetime import date
 import importlib.util
 import json
-import os
 from pathlib import Path
 import shutil
 import signal
@@ -53,12 +52,6 @@ REPOSITORY = "InfoGraphicsUO/OWDCIC-coverage"
 MAP_URL = "https://infographicsuo.github.io/OWDCIC-coverage"
 ASSET_PREFIX = "owdcic-viewsheds"
 PROGRESS_PREFIX = "@@PROGRESS@@"
-# where the GitHub CLI installs when the GUI's PATH does not include it
-GH_LOCATIONS = (
-    Path("/opt/homebrew/bin/gh"),
-    Path("/usr/local/bin/gh"),
-    Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "GitHub CLI/gh.exe",
-)
 # drops the near-collinear vertices smoothing leaves behind; well under the 50 m web
 # grid, it changes area by about 0.001% and cuts vertices (and zip size) by about 60%
 VERTEX_TOLERANCE_M = 2.0
@@ -67,6 +60,7 @@ VERTEX_TOLERANCE_M = 2.0
 SLIVER_AREA_M2 = 1.0
 
 from camera_providers import PROVIDER_LABELS  # noqa: E402
+import setup_checks  # noqa: E402
 
 # (asset suffix, label, state code or None for every camera)
 BUNDLES = (
@@ -150,7 +144,7 @@ class Progress:
 
 
 def find_gh() -> str:
-    found = shutil.which("gh") or next((str(path) for path in GH_LOCATIONS if path.is_file()), None)
+    found = setup_checks.find_gh()
     if not found:
         raise SystemExit("GitHub CLI (gh) not found; install it from https://cli.github.com and run gh auth login")
 

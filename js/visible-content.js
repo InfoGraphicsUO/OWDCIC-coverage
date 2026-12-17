@@ -42,9 +42,11 @@
 //   'Utility provider': 'all',
 //     // or pick from:
 //     // [
-//     //   'Eugene Water & Electric Board (EWEB)',
+//     //   'Avista Utilities',
+//     //   'Idaho Power',
 //     //   'Pacific Power (PacifiCorp)',
 //     //   'Portland General Electric (PGE)',
+//     //   'Puget Sound Energy (PSE)',
 //     // ],
 //
 //   'National Forest': 'all',
@@ -152,6 +154,54 @@
 //     //   'Western Lane District',
 //     // ],
 //
+//   'RFPA': 'all',
+//     // Oregon rangeland fire protection associations; 'All RFPAs' is every association together
+//     // or pick from:
+//     // [
+//     //   'All RFPAs',
+//     //   'Ashwood-Antelope RFPA',
+//     //   'Bakeoven-Shaniko RFPA',
+//     //   'Blue Mountain RFPA',
+//     //   'Brothers-Hampton RFPA',
+//     //   'Burnt River RFPA',
+//     //   'Crane RFPA',
+//     //   'Fields-Andrews RFPA',
+//     //   'Frenchglen RFPA',
+//     //   'Gateway RFPA',
+//     //   'Greater Pine Valley RFPA',
+//     //   'Grizzly RFPA',
+//     //   'High Desert RFPA',
+//     //   'Ironside RFPA',
+//     //   'Jordan Valley RFPA',
+//     //   'Juntura RFPA',
+//     //   'Lone Pine RFPA',
+//     //   'Lookout Glasgow RFPA',
+//     //   'Lower Bridge RFPA',
+//     //   'North Harney RFPA',
+//     //   'Petersburg RFPA',
+//     //   'Post-Paulina RFPA',
+//     //   'Silver Creek RFPA',
+//     //   'Twickenham RFPA',
+//     //   'Vale RFPA',
+//     //   'WC Ranches RFPA',
+//     //   'Wagontire RFPA',
+//     //   'Warner Valley RFPA',
+//     //   'Wheeler County Fire and Rescue',
+//     // ],
+//
+//   'WA DNR region': 'all',
+//     // Washington Department of Natural Resources regions; 'All WA DNR regions' is every region together
+//     // or pick from:
+//     // [
+//     //   'All WA DNR regions',
+//     //   'Northeast Region',
+//     //   'Northwest Region',
+//     //   'Olympic Region',
+//     //   'Pacific Cascade Region',
+//     //   'South Puget Sound Region',
+//     //   'Southeast Region',
+//     // ],
+//
 //   'Camera': 'all',
 //     // cameras come from the live provider feeds, so this group is 'all' or 'none'
 //
@@ -164,8 +214,9 @@
 //   'Camera viewsheds',
 //   'Standing lookouts',
 //   'National forests',
-//   'BLM lands',
-//   'OR Burn probability (QWRA)',
+//   'DOI lands',
+//   'State lands',
+//   'Burn probability (QWRA)',
 //   'Transmission lines',
 //   'Current fires (NIFC)',
 //   'Fire history',
@@ -177,10 +228,12 @@
 
 export const VISIBLE_FILTERS = {
   'Federal land': ['National Forest', 'US Wildland Fire Service'],
-  'Utility provider': ['Pacific Power (PacifiCorp)', 'Portland General Electric (PGE)'],
+  'Utility provider': 'all',
   'ODF protection district': 'all',
+  'RFPA': 'all',
+  'WA DNR region': 'all',
   'Camera': 'all',
-  'Other': {
+  'Government boundaries': {
     'Legislative': {
       'State House': 'all',
       'US House': 'all',
@@ -203,7 +256,8 @@ export const VISIBLE_LAYERS = {
   ],
   'Land management': [
     'National forests',
-    'BLM lands',
+    'DOI lands',
+    'State lands',
   ],
   'Infrastructure': [
     'Transmission lines',
@@ -213,6 +267,6 @@ export const VISIBLE_LAYERS = {
     'Current fires (NIFC)',
     'Fire history',
     'Prescribed fires (Watch Duty)',
-    'OR Burn probability (QWRA)',
+    'Burn probability (QWRA)',
   ],
 };

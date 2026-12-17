@@ -27,6 +27,61 @@ def find_tippecanoe() -> Path | None:
     return next((path for path in candidates if path and path.is_file()), None)
 
 
+# each camera needs roughly 1 GB while it runs; leave room for spikes, the OS and QGIS
+CAMERA_MEMORY_GB = 1.5
+MEMORY_HEADROOM_GB = 4.0
+
+
+def physical_memory_bytes() -> int | None:
+    """reads the computer's total memory with the standard library, or None when it cannot"""
+
+    if sys.platform == "win32":
+        import ctypes
+
+        class MemoryStatus(ctypes.Structure):
+            _fields_ = [
+                ("dwLength", ctypes.c_ulong),
+                ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong),
+                ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong),
+                ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong),
+                ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+            ]
+
+        status = MemoryStatus()
+        status.dwLength = ctypes.sizeof(MemoryStatus)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            return int(status.ullTotalPhys)
+        return None
+
+    try:
+        return os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def default_jobs(cpu_count: int | None = None, memory_bytes: int | None = None) -> int:
+    """picks how many cameras to run at once from the processors and memory available
+
+    one processor is left for the window and the OS, and memory beyond the headroom is
+    shared at about 1.5 GB per camera; unknown memory falls back to half the processors
+    """
+
+    cpus = cpu_count or os.cpu_count() or 2
+    memory = memory_bytes if memory_bytes is not None else physical_memory_bytes()
+    by_cpu = cpus - 1
+
+    if not memory:
+        return max(1, min(4, cpus // 2))
+
+    by_memory = int((memory / 2**30 - MEMORY_HEADROOM_GB) // CAMERA_MEMORY_GB)
+
+    return max(1, min(by_cpu, by_memory))
+
+
 def _version_key(path: Path) -> tuple[int, ...]:
     return tuple(map(int, re.findall(r"\d+", path.name)))
 
@@ -136,6 +191,7 @@ def qgis_runtime(
     if platform_name == "darwin":
         prefix = qgis_root
         resources = qgis_root / "Contents/Resources/qgis"
+        proj_data, gdal_data = resources / "proj", resources / "gdal"
         tools = (qgis_root / "Contents/MacOS",)
         # the bundled Python's version changes between QGIS releases
         python_paths = tuple(sorted((qgis_root / "Contents/Resources").glob("python3*/site-packages"))) or (
@@ -184,18 +240,6 @@ def qgis_runtime(
                 prefix / "bin/qgis.exe",
             ]
         )
-
-        return QgisRuntime(
-            qgis_root,
-            prefix,
-            tools,
-            proj_data,
-            gdal_data,
-            python_paths,
-            qt_plugins,
-            executable,
-            platform_name,
-        )
     else:
         prefix = _first_directory((qgis_root / "share/qgis", qgis_root), qgis_root)
         tools = tuple(path for path in (qgis_root / "bin", Path("/usr/bin")) if path.is_dir())
@@ -203,6 +247,7 @@ def qgis_runtime(
             (qgis_root / "share", Path("/usr/share")),
             qgis_root / "share",
         )
+        proj_data, gdal_data = resources / "proj", resources / "gdal"
         python_paths = ()
         qt_plugins = ()
         executable = _first_file([qgis_root / "bin/qgis", Path("/usr/bin/qgis")])
@@ -211,8 +256,8 @@ def qgis_runtime(
         qgis_root,
         prefix,
         tools,
-        resources / "proj",
-        resources / "gdal",
+        proj_data,
+        gdal_data,
         python_paths,
         qt_plugins,
         executable if executable and executable.is_file() else None,

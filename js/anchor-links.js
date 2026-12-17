@@ -15,7 +15,7 @@ const OPTION_PARAM = 'selection';
 export function anchorSlug(value) {
   return `${value ?? ''}`
     .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
@@ -60,7 +60,7 @@ function parentOrigin() {
 }
 
 // the page this map is embedded in, when it is one listed in EMBED_PAGES
-export function embedPage() {
+function embedPage() {
   const origin = parentOrigin();
   return EMBED_PAGES.find((page) => new URL(page).origin === origin) ?? null;
 }
@@ -90,7 +90,7 @@ const FILLER_WORDS = new Set([
   'national', 'forest', 'forests', 'park', 'monument', 'preserve', 'reserve',
   'historic', 'historical', 'site', 'recreation', 'scenic', 'area',
   'state', 'legislative', 'congressional', 'house', 'senate', 'district',
-  'indian', 'reservation', 'off',
+  'indian', 'reservation', 'off', 'rfpa', 'region',
 ]);
 
 // joining words that mean nothing once the words beside them are gone

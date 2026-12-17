@@ -124,7 +124,7 @@ async function readJson(response) {
     );
 
     // ArcGIS edge nodes sometimes return an HTML/plain-text 400 for a
-    // valid query; unlike structured ArcGIS JSON errors, that is not retryable
+    // valid query; unlike structured ArcGIS JSON errors, that is retryable
     error.retryable =
       response.status === 400 ||
       response.status === 408 ||

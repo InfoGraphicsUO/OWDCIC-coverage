@@ -1,18 +1,31 @@
 /**
  * builds the two-step filter menu
  * list and map picks share the same callbacks
- * callbacks: onTypeSelected(type), onSelection(type, id), onClear()
+ * callbacks: onTypeSelected(type), onSelection(type, id), onClear(), onResetMap()
+ * onResetMap runs after the Reset map button clears the panel, to send the map home
  * onTypeSelected gets null while options load, then the selected type
- * select(type, id) is the programmatic path used by map feature clicks
+ * select(type, id) is the programmatic path used by map feature clicks; it resolves true once
+ * picked, false when the type or option is unavailable, and null when newer navigation
+ * (Back, Reset map, another pick) took over while it loaded, so the caller drops it
  * selectType(type) opens a type without picking an option, used by anchor links
  * option data stays cached after a successful load for the life of this panel
  * searchOptions(type) lists the same options more cheaply for the category search,
  * e.g. names without geometry; it defaults to loadOptions
  * a type with parent { type, option } opens from that option of its parent type
  * instead of listing on its own, and its back button returns to the parent
+ * going back always drops the picked option, so the list of every report never opens
+ * with an area or camera still selected
+ * onOptionHover(type, id) names the option row under the mouse or keyboard focus,
+ * and gets a null id once no row is hovered, so the map can preview it; that null id
+ * comes with { chosen: true } when the hovered row was just picked
  */
 import { bindBottomSheet, isPhoneLayout } from './bottom-sheet.js';
 import { createDisclosure, idFromLabel } from './disclosure.js';
+import { attachInfoTooltip } from './info-tooltip.js';
+
+// the first view's search covers every type, so it names reports rather than one kind of area
+const ALL_REPORTS_SEARCH = 'Search all reports...';
+
 export function initFilterPanel({
   types = [],
   loadOptions,
@@ -20,6 +33,8 @@ export function initFilterPanel({
   onTypeSelected = () => {},
   onSelection = () => {},
   onClear = () => {},
+  onResetMap = () => {},
+  onOptionHover = () => {},
 } = {}) {
   const root = document.getElementById('filter-panel');
   if (!root) throw new Error('Filter panel container #filter-panel is missing');
@@ -28,6 +43,8 @@ export function initFilterPanel({
   // rebuild the panel contents while keeping its outer shell in the page
   root.replaceChildren();
   const shellApi = bindControlShell();
+  // the PDF icon on "All" options explains the report on hover
+  const tooltip = attachInfoTooltip(root);
 
   // selection state belongs to this panel instance, while request ids fence off stale async work
   let activeType = null;
@@ -40,6 +57,8 @@ export function initFilterPanel({
 
   // folders (groups of types) the user has open, as joined name paths
   const openFolders = new Set();
+  // cleared once the category list is actually visible and scrolled back to its first row
+  let resetCategoryScroll = false;
 
   const header = document.createElement('div');
   header.className = 'filter-panel__header';
@@ -48,14 +67,18 @@ export function initFilterPanel({
   backButton.type = 'button';
   backButton.className = 'filter-panel__back';
 
-  // icon is decorative; the text label remains available to assistive technology
-  backButton.setAttribute('aria-label', 'Back to coverage types');
-  backButton.innerHTML = '<i class="fa-solid fa-arrow-left" aria-hidden="true"></i>';
+  // icon is decorative; the text label names the list it goes back to
+  const backIcon = document.createElement('i');
+  backIcon.className = 'fa-solid fa-arrow-left';
+  backIcon.setAttribute('aria-hidden', 'true');
+  const backLabel = document.createElement('span');
+  backButton.append(backIcon, backLabel);
 
   const title = document.createElement('h2');
   title.className = 'control-menu__title filter-panel__title';
-  title.textContent = 'Coverage by...';
+  title.textContent = 'Coverage report by...';
 
+  // the back button sits above the heading so the heading does not read as its label
   header.append(backButton, title);
 
   const status = document.createElement('p');
@@ -67,7 +90,7 @@ export function initFilterPanel({
   // the first view searches type names and option names across all categories
   const categoryView = document.createElement('div');
   categoryView.className = 'filter-panel__view';
-  const categorySearch = makeSearch('Search options...', 'filter-category-search');
+  const categorySearch = makeSearch(ALL_REPORTS_SEARCH, 'filter-category-search');
   const categoryList = makeList('filter-category-list', 'Coverage types');
   categoryView.append(categorySearch.wrapper, categoryList);
 
@@ -75,10 +98,38 @@ export function initFilterPanel({
   const optionView = document.createElement('div');
   optionView.className = 'filter-panel__view';
   optionView.hidden = true;
-  const optionSearch = makeSearch('Search options...', 'filter-option-search');
+  const optionSearch = makeSearch(ALL_REPORTS_SEARCH, 'filter-option-search');
   const optionList = makeList('filter-option-list', 'Coverage options');
   optionView.append(optionSearch.wrapper, optionList);
   const viewFade = createPanelFade([categoryView, optionView]);
+
+  // the option row the map is previewing, so repeat events do not restart its glow
+  let hoveredValue = null;
+  const reportHover = (value, details = {}) => {
+    if (value === hoveredValue) return;
+    hoveredValue = value;
+    if (activeType) onOptionHover(activeType.value, value, details);
+  };
+  const rowValue = (target) => target?.closest?.('.filter-panel__item[data-value]')?.dataset.value ?? null;
+  // the picked row never previews: focus lands on it after a pick, and its rebuilt row comes
+  // up under a still pointer, while the map already shows it as picked
+  const previewRow = (target) => {
+    const value = rowValue(target);
+    reportHover(activeId != null && value === `${activeId}` ? null : value);
+  };
+
+  // a touch has no hover, so only a mouse previews; group headers and gaps clear it
+  optionList.addEventListener('pointerover', (event) => {
+    if (event.pointerType === 'mouse') previewRow(event.target);
+  });
+  optionList.addEventListener('pointerleave', (event) => {
+    if (event.pointerType === 'mouse') reportHover(null);
+  });
+  // keyboard focus previews the same way as a mouse
+  optionList.addEventListener('focusin', (event) => previewRow(event.target));
+  optionList.addEventListener('focusout', (event) => {
+    if (!optionList.contains(event.relatedTarget)) reportHover(null);
+  });
 
   // use the page-level clear control when the layout already provides one
   const clearButton = document.getElementById('filter-clear') ?? makeClearButton();
@@ -97,6 +148,15 @@ export function initFilterPanel({
     optionSearch.input.setAttribute('aria-label', text);
   };
 
+  // names the open type and, once its options load, how many there are, e.g. "Search 12 ODF districts..."
+  // the combined "All" option is not counted
+  const optionSearchText = () => {
+    if (!activeType) return ALL_REPORTS_SEARCH;
+    const plural = activeType.plural ?? activeType.label;
+    const count = options.filter((option) => !option.combined).length;
+    return count > 1 ? `Search ${count} ${plural}...` : `Search ${plural}...`;
+  };
+
   // the type a nested option opens, e.g. National Forest from Federal land
   const nestedType = (option) => activeType && types.find(({ parent }) =>
     parent?.type === activeType.value && `${parent.option}` === `${option.value}`);
@@ -105,26 +165,66 @@ export function initFilterPanel({
     ? types.find(({ value }) => value === activeType.parent.type) ?? null
     : null);
 
+  const flushCategoryScroll = () => {
+    if (!resetCategoryScroll || categoryView.hidden || root.closest('[hidden]')) return;
+    categoryList.scrollTop = 0;
+    // a collapsed phone sheet can defer layout until reopened, so keep the reset armed until then
+    if (!document.getElementById('control-sidebar')?.classList.contains('is-collapsed')) {
+      resetCategoryScroll = false;
+    }
+  };
+
   const showCategoryView = ({ animate = true } = {}) => {
-    title.textContent = 'Coverage by...';
+    reportHover(null);
+    title.textContent = 'Coverage report by...';
     backButton.classList.remove('is-visible');
+    tooltip.hide();
 
     // render again so the current search term and active type are reflected
     viewFade.show(categoryView, { animate });
     renderCategories();
+    flushCategoryScroll();
   };
 
   const showOptionView = ({ animate = true } = {}) => {
-    title.textContent = activeType ? `Coverage by ${activeType.label}` : 'Coverage by...';
+    title.textContent = activeType ? `Coverage report by ${activeType.label}` : 'Coverage report by...';
     const parent = parentType();
-    backButton.setAttribute('aria-label', parent ? `Back to ${parent.label}` : 'Back to coverage types');
+    backLabel.textContent = parent
+      ? `Back to ${lowerFirst(parent.label)} reports`
+      : 'Back to all coverage reports';
     backButton.classList.add('is-visible');
     viewFade.show(optionView, { animate });
 
     // give the search field a useful accessible name for the current category
-    setOptionSearchLabel(
-      activeType ? `Search ${activeType.label} options...` : 'Search options...'
-    );
+    setOptionSearchLabel(optionSearchText());
+    syncOptionSearch();
+  };
+
+  // a type whose options only open further menus, like Federal land, hides its search up front
+  // so it never flashes while loading; if direct options ever load, the search returns
+  const listsOnlyMenus = () => Boolean(activeType) && (
+    options.length
+      ? options.every((option) => nestedType(option))
+      : types.some(({ parent }) => parent?.type === activeType.value)
+  );
+  const syncOptionSearch = () => {
+    const hide = listsOnlyMenus();
+    optionSearch.wrapper.hidden = hide;
+    if (hide) optionSearch.input.value = '';
+  };
+
+  // lands keyboard focus in the category view: its search on desktop, or a row on phones so the
+  // on-screen keyboard does not pop up
+  const focusCategoryView = () => {
+    if (isPhoneLayout()) listTabStop(categoryList)?.focus();
+    else categorySearch.input.focus();
+  };
+
+  // lands keyboard focus in the open type: its search on desktop, or a row when the search is
+  // hidden or on phones where focusing an input would raise the on-screen keyboard
+  const focusOptionView = () => {
+    if (optionSearch.wrapper.hidden || isPhoneLayout()) listTabStop(optionList)?.focus();
+    else optionSearch.input.focus();
   };
 
   const ensureOptionsLoaded = async (typeValue) => {
@@ -151,11 +251,15 @@ export function initFilterPanel({
   const renderCategories = () => {
     const query = categorySearch.input.value.trim().toLowerCase();
     if (!query) {
+      // a search still in flight must not fill the list once the box is empty
+      globalSearchId += 1;
+      categoryList.removeAttribute('aria-busy');
       // an empty category query keeps the fast, type-only drilldown
       // nested types open from their parent's option list rather than this one
       const listed = types.filter((type) => !type.parent);
       const selected = activeType?.parent?.type ?? activeType?.value;
       renderTypeTree(categoryList, listed, selected, openFolders, (type) => chooseType(type));
+      keepTabStop(categoryList);
       setStatus('');
       return;
     }
@@ -180,8 +284,11 @@ export function initFilterPanel({
       try {
         const loaded = await ensureSearchOptionsLoaded(type.value);
         if (searchId !== globalSearchId) return;
+        // "Deschutes County" finds Deschutes in County as well as "Deschutes" does
+        const typeLabel = `${type.label}`.toLowerCase();
         loaded
-          .filter((option) => optionMatchesQuery(option, query))
+          .filter((option) => optionMatchesQuery(option, query) ||
+            `${parseStateLabel(option).displayLabel} ${typeLabel}`.toLowerCase().includes(query))
           .forEach((option) => optionMatches.push({ type, option }));
       } catch (error) {
         // keep other categories searchable when one provider request fails
@@ -193,16 +300,26 @@ export function initFilterPanel({
     if (searchId !== globalSearchId) return;
     categoryList.removeAttribute('aria-busy');
 
+    // an option that only opens a nested type, like Federal land's National Forest, is listed
+    // once as that type rather than twice
+    const typeHits = new Map(matchingTypes.map((type) => [type.value, type]));
+    const directMatches = optionMatches.filter(({ type, option }) => {
+      const opens = types.find(({ parent }) =>
+        parent?.type === type.value && `${parent.option}` === `${option.value}`);
+      if (opens) typeHits.set(opens.value, opens);
+      return !opens;
+    });
+
     // merge type and option hits, then sort together for one predictable result list
     const items = [
-      ...matchingTypes.map((type) => ({
+      ...[...typeHits.values()].map((type) => ({
         value: `type:${type.value}`,
         label: type.label,
         meta: null,
         kind: 'type',
         type,
       })),
-      ...optionMatches.map(({ type, option }) => ({
+      ...directMatches.map(({ type, option }) => ({
         value: `option:${type.value}:${option.value}`,
         label: searchResultOptionLabel(option, type.value),
         meta: type.label,
@@ -221,18 +338,38 @@ export function initFilterPanel({
 
       // option hits skip the intermediate view and apply the exact matching option
       // search hits come from the names-only list, so pick the loaded option with the same value
-      await chooseType(item.type, { focusSearch: false });
+      const opening = chooseType(item.type, { focusSearch: false });
+      const pick = pickId;
+      await opening;
+      // another pick, Back or Reset map while the options loaded takes over from this one
       const option = options.find((entry) => `${entry.value}` === `${item.option.value}`);
-      if (activeType?.value !== item.type.value || !option) return;
+      if (pick !== pickId || activeType?.value !== item.type.value || !option) return;
       await chooseOption(option);
       categorySearch.input.value = '';
+      // the result row is gone with the search view, so focus moves to the picked row
+      if (!isPhoneLayout()) optionList.querySelector('.filter-panel__item[aria-selected="true"]')?.focus();
     });
+    keepTabStop(categoryList);
 
     if (!items.length) setStatus('No matches found.', true);
     else setStatus('');
   };
 
   const renderOptions = () => {
+    // the rows under an open tooltip are about to be replaced, and a pick takes over from the preview
+    tooltip.hide();
+    reportHover(null);
+    // a row that had keyboard focus gets it back once the rows are rebuilt
+    const focusedValue = optionList.contains(document.activeElement) ? rowValue(document.activeElement) : null;
+    syncOptionSearch();
+    drawOptions();
+    keepTabStop(optionList);
+    if (focusedValue != null) {
+      optionList.querySelector(`.filter-panel__item[data-value="${CSS.escape(focusedValue)}"]`)?.focus();
+    }
+  };
+
+  const drawOptions = () => {
     const query = optionSearch.input.value.trim().toLowerCase();
     const visible = options.filter((option) => optionMatchesQuery(option, query))
       .map((option) => (nestedType(option) ? { ...option, opens: true } : option));
@@ -244,24 +381,38 @@ export function initFilterPanel({
         query,
       });
     } else {
-      renderItems(optionList, visible, activeId, (option) => chooseOption(option));
+      renderItems(optionList, visible, activeId, (option) => chooseOption(option), {
+        indentMembers: Boolean(activeType && INDENTED_MEMBER_TYPES.has(activeType.value)),
+      });
     }
 
     if (!visible.length && options.length) setStatus('No options match that search.', true);
     else setStatus('');
   };
 
-  const chooseType = async (type, { focusSearch = true } = {}) => {
+  // the latest type change, so a map pick made while its options load can wait for them
+  let typeChange = Promise.resolve();
+  // counts picks, type changes and resets, so a pick that waited on options can tell it was overtaken
+  let pickId = 0;
+  const chooseType = (type, choice) => {
+    pickId += 1;
+    typeChange = openType(type, choice);
+    return typeChange;
+  };
+
+  const openType = async (type, { focusSearch = true } = {}) => {
     if (activeType?.value === type.value && options.length) {
       // reopening the loaded category should preserve its current option selection
       showOptionView();
       renderOptions();
-      if (focusSearch && !isPhoneLayout()) optionSearch.input.focus();
+      if (focusSearch) focusOptionView();
       return;
     }
 
     // invalidate older category loads before changing the visible selection
     const request = ++requestId;
+    // the old type's preview clears before the type changes
+    reportHover(null);
     activeType = type;
     activeId = null;
     options = [];
@@ -269,9 +420,6 @@ export function initFilterPanel({
     // open the folders holding this type so the back button lands on it
     (type.group ?? []).forEach((_, depth) => openFolders.add(folderKey(type.group.slice(0, depth + 1))));
     groupExpandedState.clear();
-
-    // choosing any category makes clearing available, even before an option is picked
-    clearButton.disabled = false;
     optionSearch.input.value = '';
     showOptionView();
     optionList.replaceChildren();
@@ -286,11 +434,12 @@ export function initFilterPanel({
       // selection may have changed while the provider request was in flight
       if (request !== requestId) return;
       options = loaded;
+      setOptionSearchLabel(optionSearchText());
       renderOptions();
       await onTypeSelected(type.value);
 
       // focus only after the new options exist in the DOM
-      if (focusSearch && !isPhoneLayout()) optionSearch.input.focus();
+      if (focusSearch) focusOptionView();
     } catch (error) {
       // only the current request owns the visible error state
       if (request !== requestId) return;
@@ -311,31 +460,40 @@ export function initFilterPanel({
       return;
     }
 
+    // the preview ends as a pick, before the rows are replaced
+    reportHover(null, { chosen: true });
     // update selection styling before the map callback finishes
     activeId = option.value;
     renderOptions();
+    // a pick made from the map or a link may sit far down the list, so bring it into view
+    scrollRowIntoView(optionList, optionList.querySelector('.filter-panel__item[aria-selected="true"]'));
     await onSelection(activeType.value, option.value);
   };
 
-  const reset = async () => {
+  // Back keeps the folders open so the type it left is still in sight; Reset map closes them
+  const reset = async ({ animate = false, keepFolders = false } = {}) => {
     // invalidate pending category loads and searches before clearing their UI
     requestId += 1;
     globalSearchId += 1;
+    pickId += 1;
     activeType = null;
     activeId = null;
     options = [];
-    openFolders.clear();
+    if (!keepFolders) {
+      openFolders.clear();
+      // a fresh start shows the list from its first report once the view is visible
+      resetCategoryScroll = true;
+    }
     groupExpandedState.clear();
     categorySearch.input.value = '';
     optionSearch.input.value = '';
 
     // reset the category-specific search name with the visible category view
-    setOptionSearchLabel('Search options...');
-    clearButton.disabled = true;
+    setOptionSearchLabel(ALL_REPORTS_SEARCH);
     optionList.removeAttribute('aria-busy');
     categoryList.removeAttribute('aria-busy');
     setStatus('');
-    showCategoryView({ animate: false });
+    showCategoryView({ animate });
 
     // let the caller remove map layers and restore its own dependent controls
     await onClear();
@@ -344,21 +502,34 @@ export function initFilterPanel({
   // searches rerender from current state, while selection callbacks own map updates
   categorySearch.input.addEventListener('input', renderCategories);
   optionSearch.input.addEventListener('input', renderOptions);
-  backButton.addEventListener('click', () => {
+  backButton.addEventListener('click', async () => {
     const parent = parentType();
     if (parent) {
-      // a nested type steps back to the list it opened from
+      // a nested type steps back to the list it opened from, which drops the nested pick
       chooseType(parent);
       return;
     }
 
-    showCategoryView();
+    // the list of every report holds no selection, so leaving a type clears the map too
+    const leaving = reset({ animate: true, keepFolders: true });
 
-    // return focus to the search that led into this category; on phones that would raise the keyboard
-    if (!isPhoneLayout()) categorySearch.input.focus();
+    // return focus to the category view; on phones focus a row rather than raising the keyboard
+    focusCategoryView();
+    await leaving;
   });
 
-  clearButton.addEventListener('click', reset);
+  clearButton.addEventListener('click', async () => {
+    // a phone's sheet would hide half the home view, so it closes first and the map frames
+    // the region around the tab bar alone
+    if (isPhoneLayout()) shellApi?.collapse();
+    await reset();
+    onResetMap();
+  });
+  shellApi?.onShow?.('filter', () => {
+    flushCategoryScroll();
+    const list = optionView.hidden ? categoryList : optionList;
+    if (!listTabStop(list)) keepTabStop(list);
+  });
   renderCategories();
 
   const select = async (typeValue, id) => {
@@ -366,27 +537,41 @@ export function initFilterPanel({
     shellApi?.openTab('filter', { expand: false });
     const type = types.find((entry) => entry.value === typeValue);
     if (!type) return false;
+    const request = requestId;
+    let expected = request;
+    let pick;
     if (!activeType || activeType.value !== typeValue) {
-      await chooseType(type, { focusSearch: false });
+      const opening = chooseType(type, { focusSearch: false });
+      // the type change this pick starts counts as the pick itself
+      pick = pickId;
+      expected = request + 1;
+      await opening;
     } else {
+      pick = ++pickId;
       showOptionView({ animate: false });
+      // a second pick of the same type, e.g. another camera, waits for the options the first is loading
+      await typeChange;
     }
 
-    // reject a request whose category changed while its options were loading
-    if (activeType?.value !== typeValue) return false;
+    // Back, Reset map or another pick while the options loaded takes over from this one
+    if (pick !== pickId || activeType?.value !== typeValue || requestId !== expected) return null;
 
     // provider ids may arrive as numbers from map features and strings from option data
     const option = options.find((entry) => `${entry.value}` === `${id}`);
     if (!option) return false;
+    // a search the pick doesn't match would hide its row, so the list shows in full again
+    optionSearch.input.value = '';
     await chooseOption(option);
-    return true;
+    return pick === pickId ? true : null;
   };
 
   const clearSelection = async () => {
     // without a chosen type there is nothing to stay in, so clear everything
     if (!activeType) return reset();
 
-    // drop only the picked option and keep the user in the current type
+    // drop only the picked option and keep the user in the current type; a pick still waiting
+    // on options must not bring one back
+    pickId += 1;
     activeId = null;
     showOptionView({ animate: false });
     renderOptions();
@@ -415,9 +600,14 @@ export function initFilterPanel({
     selectType,
     reset,
     clearSelection,
-    currentType: () => activeType?.value ?? null,
-    setClearEnabled(enabled) {
-      clearButton.disabled = !enabled;
+    // keyboard focus back into the open list, e.g. after the results panel closes
+    // when another tab or a collapsed sidebar hides the list, the open tab takes focus instead
+    focus() {
+      const shell = document.getElementById('control-sidebar');
+      if (root.closest('[hidden]') || shell?.classList.contains('is-collapsed')) {
+        shell?.querySelector('.control-rail__button.is-active')?.focus();
+      } else if (!optionView.hidden) focusOptionView();
+      else focusCategoryView();
     },
   };
 }
@@ -443,18 +633,32 @@ function bindControlShell() {
   const body = shell.querySelector('.control-shell__body');
   const collapse = shell.querySelector('.control-shell__collapse');
 
+  const showListeners = [];
+  const notifyShown = () => {
+    if (shell.classList.contains('is-collapsed')) return;
+    const active = tabs.find((tab) => tab.classList.contains('is-active'))?.dataset.controlTab;
+    if (!active) return;
+    for (const { name, listener } of showListeners) {
+      if (name === active) listener();
+    }
+  };
+
   // hide collapsed content from keyboard and assistive technology without disabling the rail
   const setCollapsed = (collapsed) => {
+    const wasCollapsed = shell.classList.contains('is-collapsed');
     shell.classList.toggle('is-collapsed', collapsed);
     body?.toggleAttribute('inert', collapsed);
     rail?.removeAttribute('inert');
     collapse?.setAttribute('aria-expanded', `${!collapsed}`);
     collapse?.setAttribute('aria-label', collapsed ? 'Expand map controls' : 'Collapse map controls');
 
-    // move focus to the remaining visible control before collapsing the focused menu
+    // move focus to the remaining visible control before collapsing the focused menu;
+    // on phones the grab handle hides with the sheet, so focus moves to the active tab instead
     if (collapsed && (rail?.contains(document.activeElement) || body?.contains(document.activeElement))) {
-      collapse?.focus();
+      if (isPhoneLayout()) rail?.querySelector('.control-rail__button.is-active')?.focus();
+      else collapse?.focus();
     }
+    if (!collapsed && wasCollapsed) notifyShown();
   };
 
   // tabs use roving focus so arrow keys move through one stop at a time
@@ -467,13 +671,14 @@ function bindControlShell() {
       candidate.tabIndex = active ? 0 : -1;
     }
 
-    // animate the selected menu and keep the class state in sync for layout styles
-    menuFade.show(menus.get(selected));
+    // switch menus instantly and keep the class state in sync for layout styles
+    menuFade.show(menus.get(selected), { animate: false });
     for (const [name, menu] of menus) {
       menu.classList.toggle('is-open', name === selected);
     }
 
     if (expand) setCollapsed(false);
+    notifyShown();
 
     // clicks keep normal browser focus behavior; keyboard moves request focus explicitly
     if (focus) tab.focus();
@@ -520,6 +725,9 @@ function bindControlShell() {
     },
     collapse() {
       setCollapsed(true);
+    },
+    onShow(name, listener) {
+      showListeners.push({ name, listener });
     },
   };
 
@@ -598,12 +806,54 @@ function createPanelFade(panels) {
   };
 }
 
+// the rows the keyboard can reach: every row and folder heading not inside a closed folder;
+// hidden ancestors outside the list (e.g. an inactive tab) must not strip its tab stop
+function visibleRows(list) {
+  return [...list.querySelectorAll('.filter-panel__item, .disclosure__toggle')]
+    .filter((item) => {
+      const hidden = item.closest('[hidden]');
+      return !hidden || hidden === list || !list.contains(hidden);
+    });
+}
+
+// the row Tab lands on in a list
+function listTabStop(list) {
+  return visibleRows(list).find((item) => item.tabIndex === 0) ?? null;
+}
+
+// keeps exactly one reachable row in the tab order, so Tab enters the list once and leaves it next;
+// the focused row keeps it, then the picked one, then the first, so a search that hides the picked
+// row or a folder that closes over the tab stop can't drop the list from Tab
+function keepTabStop(list) {
+  const rows = visibleRows(list);
+  const stop = rows.find((item) => item === document.activeElement)
+    ?? rows.find((item) => item.getAttribute('aria-selected') === 'true')
+    ?? rows[0];
+  for (const item of list.querySelectorAll('.filter-panel__item, .disclosure__toggle')) {
+    item.tabIndex = item === stop ? 0 : -1;
+  }
+}
+
+// scrolls only the list, not the page or map around it
+function scrollRowIntoView(list, row) {
+  if (!row) return;
+  const listBox = list.getBoundingClientRect();
+  const rowBox = row.getBoundingClientRect();
+  if (rowBox.top < listBox.top) list.scrollTop -= listBox.top - rowBox.top;
+  else if (rowBox.bottom > listBox.bottom) list.scrollTop += rowBox.bottom - listBox.bottom;
+}
+
+// "Federal land" reads "federal land" mid-sentence, while "ODF ..." keeps its capitals
+function lowerFirst(text) {
+  const value = `${text}`;
+  return /^[A-Z][a-z]/.test(value) ? value.charAt(0).toLowerCase() + value.slice(1) : value;
+}
+
 function makeClearButton() {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'filter-panel__clear';
-  button.textContent = 'Clear coverage';
-  button.disabled = true;
+  button.textContent = 'Reset map';
   return button;
 }
 
@@ -634,18 +884,22 @@ function makeList(id, label) {
 
   // one delegated key handler covers options recreated on each search
   list.addEventListener('keydown', (event) => moveListFocus(list, event));
+  // closing a folder can hide the row that held the tab stop
+  list.addEventListener('click', (event) => {
+    if (event.target.closest('.disclosure__toggle')) keepTabStop(list);
+  });
   return list;
 }
 
 const STATE_SPLIT_TYPES = new Set(['county', 'house', 'senate', 'us-house']);
 
+// types whose single areas sit indented under their combined "All" option
+const INDENTED_MEMBER_TYPES = new Set(['odf-protection-district', 'rfpa', 'national-forest',
+  'wildland-fire-unit', 'wa-dnr-region', 'tribal-land',
+  'state']);
+
 // these source labels carry state prefixes so similarly named districts stay distinct
 const STATE_LABEL_PREFIX = /^(OR|WA)\s•\s*(.+)$/;
-
-function displayOptionLabel(option) {
-  const parsed = parseStateLabel(option);
-  return parsed.displayLabel;
-}
 
 function searchResultOptionLabel(option, typeValue) {
   const parsed = parseStateLabel(option);
@@ -679,22 +933,56 @@ function normalizeStateAbbreviation(state) {
   return null;
 }
 
-function renderItems(list, items, selectedValue, onChoose, { stepped = false } = {}) {
+// "All" options with a full summary report show bold with a grey PDF icon after the name
+function setOptionLabel(button, label, item) {
+  // the list's hover preview reads the option back from its row
+  button.dataset.value = `${item.value}`;
+  if (!item.report) {
+    button.textContent = label;
+    return;
+  }
+
+  button.classList.add('filter-panel__item--report');
+  const text = document.createElement('span');
+  text.className = 'filter-panel__item-label';
+  text.textContent = label;
+  const icon = document.createElement('span');
+  icon.className = 'info-button filter-panel__report-icon';
+  icon.dataset.tooltip = 'You can print a full report of this coverage';
+  icon.innerHTML = '<i class="fa-solid fa-file-pdf" aria-hidden="true"></i>';
+  button.append(text, icon);
+}
+
+function createOptionButton({ id, selected, focusable, stepped = false, onClick }) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.id = id;
+  button.className = stepped ? 'filter-panel__item filter-panel__item--step' : 'filter-panel__item';
+  button.setAttribute('role', 'option');
+  button.setAttribute('aria-selected', `${selected}`);
+
+  // keep one option in the tab order, preferring the current selection
+  button.tabIndex = focusable ? 0 : -1;
+  button.addEventListener('click', onClick);
+  return button;
+}
+
+function renderItems(list, items, selectedValue, onChoose, { indentMembers = false } = {}) {
   // replace old nodes so indices and labels stay aligned with the current filtered array
   list.replaceChildren();
+  // indent only while the "All" row is shown, e.g. not when a search hides it
+  const indent = indentMembers && items.some((item) => item.combined);
   items.forEach((item, index) => {
     const selected = `${item.value}` === `${selectedValue}`;
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.id = `${list.id}-option-${index}`;
-    button.className = stepped || item.opens ? 'filter-panel__item filter-panel__item--step' : 'filter-panel__item';
-    button.setAttribute('role', 'option');
-    button.setAttribute('aria-selected', `${selected}`);
-
-    // keep one option in the tab order, preferring the current selection
-    button.tabIndex = selected || (selectedValue == null && index === 0) ? 0 : -1;
-    button.textContent = item.displayLabel ?? item.label;
-    button.addEventListener('click', () => onChoose(item));
+    const button = createOptionButton({
+      id: `${list.id}-option-${index}`,
+      selected,
+      focusable: selected || (selectedValue == null && index === 0),
+      stepped: Boolean(item.opens),
+      onClick: () => onChoose(item),
+    });
+    setOptionLabel(button, item.displayLabel ?? item.label, item);
+    if (indent && !item.combined) button.classList.add('filter-panel__item--member');
     list.append(button);
   });
 }
@@ -723,25 +1011,19 @@ function renderTypeTree(list, types, selectedValue, openFolders, onChoose) {
 
   list.replaceChildren();
   let index = 0;
-  let firstFocusable = null;
   const build = (node, container) => {
     for (const entry of node.entries) {
       if (!entry.folder) {
         const selected = `${entry.type.value}` === `${selectedValue}`;
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.id = `${list.id}-option-${index}`;
+        const button = createOptionButton({
+          id: `${list.id}-option-${index}`,
+          selected,
+          focusable: selected || (selectedValue == null && index === 0),
+          stepped: true,
+          onClick: () => onChoose(entry.type),
+        });
         index += 1;
-        button.className = 'filter-panel__item filter-panel__item--step';
-        button.setAttribute('role', 'option');
-        button.setAttribute('aria-selected', `${selected}`);
-
-        // keep one option in the tab order, preferring the current selection
-        const focusable = selected || (selectedValue == null && !firstFocusable);
-        button.tabIndex = focusable ? 0 : -1;
-        if (focusable && !firstFocusable) firstFocusable = button;
         button.textContent = entry.type.label;
-        button.addEventListener('click', () => onChoose(entry.type));
         container.append(button);
         continue;
       }
@@ -773,19 +1055,33 @@ function renderGroupedItems(list, items, selectedValue, onChoose, { query = '' }
 
   for (const item of items) {
     const parsed = parseStateLabel(item);
+    const entry = { ...item, displayLabel: parsed.displayLabel };
     if (item.group) {
       // named groups are added in the order their first option arrives
       if (!groups.has(item.group)) groups.set(item.group, []);
-      groups.get(item.group).push({ ...item, displayLabel: parsed.displayLabel });
+      groups.get(item.group).push(entry);
     } else if (parsed.state && groups.has(parsed.state)) {
-      groups.get(parsed.state).push({ ...item, displayLabel: parsed.displayLabel });
+      groups.get(parsed.state).push(entry);
     } else {
-      ungrouped.push({ ...item, displayLabel: parsed.displayLabel });
+      ungrouped.push(entry);
     }
   }
 
+  // one list-wide counter avoids duplicate ids across groups and trailing ungrouped rows
   let optionIndex = 0;
-  let firstFocusable = null;
+  const appendOption = (container, item) => {
+    const selected = `${item.value}` === `${selectedValue}`;
+    const button = createOptionButton({
+      id: `${list.id}-option-${optionIndex}`,
+      selected,
+      focusable: selected || (selectedValue == null && optionIndex === 0),
+      stepped: Boolean(item.opens),
+      onClick: () => onChoose(item),
+    });
+    optionIndex += 1;
+    setOptionLabel(button, item.displayLabel, item);
+    container.append(button);
+  };
 
   // keep state groups in a stable order even when one has no matches
   for (const [stateName, groupItems] of groups) {
@@ -804,50 +1100,12 @@ function renderGroupedItems(list, items, selectedValue, onChoose, { query = '' }
       onToggle: (open) => groupExpandedState.set(stateName, open),
     });
 
-    for (const item of groupItems) {
-      const selected = `${item.value}` === `${selectedValue}`;
-      const button = document.createElement('button');
-      button.type = 'button';
-
-      // one list-wide counter avoids duplicate ids across the two state buckets
-      button.id = `${list.id}-option-${optionIndex}`;
-      optionIndex += 1;
-      button.className = item.opens ? 'filter-panel__item filter-panel__item--step' : 'filter-panel__item';
-      button.setAttribute('role', 'option');
-      button.setAttribute('aria-selected', `${selected}`);
-
-      // prefer the selected row, otherwise start tab navigation at the first option
-      const focusable = selected || (selectedValue == null && !firstFocusable);
-      button.tabIndex = focusable ? 0 : -1;
-      if (focusable && !firstFocusable) firstFocusable = button;
-      button.textContent = item.displayLabel;
-      button.addEventListener('click', () => onChoose(item));
-      group.items.append(button);
-    }
-
+    for (const item of groupItems) appendOption(group.items, item);
     list.append(group.element);
   }
 
-  for (const item of ungrouped) {
-    const selected = `${item.value}` === `${selectedValue}`;
-    const button = document.createElement('button');
-    button.type = 'button';
-
-    // continue the same id sequence after all named state groups
-    button.id = `${list.id}-option-${optionIndex}`;
-    optionIndex += 1;
-    button.className = item.opens ? 'filter-panel__item filter-panel__item--step' : 'filter-panel__item';
-    button.setAttribute('role', 'option');
-    button.setAttribute('aria-selected', `${selected}`);
-
-    // keep unknown or future state labels after the named buckets
-    const focusable = selected || (selectedValue == null && !firstFocusable);
-    button.tabIndex = focusable ? 0 : -1;
-    if (focusable && !firstFocusable) firstFocusable = button;
-    button.textContent = item.displayLabel;
-    button.addEventListener('click', () => onChoose(item));
-    list.append(button);
-  }
+  // keep unknown or future state labels after the named buckets
+  for (const item of ungrouped) appendOption(list, item);
 }
 
 // preserve each bucket choice while option rows rerender during search
@@ -857,18 +1115,15 @@ function renderSearchResults(list, items, selectedValue, onChoose) {
   // search results can represent either a category drilldown or a direct option pick
   list.replaceChildren();
   items.forEach((item, index) => {
-    const selected = item.kind === 'option' && `${item.option.value}` === `${selectedValue}`;
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.id = `${list.id}-option-${index}`;
-    button.className = item.kind === 'type'
-      ? 'filter-panel__item filter-panel__item--step'
-      : 'filter-panel__item';
-    button.setAttribute('role', 'option');
-    button.setAttribute('aria-selected', `${selected}`);
-
     // selected state belongs only to an option hit in the current category
-    button.tabIndex = selected || (selectedValue == null && index === 0) ? 0 : -1;
+    const selected = item.kind === 'option' && `${item.option.value}` === `${selectedValue}`;
+    const button = createOptionButton({
+      id: `${list.id}-option-${index}`,
+      selected,
+      focusable: selected || (selectedValue == null && index === 0),
+      stepped: item.kind === 'type',
+      onClick: () => onChoose(item),
+    });
 
     const label = document.createElement('span');
     label.className = 'filter-panel__item-label';
@@ -883,7 +1138,6 @@ function renderSearchResults(list, items, selectedValue, onChoose) {
       button.append(meta);
     }
 
-    button.addEventListener('click', () => onChoose(item));
     list.append(button);
   });
 }
@@ -897,7 +1151,7 @@ const OPTION_SEARCH_ALIASES = {
 
 function optionMatchesQuery(option, query) {
   const label = `${option.label}`.toLowerCase();
-  const displayLabel = displayOptionLabel(option).toLowerCase();
+  const displayLabel = parseStateLabel(option).displayLabel.toLowerCase();
   const tokens = [label, displayLabel];
 
   // provider abbreviations arent in source labels, so add aliases only for those known names
@@ -910,8 +1164,7 @@ function optionMatchesQuery(option, query) {
 
 function moveListFocus(list, event) {
   // rows inside a collapsed group cannot take focus, so skip them
-  const items = [...list.querySelectorAll('.filter-panel__item, .disclosure__toggle')]
-    .filter((item) => !item.closest('[hidden]'));
+  const items = visibleRows(list);
   if (!items.length) return;
 
   // use the first result as the arrow-key anchor when focus is on a group toggle

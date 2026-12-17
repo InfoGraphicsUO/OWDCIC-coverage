@@ -4,7 +4,7 @@
     {
       "sheetName": "Clearwater Wind Farm",
       "provider": "pano",
-      "reason": "Sheet coordinates (46.85, -106.01) are in Montana; held out until clarified."
+      "reason": "PGE's Clearwater Wind Farm station is in Montana, outside the map region; PGE's Wildfire Watch viewer places it at the sheet's coordinates (46.86, -106.01, checked December 7, 2026)."
     },
     {
       "sheetName": "Gold Mountain",

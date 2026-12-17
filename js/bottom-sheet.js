@@ -2,7 +2,7 @@
 // the sidebar sheet drags by its handle or the tab bar between hidden, half and full height
 // the results panel drags by its handle or header between its title, its content's height, and full height
 // phones in landscape get the same layout, so the media query also matches short touch screens
-export const PHONE_LAYOUT_QUERY = '(max-width: 640px), (max-height: 500px) and (pointer: coarse)';
+const PHONE_LAYOUT_QUERY = '(max-width: 640px), (max-height: 500px) and (pointer: coarse)';
 export const SHEET_CHANGE_EVENT = 'sheetchange';
 
 // a press that moves less than this is a tap and is left to the click that follows; the tab bar

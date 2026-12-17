@@ -1,0 +1,155 @@
+/* the Info splash, built by js/info.js on the About dialog's shell and type */
+
+/* About pins its top so its tabs stay put; Info has no tabs, so it sits in the middle */
+@media not ((max-width: 640px) or ((max-height: 500px) and (pointer: coarse))) {
+    .modal.about-modal.info-modal {
+        place-items: center;
+        padding-top: 24px;
+    }
+}
+
+/* no tabs here, so the title and close button share the header row */
+.info-modal__dialog .modal__header {
+    display: flex;
+    justify-content: space-between;
+}
+
+/* the title matches the banner's "Fire Camera Coverage" */
+.about-modal__dialog.info-modal__dialog .modal__header h2 {
+    font-size: clamp(24px, 2.9vw, 42px);
+    font-weight: 500;
+    line-height: 1.1;
+    letter-spacing: 0.01em;
+}
+
+.info-modal__panel {
+    padding-top: 20px;
+}
+
+/* the welcome sits beside the Learn more button */
+.info-modal__intro {
+    display: flex;
+    align-items: center;
+    gap: 28px;
+}
+
+.about-modal__panel > .info-modal__intro .info-modal__lead {
+    flex: 1;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font-size: 14px;
+    line-height: 1.55;
+}
+
+.modal__button.info-modal__learn-more {
+    flex: 0 0 auto;
+    max-width: 240px;
+    padding: 12px 18px;
+    font-size: 13px;
+    line-height: 1.3;
+}
+
+/* the update is the About page's callout with a heading, in upright text */
+.about-modal__goal.info-modal__update {
+    margin: 18px 0 0;
+}
+
+.info-modal__update-heading {
+    margin: 0 0 4px;
+    font-family: var(--font-heading);
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.info-modal__update-date {
+    margin-left: 6px;
+    color: #b8b8b8;
+    font-family: "Clarity City", sans-serif;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.about-modal__goal.info-modal__update p {
+    font-size: 13px;
+    font-style: normal;
+}
+
+.info-modal__camera-link {
+    color: var(--ohaz-yellow);
+    font-weight: 600;
+    text-underline-offset: 3px;
+}
+
+.info-modal__camera-link:hover,
+.info-modal__camera-link:focus-visible {
+    color: #fff6a8;
+}
+
+.info-modal__camera-link:focus-visible {
+    outline: 2px solid var(--ohaz-yellow);
+    outline-offset: 2px;
+    border-radius: 2px;
+}
+
+/* the lab and OHAZ logos, side by side in the middle under the update */
+.info-modal__logos {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 36px;
+    margin-top: 24px;
+}
+
+.info-modal__logo {
+    border-radius: var(--ui-radius-sm);
+}
+
+.info-modal__logo:focus-visible {
+    outline: 2px solid var(--ohaz-yellow);
+    outline-offset: 4px;
+}
+
+.info-modal__logo img {
+    display: block;
+    width: auto;
+}
+
+.info-modal__logo--igl img { height: 56px; }
+.info-modal__logo--ohaz img { height: 76px; }
+
+@media (max-width: 640px), ((max-height: 500px) and (pointer: coarse)) {
+    /* About fills the phone screen so its tabs never resize it; Info has no tabs, so it
+       fits its content */
+    .about-modal__dialog.info-modal__dialog { height: auto; }
+
+    .info-modal__intro {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+    }
+
+    .about-modal__panel > .info-modal__intro .info-modal__lead {
+        font-size: 12.5px;
+        line-height: 1.5;
+    }
+
+    .modal__button.info-modal__learn-more {
+        max-width: none;
+        font-size: 12px;
+    }
+
+    /* still one line on a phone, a little over the banner title's phone size */
+    .about-modal__dialog.info-modal__dialog .modal__header h2 { font-size: clamp(18px, 5.3vw, 24px); }
+
+    .info-modal__update-heading { font-size: 14px; }
+
+    .info-modal__logos { gap: 24px; margin-top: 18px; }
+    .info-modal__logo--igl img { height: 40px; }
+    .info-modal__logo--ohaz img { height: 56px; }
+
+    .about-modal__goal.info-modal__update p {
+        font-size: 12px;
+        line-height: 1.6;
+    }
+}

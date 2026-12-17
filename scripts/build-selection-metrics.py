@@ -4,8 +4,11 @@
 run with the QGIS bundled Python/GDAL runtime; source downloads are cached in
 outputs/source-cache so repeat builds use the same Census hydro snapshot
 
+a division's land mix is measured on its covered land only (the part inside at
+least one camera viewshed), and a camera's on its own viewshed
+
 results are cached there too, so a run after adding or changing a few viewsheds
-only recomputes the divisions those viewsheds touch and the land mix of new
+only recomputes the divisions those viewsheds touch and the cameras with new
 geometries; a change to the land, water or ownership inputs rebuilds everything,
 and --full ignores the cache
 """
@@ -28,12 +31,11 @@ from shapely.geometry import shape, mapping
 from shapely.ops import transform
 from shapely.validation import explain_validity
 
-from camera_providers import PROVIDERS, output_dir
+from camera_providers import PROVIDERS, ROOT, WEB_PACKAGE, output_dir
 
-ROOT = Path(__file__).resolve().parents[1]
 DIVISIONS = ROOT / 'data/source/divisions'
 # every official provider's web viewsheds; area coverage counts all of them together
-VIEWSHEDS = tuple(output_dir(provider) / 'mapbox/camera_viewsheds_web_epsg5070.gpkg' for provider in PROVIDERS)
+VIEWSHEDS = tuple(output_dir(provider) / WEB_PACKAGE for provider in PROVIDERS)
 # report and CSV split coverage by provider, keyed by the web package's output folder
 PROVIDER_FOLDER_PREFIX = 'gdal_viewsheds_'
 # published manifests name every viewshed the map shows; metrics must cover the same set
@@ -44,17 +46,19 @@ PADUS_FEE_CACHE = ROOT / 'outputs/source-cache/padus-4.1-or-wa-fee-5070.geojsonl
 CAMERA_OUT = ROOT / 'data/live/camera-coverage.json'
 CACHE = ROOT / 'outputs/source-cache/selection-metrics-cache.json'
 # bump when a change to the math makes cached results stale
-CACHE_VERSION = 1
+# 2: division land mixes measure covered land instead of the whole division
+CACHE_VERSION = 2
 HYDRO_URL = 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Hydro/MapServer/1'
 ENVELOPE = '-124.8,41.8,-116.3,49.1'
 TYPES = ('state', 'county', 'house', 'us-house', 'senate', 'utility',
          'national-forest', 'national-park', 'federal-land', 'tribal-land',
-         'odf-protection-district', 'wildland-fire-unit')
+         'odf-protection-district', 'rfpa', 'wa-dnr-region',
+         'wildland-fire-unit')
 EXPECTED_COUNTS = {
     'state': 2, 'county': 75, 'house': 109, 'us-house': 16, 'senate': 79,
-    'utility': 3, 'national-forest': 26, 'national-park': 14,
+    'utility': 5, 'national-forest': 26, 'national-park': 14,
     'federal-land': 8, 'tribal-land': 66, 'odf-protection-district': 13,
-    'wildland-fire-unit': 9,
+    'rfpa': 29, 'wa-dnr-region': 7, 'wildland-fire-unit': 9,
 }
 # names shown in the viewshed runner while each metric builds
 LABELS = {
@@ -63,6 +67,8 @@ LABELS = {
     'utility': 'utilities', 'national-forest': 'national forests',
     'national-park': 'national parks', 'federal-land': 'federal land',
     'tribal-land': 'tribal land', 'odf-protection-district': 'ODF protection districts',
+    'rfpa': 'rangeland fire protection associations',
+    'wa-dnr-region': 'WA DNR regions',
     'wildland-fire-unit': 'US Wildland Fire Service units',
 }
 CAMERA_LABEL = 'camera viewsheds'
@@ -71,6 +77,10 @@ TO_5070 = Transformer.from_crs(4326, 5070, always_xy=True).transform
 UNAVAILABLE_COVERAGE = 'Coverage unavailable'
 SIMPLIFY_TOLERANCE_M = 2.0
 MAX_SIMPLIFY_AREA_CHANGE = 0.0005
+# how far a division's covered geometry may differ from its covered area figure, which
+# comes from inclusion-exclusion over provider overlaps instead of a union
+MAX_COVERED_AREA_DIFF_M2 = 10_000
+MAX_COVERED_AREA_DIFF = 0.001
 PADUS_FEE_URL = ('https://services.arcgis.com/v01gqwM5QqNysAAi/arcgis/rest/services/'
                  'Fee_Managers_PADUS/FeatureServer/0')
 FEE_LABELS = {
@@ -83,12 +93,16 @@ FEE_LABELS = {
 }
 
 
+def federal_label(code):
+    return ('National Park Service land' if code == 'NPS'
+            else 'U.S. Forest Service land' if code == 'USFS'
+            else 'Other federal land')
+
+
 def padus_fee_label(properties):
     owner_type = properties['Own_Type']
     if owner_type == 'FED':
-        return ('National Park Service land' if properties.get('Own_Name') == 'NPS'
-                else 'U.S. Forest Service land' if properties.get('Own_Name') == 'USFS'
-                else 'Other federal land')
+        return federal_label(properties.get('Own_Name'))
     return FEE_LABELS.get(owner_type)
 
 
@@ -111,8 +125,8 @@ class CategoryIndex:
 
             simplified = geometry.simplify(SIMPLIFY_TOLERANCE_M,
                                            preserve_topology=True)
-            area = geometry.area
-            change = abs(simplified.area - area) / area if area else 1.0
+            geom_area = geometry.area
+            change = abs(simplified.area - geom_area) / geom_area if geom_area else 1.0
             self.geometries.append(
                 simplified if simplified.is_valid and change <= MAX_SIMPLIFY_AREA_CHANGE
                 else geometry)
@@ -182,16 +196,6 @@ def repair_feature_geometry(feature):
     if encoded != feature['geometry']:
         feature['geometry'] = encoded
         feature['bbox'] = list(candidate.bounds)
-
-
-def assert_valid_polygon(feature):
-    geometry = shape(feature['geometry'])
-    if (feature['geometry']['type'] not in ('Polygon', 'MultiPolygon')
-            or geometry.geom_type not in ('Polygon', 'MultiPolygon')
-            or not geometry.is_valid or geometry.is_empty or geometry.area <= 0):
-        raise ValueError(
-            f'{feature.get("id")} is not a valid positive-area polygon: '
-            f'{explain_validity(geometry)}')
 
 
 def fetch_hydro(path: Path) -> None:
@@ -285,7 +289,7 @@ def load_all_viewsheds(paths):
     owners = {}
 
     for path in paths:
-        _, coverage, provider_viewsheds = load_viewsheds(path)
+        coverage, provider_viewsheds = load_viewsheds(path)
         duplicates = individual.keys() & provider_viewsheds.keys()
 
         if duplicates:
@@ -390,10 +394,10 @@ def feature_hash(feature):
                                      separators=(',', ':')).encode()).hexdigest()
 
 
-def land_key(args):
+def land_key(inputs):
     """everything a land mix or land area depends on besides the selection itself"""
     parts = [CACHE_VERSION, SIMPLIFY_TOLERANCE_M, MAX_SIMPLIFY_AREA_CHANGE,
-             digest(args.mask), digest(args.hydro_cache), digest(args.padus_fee_cache),
+             inputs['coastalMaskSha256'], inputs['hydroSha256'], inputs['padusFeeSha256'],
              *(digest(DIVISIONS / name) for name in
                ('state.geojson', 'tribal-land.geojson', 'federal-land.geojson'))]
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
@@ -499,7 +503,7 @@ def load_viewsheds(path: Path):
     if len(individual) != layer.GetFeatureCount():
         raise ValueError('camera viewshed IDs must be unique')
 
-    return dataset, coverage, individual
+    return coverage, individual
 
 
 def load_category(path: Path, land):
@@ -525,10 +529,7 @@ def load_federal_categories(path: Path, land):
         # DOI repeats BLM, FWS and NPS, so it would double count here
         if manager in ('DOD', 'OTHF', 'DOI'):
             continue
-        label = ('National Park Service land' if manager == 'NPS'
-                 else 'U.S. Forest Service land' if manager == 'USFS'
-                 else 'Other federal land')
-        grouped[label].append(project(feature['geometry']).intersection(land))
+        grouped[federal_label(manager)].append(project(feature['geometry']).intersection(land))
     return [(label, union_all(geometries)) for label, geometries in grouped.items()]
 
 
@@ -625,7 +626,12 @@ def mix_for(geometry, total, designation):
         if area:
             rows.append((label, area))
 
-    rows.append(('Other/unclassified', max(0.0, total - sum(area for _, area in rows))))
+    # shares are clipped to the geometry, so more than its area means a category leaked out
+    named = sum(area for _, area in rows)
+    if named > total * (1 + 1e-6) + 1:
+        raise ValueError(f'land shares total {named:.0f} m², more than the {total:.0f} m² measured')
+
+    rows.append(('Other/unclassified', max(0.0, total - named)))
     # remainder comes from the rounded prior shares so printed figures total 100%
     result = [{'label': label, 'percentage': round(area / total * 100, 2),
                'areaSqKm': area_sqkm(area)} for label, area in rows[:-1]]
@@ -646,6 +652,21 @@ def coverage_fields(area, covered):
     }
 
 
+def covered_land(selected, coverage, covered):
+    """the part of selected inside at least one viewshed, checked against the covered
+    area selection_coverage reported so the land mix measures the same land"""
+    if covered <= 0:
+        return None
+
+    geometry = polygonal(clip(selected, coverage))
+    difference = abs(geometry.area - covered)
+    if difference > max(MAX_COVERED_AREA_DIFF_M2, covered * MAX_COVERED_AREA_DIFF):
+        raise ValueError(f'covered land is {geometry.area:.0f} m², '
+                         f'but the coverage figure is {covered:.0f} m²')
+
+    return geometry
+
+
 def report(args, step, total, label, done, count):
     """tells the viewshed runner which metric is building and how far along it is"""
     if args.json_progress:
@@ -653,11 +674,27 @@ def report(args, step, total, label, done, count):
                                             'done': done, 'count': count}), flush=True)
 
 
-def run(args):
-    provider_coverages, individual, owners = load_all_viewsheds(args.viewsheds)
-    print('loaded viewsheds:', len(individual), flush=True)
-    # checked before anything is written, so a mismatch leaves the data untouched
-    check_published_viewsheds(individual, published_viewshed_ids(MANIFESTS))
+def intersect_land(geometry, land, state_land):
+    """clips a projected geometry to coastal land, falling back to state land minus hydro"""
+    selected = geometry.intersection(land)
+    selected_area = selected.area
+
+    if not math.isfinite(selected_area) or selected_area <= 0:
+        # generalized country coastlines can miss true OR/WA land by a few
+        # hundred meters; keep those records against state land minus hydro
+        selected = geometry.intersection(state_land)
+        selected_area = selected.area
+
+    return selected, selected_area
+
+
+def write_compact_json(path: Path, payload) -> None:
+    rendered = json.dumps(payload, ensure_ascii=False, allow_nan=False,
+                          separators=(',', ':')) + '\n'
+    path.write_text(rendered)
+
+
+def load_land_and_designations(args):
     mask = json.loads(args.mask.read_text())['features'][0]['geometry']
     coastal_land = project(mask)
     state_features = json.loads((DIVISIONS / 'state.geojson').read_text())['features']
@@ -682,7 +719,7 @@ def run(args):
         federal[label] = CategoryIndex(
             [federal[label], *fee_by_label[label].geometries])
 
-    designation_layers = [
+    designation = [
         ('Tribal reservation/trust area', CategoryIndex([tribal_area])),
         ('Tribal fee land', fee_by_label['Tribal fee land']),
         *federal.items(),
@@ -690,7 +727,6 @@ def run(args):
             'State land', 'Local government land', 'Nonprofit open space',
             'Mapped private open space')),
     ]
-    designation = designation_layers
     designation_sources = {
         'tribalArea': json.loads((DIVISIONS / 'tribal-land.geojson').read_text())['metadata']['source'],
         'federalFee': json.loads((DIVISIONS / 'federal-land.geojson').read_text())['metadata']['source'],
@@ -699,134 +735,13 @@ def run(args):
     designation_note = ('Tribal reservation/trust area is a jurisdictional boundary. '
                         'All other named categories are mapped fee parcels; '
                         'Other/unclassified includes unmapped private land and source gaps.')
-    inputs = {'coastalMaskSha256': digest(args.mask),
-              'hydroSha256': digest(args.hydro_cache),
-              'viewshedsSha256': {
-                  path.parent.parent.name: digest(path) for path in args.viewsheds
-              },
-              'padusFeeSha256': digest(args.padus_fee_cache)}
-    cache = load_cache(args.cache, land_key(args), args.full)
-    current_state = viewshed_state(individual, owners, provider_coverages)
-    kinds = tuple(args.only) if args.only else TYPES
-    divisions = []
+    return land, state_land, designation, designation_sources, designation_note
 
-    for kind in kinds:
-        path = DIVISIONS / f'{kind}.geojson'
-        if not path.exists():
-            continue
-        data = json.loads(path.read_text())
-        if data['features']:
-            divisions.append((kind, path, data))
 
-    # every division type plus the per-camera metrics
-    steps = len(divisions) + 1
-
-    for step, (kind, path, data) in enumerate(divisions, start=1):
-        retained = []
-        skipped = []
-        previous = cache['kinds'].get(kind)
-        changed = changed_area(previous and previous['state'], current_state, individual)
-        cached_features = previous['features'] if previous else {}
-        kind_cache = {'state': current_state, 'features': {}}
-        recomputed = 0
-
-        for i, feature in enumerate(data['features']):
-            report(args, step, steps, LABELS[kind], i + 1, len(data['features']))
-            repair_feature_geometry(feature)
-            assert_valid_polygon(feature)
-            polygon = project(feature['geometry'])
-            shape_hash = feature_hash(feature)
-            entry = cached_features.get(feature['id'])
-            entry = entry if entry and entry['geometry'] == shape_hash else None
-
-            # land overlap depends only on the land inputs, which the cache key covers
-            if entry and 'skipped' in entry:
-                skipped.append(entry['skipped'])
-                kind_cache['features'][feature['id']] = entry
-                continue
-
-            # nothing that feeds this division's coverage changed since the cached run
-            if entry and changed is not None and not touches_change(changed, polygon):
-                feature['properties'].update(entry['metrics'])
-                kind_cache['features'][feature['id']] = entry
-                retained.append(feature)
-                continue
-
-            recomputed += 1
-            selected = polygon.intersection(land)
-            area = selected.area
-
-            if not math.isfinite(area) or area <= 0:
-                # generalized country coastlines can miss true OR/WA land by a few
-                # hundred meters; keep those records against state land minus hydro
-                selected = polygon.intersection(state_land)
-                area = selected.area
-
-            if not math.isfinite(area) or area <= 0:
-                if kind in ('national-forest', 'national-park', 'federal-land', 'tribal-land',
-                            'wildland-fire-unit'):
-                    record = {
-                        'id': feature['id'],
-                        'name': feature.get('properties', {}).get('name'),
-                        'reason': 'no land overlap with OR/WA coastal mask minus Census hydrography',
-                    }
-                    skipped.append(record)
-                    kind_cache['features'][feature['id']] = {'geometry': shape_hash, 'skipped': record}
-                    continue
-                raise ValueError(f'{kind}:{feature["id"]} has no land area')
-
-            fields, providers = selection_coverage(selected, provider_coverages)
-            metrics = {**fields, 'providerCoverage': providers,
-                       # the land mix ignores viewsheds, so a cached one still holds
-                       'landMix': entry['metrics']['landMix'] if entry else mix_for(selected, area, designation)}
-            feature['properties'].update(metrics)
-            kind_cache['features'][feature['id']] = {'geometry': shape_hash, 'metrics': metrics}
-            retained.append(feature)
-
-            if i % 25 == 0:
-                print(kind, i + 1, '/', len(data['features']), flush=True)
-
-        if skipped:
-            print(f'{kind} skipped empty-land features: {skipped}', flush=True)
-            data.setdefault('metadata', {})['excludedEmptyLandFeatures'] = skipped
-            # a combined option only lists the members that are still in the data
-            dropped = {row['id'] for row in skipped}
-            for feature in retained:
-                members = feature['properties'].get('memberDivisionIds')
-                if members is not None:
-                    feature['properties']['memberDivisionIds'] = [
-                        member for member in members if member not in dropped]
-
-        expected = EXPECTED_COUNTS.get(kind)
-        if expected is not None and len(retained) != expected:
-            raise RuntimeError(
-                f'{kind}: expected {expected} features, retained {len(retained)}'
-                + (f', skipped {skipped}' if skipped else ''))
-
-        data['features'] = retained
-        data.setdefault('metadata', {}).update({
-            'schemaVersion': 1, 'metricsStatus': 'complete',
-            'landFootprint': 'regional coastal mask minus Census areal hydrography',
-            'hydroVintage': '2025-01-01', 'areaCrs': 'EPSG:5070',
-            'overlapHandling': 'dissolved camera viewshed coverage across all providers',
-            'designationPriority': [label for label, _ in designation],
-            'designationSources': designation_sources,
-            'designationNote': designation_note,
-            'designationGeometrySimplificationM': SIMPLIFY_TOLERANCE_M,
-            'maxAcceptedSimplificationAreaChangePct': MAX_SIMPLIFY_AREA_CHANGE * 100,
-            'inputSha256': inputs,
-        })
-        rendered = json.dumps(data, ensure_ascii=False, allow_nan=False,
-                              separators=(',', ':')) + '\n'
-        path.write_text(rendered)
-        # saved after each type, so an interrupted run keeps the types it finished
-        cache['kinds'][kind] = kind_cache
-        save_cache(args.cache, cache)
-        print(kind, 'complete', len(retained), f'({recomputed} recomputed)', flush=True)
-
+def update_camera_metrics(args, steps, individual, current_state, land, state_land,
+                          designation, designation_sources, designation_note, inputs, cache):
     camera_data = json.loads(CAMERA_OUT.read_text()) if CAMERA_OUT.exists() else {'viewsheds': {}}
     viewsheds = camera_data.setdefault('viewsheds', {})
-
     camera_cache = {}
 
     for i, (identifier, geometry) in enumerate(individual.items()):
@@ -835,15 +750,9 @@ def run(args):
         land_fields = cache['cameras'].get(shape_hash)
 
         if land_fields is None:
-            selection = geometry.intersection(land)
-            area = selection.area
-
-            if not math.isfinite(area) or area <= 0:
-                selection = geometry.intersection(state_land)
-                area = selection.area
-
-            land_fields = {'landAreaSqKm': area_sqkm(area) if area > 0 else 0.0,
-                           'landMix': mix_for(selection, area, designation) if area > 0 else []}
+            selection, selected_area = intersect_land(geometry, land, state_land)
+            land_fields = {'landAreaSqKm': area_sqkm(selected_area) if selected_area > 0 else 0.0,
+                           'landMix': mix_for(selection, selected_area, designation) if selected_area > 0 else []}
 
         camera_cache[shape_hash] = land_fields
         result = viewsheds.setdefault(identifier, {})
@@ -885,11 +794,143 @@ def run(args):
             'Cameras without an individual viewshed stay Coverage unavailable; '
             'missing coverage is never stored as 0%.')
 
-    CAMERA_OUT.write_text(json.dumps(camera_data, ensure_ascii=False,
-                                     allow_nan=False, separators=(',', ':')) + '\n')
+    write_compact_json(CAMERA_OUT, camera_data)
     cache['cameras'] = camera_cache
     save_cache(args.cache, cache)
     print('camera viewsheds:', len(individual), 'unavailable:', unavailable, flush=True)
+
+
+def run(args):
+    provider_coverages, individual, owners = load_all_viewsheds(args.viewsheds)
+    print('loaded viewsheds:', len(individual), flush=True)
+    # checked before anything is written, so a mismatch leaves the data untouched
+    check_published_viewsheds(individual, published_viewshed_ids(MANIFESTS))
+    land, state_land, designation, designation_sources, designation_note = load_land_and_designations(args)
+    inputs = {'coastalMaskSha256': digest(args.mask),
+              'hydroSha256': digest(args.hydro_cache),
+              'viewshedsSha256': {
+                  path.parent.parent.name: digest(path) for path in args.viewsheds
+              },
+              'padusFeeSha256': digest(args.padus_fee_cache)}
+    cache = load_cache(args.cache, land_key(inputs), args.full)
+    # every provider's viewsheds as one shape, built only once a division needs it
+    all_coverage = None
+    current_state = viewshed_state(individual, owners, provider_coverages)
+    kinds = tuple(args.only) if args.only else TYPES
+    divisions = []
+
+    for kind in kinds:
+        path = DIVISIONS / f'{kind}.geojson'
+        if not path.exists():
+            continue
+        data = json.loads(path.read_text())
+        if data['features']:
+            divisions.append((kind, path, data))
+
+    # every division type plus the per-camera metrics
+    steps = len(divisions) + 1
+
+    for step, (kind, path, data) in enumerate(divisions, start=1):
+        retained = []
+        skipped = []
+        previous = cache['kinds'].get(kind)
+        changed = changed_area(previous and previous['state'], current_state, individual)
+        cached_features = previous['features'] if previous else {}
+        kind_cache = {'state': current_state, 'features': {}}
+        recomputed = 0
+
+        for i, feature in enumerate(data['features']):
+            report(args, step, steps, LABELS[kind], i + 1, len(data['features']))
+            repair_feature_geometry(feature)
+            polygon = project(feature['geometry'])
+            shape_hash = feature_hash(feature)
+            entry = cached_features.get(feature['id'])
+            entry = entry if entry and entry['geometry'] == shape_hash else None
+
+            # land overlap depends only on the land inputs, which the cache key covers
+            if entry and 'skipped' in entry:
+                skipped.append(entry['skipped'])
+                kind_cache['features'][feature['id']] = entry
+                continue
+
+            # nothing that feeds this division's coverage changed since the cached run
+            if entry and changed is not None and not touches_change(changed, polygon):
+                feature['properties'].update(entry['metrics'])
+                kind_cache['features'][feature['id']] = entry
+                retained.append(feature)
+                continue
+
+            recomputed += 1
+            selected, selected_area = intersect_land(polygon, land, state_land)
+
+            if not math.isfinite(selected_area) or selected_area <= 0:
+                if kind in ('national-forest', 'national-park', 'federal-land', 'tribal-land',
+                            'wildland-fire-unit'):
+                    record = {
+                        'id': feature['id'],
+                        'name': feature.get('properties', {}).get('name'),
+                        'reason': 'no land overlap with OR/WA coastal mask minus Census hydrography',
+                    }
+                    skipped.append(record)
+                    kind_cache['features'][feature['id']] = {'geometry': shape_hash, 'skipped': record}
+                    continue
+                raise ValueError(f'{kind}:{feature["id"]} has no land area')
+
+            fields, providers = selection_coverage(selected, provider_coverages)
+            if all_coverage is None:
+                print('unioning camera coverage across providers', flush=True)
+                all_coverage = polygonal(union_all(list(provider_coverages.values())))
+            covered = covered_land(selected, all_coverage,
+                                   fields['cameraViewshedAreaSqKm'] * 1e6)
+            metrics = {**fields, 'providerCoverage': providers,
+                       # shares of the covered land, so a division without coverage has none
+                       'landMix': [] if covered is None else mix_for(covered, covered.area, designation)}
+            feature['properties'].update(metrics)
+            kind_cache['features'][feature['id']] = {'geometry': shape_hash, 'metrics': metrics}
+            retained.append(feature)
+
+            if i % 25 == 0:
+                print(kind, i + 1, '/', len(data['features']), flush=True)
+
+        if skipped:
+            print(f'{kind} skipped empty-land features: {skipped}', flush=True)
+            data.setdefault('metadata', {})['excludedEmptyLandFeatures'] = skipped
+            # a combined option only lists the members that are still in the data
+            dropped = {row['id'] for row in skipped}
+            for feature in retained:
+                members = feature['properties'].get('memberDivisionIds')
+                if members is not None:
+                    feature['properties']['memberDivisionIds'] = [
+                        member for member in members if member not in dropped]
+
+        expected = EXPECTED_COUNTS.get(kind)
+        if expected is not None and len(retained) != expected:
+            raise RuntimeError(
+                f'{kind}: expected {expected} features, retained {len(retained)}'
+                + (f', skipped {skipped}' if skipped else ''))
+
+        data['features'] = retained
+        data.setdefault('metadata', {}).update({
+            'schemaVersion': 1, 'metricsStatus': 'complete',
+            'landFootprint': 'regional coastal mask minus Census areal hydrography',
+            'hydroVintage': '2025-01-01', 'areaCrs': 'EPSG:5070',
+            'overlapHandling': 'dissolved camera viewshed coverage across all providers',
+            'landMixDenominator': 'covered land inside at least one camera viewshed',
+            'designationPriority': [label for label, _ in designation],
+            'designationSources': designation_sources,
+            'designationNote': designation_note,
+            'designationGeometrySimplificationM': SIMPLIFY_TOLERANCE_M,
+            'maxAcceptedSimplificationAreaChangePct': MAX_SIMPLIFY_AREA_CHANGE * 100,
+            'inputSha256': inputs,
+        })
+        write_compact_json(path, data)
+        # saved after each type, so an interrupted run keeps the types it finished
+        cache['kinds'][kind] = kind_cache
+        save_cache(args.cache, cache)
+        print(kind, 'complete', len(retained), f'({recomputed} recomputed)', flush=True)
+
+    update_camera_metrics(args, steps, individual, current_state, land, state_land,
+                          designation, designation_sources, designation_note, inputs, cache)
 
 
 def main():

@@ -3,6 +3,7 @@ import {
   BURN_PROBABILITY_MIN,
   CAMERA_API,
   CAMERA_PROVIDER_COLORS,
+  CURRENT_FIRE_PERIMETER_STYLE,
   DATA_URLS,
   DIGITIZED_CAMERA_ICON_URLS,
   DIVISION_OUTLINE_URLS,
@@ -11,7 +12,9 @@ import {
   LEGEND_LAYERS,
   MARKER_ICON_URLS,
   REGION_DATA_BOUNDS,
+  dimmedViewshedImage,
   emptyFeatureCollection,
+  greyedViewshedColor,
   filterOptionIsVisible,
   filterOptionRank,
   layerPresetForFilter,
@@ -35,22 +38,26 @@ import {
   attachViewshedIds,
   camerasToGeoJSON,
   countPointsInGeometry,
+  featureBbox,
   filterGeoJSONByBounds,
   outsideApiSitesToCameras,
   providerSitesToCameras,
+  windRingsInsideRight,
 } from './geojson-transform.js';
 import { initLegend } from './legend.js';
 import { initFireHistoryTimeline } from './fire-history-timeline.js';
 import { initFilterPanel } from './filter-panel.js';
-import { initResultsPanel, loadPlotly } from './results-panel.js';
+import { initResultsPanel, loadPlotly, offersSummaryReport } from './results-panel.js';
+import { openExportConfig } from './export-config.js';
 import { hideMapLoading } from './loading.js';
 import {
-  MAP_HOME_EVENT,
+  moveMapHome,
   getBasemap,
   mapPanelPadding,
   mapReady,
   motionDuration,
   onBasemapChange,
+  onMapHome,
   setBasemap,
 } from './map.js';
 import {
@@ -67,6 +74,7 @@ import { addHoverLayer, pointerCanHover } from './hover-info.js';
 import { showFeaturePopup } from './popups.js';
 import { getSetting, onSettingChange, setSetting } from './settings.js';
 import { initAbout } from './about.js';
+import { initInfo } from './info.js';
 
 const LABEL_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -83,13 +91,67 @@ const DIGITIZED_CAMERA_UNLOCK_SEQUENCE = Object.freeze(['1', '2', '3', '4']); //
 // all four keys must arrive within this many milliseconds
 const DIGITIZED_CAMERA_UNLOCK_TIMEOUT_MS = 2_000;
 
-const BOUNDARY_COLOR = '#494949';
 const BOUNDARY_FILL_COLOR = '#929292';
+// unselected outlines need a dark line on map basemaps and a light one over imagery
+const BOUNDARY_SYMBOLOGY = Object.freeze({
+  outdoors: Object.freeze({ lineColor: '#2b2b2b', lineOpacity: 0.55, fillOpacity: 0.05 }),
+  simple: Object.freeze({ lineColor: '#2b2b2b', lineOpacity: 0.5, fillOpacity: 0.05 }),
+  // the grey fill washes out imagery, but the fill layer still takes hover and clicks
+  satellite: Object.freeze({ lineColor: '#f4f1ea', lineOpacity: 0.7, fillOpacity: 0.01 }),
+});
+// dark line under the yellow selection and hover outlines so they read on light ground
+const SELECTION_CASING_COLOR = '#1a1a1a';
+const SELECTION_CASING_OPACITY = 0.7;
+// a wide, faint band just inside each outline shows which side of the line is in the area
+const BOUNDARY_INNER_BAND_OPACITY = Object.freeze({ outdoors: 0.24, simple: 0.2, satellite: 0.3 });
+// hover fill flashes up to the peak when the pointer enters an area, then fades to the rest
+// level so a lingering pointer doesn't keep tinting the layers beneath
+const HOVER_FILL_REST_OPACITY = 0.08;
+const HOVER_FILL_PEAK_OPACITY = 0.3;
+const HOVER_PULSE_RISE_MS = 220;
+const HOVER_PULSE_FADE_MS = 1400;
+
+// map pixels per web mercator meter at zoom 0; the map is 512 px wide there
+const PIXELS_PER_MERCATOR_METER = 512 / (2 * Math.PI * 6378137);
+
+// line width by zoom, plus the matching offset that puts the whole line inside the polygon
+// rings are wound with the inside on the right, see windRingsInsideRight. a part narrower than
+// the band gets a band only as wide as the biggest circle inside it (its bandRadius, in mercator
+// meters), so the bands from opposite edges never overlap and spill past the outline
+function innerBandPaint(widths) {
+  const fitted = (scale) => byZoom(widths.map(([zoom, width]) => [zoom, ['*', scale, ['min', width,
+    ['*', ['coalesce', ['get', 'bandRadius'], 1e9], PIXELS_PER_MERCATOR_METER * 2 ** zoom]]]]));
+  return { 'line-width': fitted(1), 'line-offset': fitted(0.5) };
+}
+
+// a value eased linearly between [zoom, value] stops
+function byZoom(stops) {
+  return ['interpolate', ['linear'], ['zoom'], ...stops.flat()];
+}
 
 // base fill and outline draw whole areas; portions only appear in a selection outline
 const WHOLE_AREA_FILTER = ['!', ['has', 'partOfDivisionId']];
 
 const SELECTED_BOUNDARY_COLOR = '#f8e109';
+// the unselected outline's export legend swatch: a thin grey border that pairs with the
+// selection's thick yellow one and reads on the dark legend panel
+const OTHER_BOUNDARY_SWATCH = '#b8b8b8';
+// export legend names for the unselected outlines of each type
+const OTHER_AREA_LABELS = Object.freeze({
+  state: 'Other states',
+  county: 'Other counties',
+  house: 'Other state House districts',
+  senate: 'Other state Senate districts',
+  'us-house': 'Other US House districts',
+  'tribal-land': 'Other tribal lands',
+  utility: 'Other utility service areas',
+  'odf-protection-district': 'Other ODF protection districts',
+  rfpa: 'Other RFPAs',
+  'wa-dnr-region': 'Other WA DNR regions',
+  'national-forest': 'Other national forests',
+  'national-park': 'Other national parks',
+  'wildland-fire-unit': 'Other US Wildland Fire Service units',
+});
 // fills the measured part of a selection whose outline is the whole area
 const SELECTED_MEASURED_FILL_OPACITY = 0.3;
 // the same fill over white, for the export legend swatch
@@ -116,9 +178,11 @@ const VIEWSHED_LEGEND_IMAGES = Object.freeze({
 });
 
 const SEPARATE_VIEWSHED_COLORS_SETTING = 'separateViewshedColors';
-const VIEWSHED_HIGHLIGHT_COLOR = '#ffee00';
 const VIEWSHED_FILL_OPACITY = 0.5;
-const VIEWSHED_HIGHLIGHT_OPACITY = 0.55;
+// a selected camera keeps its viewshed color and the rest fade, so they still read as viewsheds
+const VIEWSHED_DIMMED_OPACITY = 0.2;
+// the selected viewshed draws over its own dimmed fill, so this brings it back to the normal opacity
+const SELECTED_VIEWSHED_OPACITY = 1 - (1 - VIEWSHED_FILL_OPACITY) / (1 - VIEWSHED_DIMMED_OPACITY);
 // Mapbox Standard draws place labels above its middle slot, so viewsheds tint under city names
 // camera markers have no slot and stay above the labels
 // background overlays join this slot too, see underLabelLayerIds
@@ -126,20 +190,22 @@ const VIEWSHED_SLOT = 'middle';
 
 const LOOKOUT_COLOR = '#8154BD';
 const NATIONAL_FOREST_COLOR = '#3b7d4f';
-const BLM_LAND_COLOR = '#f6d94a';
+const DOI_LAND_COLOR = '#f6d94a';
+const DOI_LANDS_URL = 'data/live/map-divisions/federal-land.geojson';
+const DOI_LANDS_DIVISION_ID = 'federal-land:DOI';
+// the land mix's "State land" blue, so the layer and the export's land chart agree
+const STATE_LAND_COLOR = '#348bb0';
 const BURN_PROBABILITY_COLOR = '#d7191c';
 const TRANSMISSION_LINE_COLOR = '#c2188f';
 
-// the timeline's year stands out in a dark red, apart from the brighter red of active fires
-// and the orange viewsheds; earlier years fall back to a muted brown
+// the timeline's selected years stand out in a dark red, apart from the brighter red of active
+// fires and the orange viewsheds; years outside the range fall back to a muted grey-brown
+// css/fire-history-timeline.css colors the slider with the same two
 const FIRE_HISTORY_COLOR = '#8f1d2c';
-const FIRE_HISTORY_EARLIER_COLOR = '#7a6458';
+const FIRE_HISTORY_OUTSIDE_COLOR = '#7a6458';
 const FIRE_HISTORY_FILL_OPACITY = 0.5;
-const FIRE_HISTORY_EARLIER_FILL_OPACITY = 0.22;
-const FIRE_HISTORY_EARLIER_IGNITION_OPACITY = 0.55;
-// how long one year's fires take to fade out as the next year's fade in,
-// short enough that dragging across several years still keeps up
-const FIRE_HISTORY_FADE_MS = 600;
+const FIRE_HISTORY_OUTSIDE_FILL_OPACITY = 0.22;
+const FIRE_HISTORY_OUTSIDE_IGNITION_OPACITY = 0.55;
 // ignition circles grow with final fire size, in px by acres
 const FIRE_HISTORY_IGNITION_RADIUS = [
   'interpolate', ['linear'], ['coalesce', ['get', 'acres'], 0],
@@ -220,12 +286,14 @@ const CAMERA_PROVIDERS = Object.freeze([
     viewshedHighlightLayerId: LAYER_IDS.panoViewshedsHighlightFill,
     viewshedFillColor: Object.freeze({
       outdoors: CAMERA_PROVIDER_COLORS.pano,
-      satellite: '#a9d4fb',
+      satellite: '#bcc3ff',
     }),
     viewshedLegendImage: Object.freeze({
       outdoors: 'img/blue_portland_tower_viewshed.png',
       satellite: 'img/light_blue_portland_tower_viewshed.png',
     }),
+    // markers on a shared ALERTWest site sit beside its marker instead of on top,
+    // each provider on its own side
     sharedSiteIconOffset: Object.freeze([14, 0]),
   }),
   Object.freeze({
@@ -242,7 +310,7 @@ const CAMERA_PROVIDERS = Object.freeze([
     viewshedHighlightLayerId: LAYER_IDS.enviroVisionViewshedsHighlightFill,
     viewshedFillColor: Object.freeze({
       outdoors: CAMERA_PROVIDER_COLORS.enviroVision,
-      satellite: '#b5e3a8',
+      satellite: '#a6e3da',
     }),
     viewshedLegendImage: Object.freeze({
       outdoors: 'img/green_portland_tower_viewshed.png',
@@ -276,9 +344,95 @@ const CAMERA_LAYER_IDS = Object.freeze(
   CAMERA_PROVIDERS.map(({ cameraLayerId }) => cameraLayerId)
 );
 
-// markers on a shared ALERTWest site sit beside its marker instead of on top,
-// each provider on its own side (sharedSiteIconOffset above)
+// each provider's glow layer and its image share one id
+function cameraGlowLayerId({ cameraLayerId }) {
+  return `${cameraLayerId}-glow`;
+}
+
+const CAMERA_GLOW_LAYER_IDS = Object.freeze(CAMERA_PROVIDERS.map(cameraGlowLayerId));
+
 const NO_DIVISION_SELECTED = '__none__';
+
+// the division copies the map swaps between as it zooms, coarsest first, each drawn below its
+// zoom; tolerances are LOW_ZOOM_COPIES in scripts/data-builders/build-map-divisions.py
+const DIVISION_LEVELS = Object.freeze([
+  Object.freeze({ level: 'far', below: 6.5 }),
+  Object.freeze({ level: 'mid', below: 8 }),
+  Object.freeze({ level: 'detail', below: Infinity }),
+]);
+const COARSEST_DIVISION_LEVEL = DIVISION_LEVELS[0].level;
+
+function divisionLevelAt(zoom) {
+  return DIVISION_LEVELS.find(({ below }) => zoom < below).level;
+}
+
+// zoom levels each copy takes to fade in, and the one it replaces to fade out, past a switch
+const DIVISION_FADE_ZOOMS = 0.4;
+// a copy starts loading this far before its fade begins, so it is ready when it should show
+const DIVISION_PRELOAD_ZOOMS = 0.5;
+
+// the zoom range a copy is drawn over: from its predecessor's switch zoom to its own switch
+// zoom plus the fade, so neighbouring copies overlap while one fades out and the other in
+function divisionLevelRange(index) {
+  return {
+    from: index ? DIVISION_LEVELS[index - 1].below : -Infinity,
+    to: DIVISION_LEVELS[index].below + DIVISION_FADE_ZOOMS,
+  };
+}
+
+// an opacity at full strength across a copy's range, easing in and out at the ends
+function levelOpacity(index, opacity) {
+  const stops = [];
+  if (index > 0) {
+    const from = DIVISION_LEVELS[index - 1].below;
+    stops.push([from, 0], [from + DIVISION_FADE_ZOOMS, opacity]);
+  }
+  if (index < DIVISION_LEVELS.length - 1) {
+    const to = DIVISION_LEVELS[index].below;
+    stops.push([to, opacity], [to + DIVISION_FADE_ZOOMS, 0]);
+  }
+  return byZoom(stops);
+}
+
+// the copy of an area layer drawn from one level's sources, e.g. filter-utility-selected-mid
+function levelLayerId(layerId, level) {
+  return `${layerId}-${level}`;
+}
+
+// an area layer plus, for a type drawn by level, its copy at each level (those come first, as
+// they sit just under it)
+function drawnLayerIds(division, layerId) {
+  if (!layerId) return [];
+  return [...(division.levels ?? []).map(({ level }) => levelLayerId(layerId, level)), layerId];
+}
+
+// a type drawn by level gets a copy of the layer per level, each cross-fading with its
+// neighbours, while the layer itself draws nothing and is kept for clicks, hover and the
+// export legend's check. every copy has to fade, or the selection and hover lines would still
+// snap from one copy's shape to the next
+function addDivisionLayer(map, division, layer) {
+  if (!division.levels) {
+    map.addLayer(layer);
+    return;
+  }
+  const opacity = `${layer.type}-opacity`;
+  map.addLayer({ ...layer, paint: { ...layer.paint, [opacity]: 0 } });
+  division.levels.forEach((copy, index) => map.addLayer({
+    ...layer,
+    id: levelLayerId(layer.id, copy.level),
+    source: layer.source === division.bandSourceId ? copy.bandSourceId : copy.shapesSourceId,
+    paint: { ...layer.paint, [opacity]: levelOpacity(index, layer.paint[opacity] ?? 1) },
+  }, layer.id));
+}
+
+// paint an area layer and its level copies, keeping each copy's fade on its opacity
+function setDivisionPaint(map, division, layerId, name, value) {
+  if (!layerId || !map.getLayer(layerId)) return;
+  const fades = division.levels && name === `${map.getLayer(layerId).type}-opacity`;
+  map.setPaintProperty(layerId, name, fades ? 0 : value);
+  division.levels?.forEach((copy, index) => map.setPaintProperty(
+    levelLayerId(layerId, copy.level), name, fades ? levelOpacity(index, value) : value));
+}
 
 // only the groups listed in js/visible-content.js reach the filter menu and the map
 const FILTER_TYPES = Object.freeze(visibleFilterTypes(VISIBLE_FILTERS));
@@ -303,7 +457,25 @@ const DIVISION_TYPES = Object.freeze(FILTER_TYPES
       layerId: `${prefix}-line`,
       labelLayerId: `${prefix}-labels`,
       selectedLayerId: `${prefix}-selected`,
-      dataUrl: `data/live/map-divisions/${value}.geojson`,
+      selectedCasingLayerId: `${prefix}-selected-casing`,
+      hoverLineLayerId: `${prefix}-hover-line`,
+      innerBandLayerId: `${prefix}-inner-band`,
+      // one feature per polygon part, so each part's band fits that part
+      bandSourceId: `${prefix}-band-source`,
+      // the copy drawn at each level in DIVISION_LEVELS; the coarsest also feeds the list and selection
+      levelUrls: Object.freeze(Object.fromEntries(DIVISION_LEVELS.map(({ level }) => [level,
+        level === 'detail'
+          ? `data/live/map-divisions/${value}.geojson`
+          : `data/live/map-divisions/${level}/${value}.geojson`]))),
+      // the sources each copy in DIVISION_LEVELS is drawn from, see addDivisionLayer; a type
+      // with whole-area outlines draws those instead
+      ...(!outlineUrl && {
+        levels: Object.freeze(DIVISION_LEVELS.map(({ level }) => Object.freeze({
+          level,
+          shapesSourceId: `${prefix}-${level}-shapes-source`,
+          bandSourceId: `${prefix}-${level}-band-source`,
+        }))),
+      }),
       // only types with whole-area outlines get these; see DIVISION_OUTLINE_URLS
       ...(outlineUrl && {
         outlineUrl,
@@ -316,6 +488,10 @@ const DIVISION_TYPES = Object.freeze(FILTER_TYPES
 
 // cache in-flight requests separately from parsed features used for selection
 const divisionLoads = new Map();
+// the finer copies, keyed by `${type}:${level}`, only fetched once a type is shown that far in
+const divisionLevelLoads = new Map();
+// which level each type's source holds, or is about to
+const divisionDrawnLevels = new Map();
 const divisionFeatures = new Map();
 let divisionOptionsIndex;
 
@@ -327,8 +503,11 @@ let polygonSelected = false;
 let cameraFeatures = [];
 let camerasLoaded = false;
 
-// names the camera whose viewshed is highlighted, for the export legend
-let highlightedCameraName = '';
+// names the camera whose viewshed is selected, for the export legend
+let selectedCameraName = '';
+let selectedViewshedId = null;
+// the basemap the viewshed colors were last drawn for, which getBasemap lags while a style loads
+let viewshedBasemap = 'outdoors';
 let resolveCameraFeatures;
 
 // camera options wait for the provider data while division sources wait for map setup
@@ -421,50 +600,32 @@ const LAYER_SYMBOLS = Object.freeze({
     swatchOpacity: FIRE_HISTORY_FILL_OPACITY,
   }),
   fireHistoryIgnitions: Object.freeze({ swatchColor: FIRE_HISTORY_COLOR, swatchShape: 'circle' }),
-  fireHistoryEarlierPerimeters: Object.freeze({
-    swatchColor: FIRE_HISTORY_EARLIER_COLOR,
-    swatchOpacity: FIRE_HISTORY_EARLIER_FILL_OPACITY,
-  }),
-  fireHistoryEarlierIgnitions: Object.freeze({
-    swatchColor: FIRE_HISTORY_EARLIER_COLOR,
-    swatchShape: 'circle',
-    swatchOpacity: FIRE_HISTORY_EARLIER_IGNITION_OPACITY,
-  }),
 });
 
+// the years inside the timeline's range; each row's years outside it follow the row and the
+// timeline's "Show fire history outside" checkbox, and split the row's swatch with their grey
 const FIRE_HISTORY_PERIMETER_LAYER_IDS = Object.freeze([
-  LAYER_IDS.fireHistoryPerimetersOutgoingFill,
-  LAYER_IDS.fireHistoryPerimetersOutgoingLine,
   LAYER_IDS.fireHistoryPerimetersFill,
   LAYER_IDS.fireHistoryPerimetersLine,
 ]);
-const FIRE_HISTORY_IGNITION_LAYER_IDS = Object.freeze([
-  LAYER_IDS.fireHistoryIgnitionsOutgoing,
-  LAYER_IDS.fireHistoryIgnitions,
-]);
-// every legend row that draws fire history, so the timeline shows while any is on
-const FIRE_HISTORY_LABELS = Object.freeze([
-  LEGEND_LAYERS.fireHistoryPerimeters,
-  LEGEND_LAYERS.fireHistoryIgnitions,
-  LEGEND_LAYERS.fireHistoryEarlierPerimeters,
-  LEGEND_LAYERS.fireHistoryEarlierIgnitions,
-]);
-// the timeline's year, and the year it just left while that one fades out
-const FIRE_HISTORY_YEAR_LAYER_IDS = Object.freeze([
-  LAYER_IDS.fireHistoryPerimetersFill,
-  LAYER_IDS.fireHistoryPerimetersLine,
-  LAYER_IDS.fireHistoryIgnitions,
-]);
-const FIRE_HISTORY_OUTGOING_LAYER_IDS = Object.freeze([
-  LAYER_IDS.fireHistoryPerimetersOutgoingFill,
-  LAYER_IDS.fireHistoryPerimetersOutgoingLine,
-  LAYER_IDS.fireHistoryIgnitionsOutgoing,
+const FIRE_HISTORY_IGNITION_LAYER_IDS = Object.freeze([LAYER_IDS.fireHistoryIgnitions]);
+const FIRE_HISTORY_ROWS = Object.freeze([
+  Object.freeze({
+    label: LEGEND_LAYERS.fireHistoryPerimeters,
+    outsideLayerId: LAYER_IDS.fireHistoryPerimetersOutsideFill,
+    outsideSwatch: Object.freeze({ color: FIRE_HISTORY_OUTSIDE_COLOR, opacity: FIRE_HISTORY_OUTSIDE_FILL_OPACITY }),
+  }),
+  Object.freeze({
+    label: LEGEND_LAYERS.fireHistoryIgnitions,
+    outsideLayerId: LAYER_IDS.fireHistoryIgnitionsOutside,
+    outsideSwatch: Object.freeze({ color: FIRE_HISTORY_OUTSIDE_COLOR, opacity: FIRE_HISTORY_OUTSIDE_IGNITION_OPACITY }),
+  }),
 ]);
 const FIRE_HISTORY_CLICK_LAYER_IDS = Object.freeze([
   LAYER_IDS.fireHistoryIgnitions,
-  LAYER_IDS.fireHistoryIgnitionsEarlier,
+  LAYER_IDS.fireHistoryIgnitionsOutside,
   LAYER_IDS.fireHistoryPerimetersFill,
-  LAYER_IDS.fireHistoryPerimetersEarlierFill,
+  LAYER_IDS.fireHistoryPerimetersOutsideFill,
 ]);
 
 // features that take a click ahead of whatever lies under them
@@ -494,6 +655,17 @@ const CAMERA_MARKER_SIZES = [
   [8, CAMERA_MARKER_SIZE],
 ];
 
+// a hovered camera row glows its marker; the glow is this wide around a full-size marker
+const CAMERA_GLOW_SIZE = 64;
+
+// the glow's scale for a marker of this size; it shrinks faster than the marker, so zoomed
+// out, where markers crowd together, a smaller share of the halo spills onto its neighbours
+function cameraGlowScale(size) {
+  return (size / CAMERA_MARKER_SIZE) ** 1.5;
+}
+const CAMERA_GLOW_FADE_MS = 600;
+const NO_CAMERA_GLOW = '__none__';
+
 // each [minimum acres, size] pair selects a prerendered fire marker
 const FIRE_MARKER_SIZES = [
   [0, 14],
@@ -506,6 +678,11 @@ const FIRE_MARKER_SIZES = [
 
 // render control shells before Mapbox and providers finish loading
 initAbout();
+// a shared link opens its own view first, so the splash stays closed then
+initInfo({
+  openCamera: (name) => openAnchor({ type: 'camera', option: anchorSlug(name) }),
+  autoOpen: !parseAnchor(window.location.search),
+});
 
 // rows left out of js/visible-content.js are kept aside so their layers stay off
 const legendRows = visibleLegendItems(legendItems(), VISIBLE_LAYERS);
@@ -523,6 +700,36 @@ const resultsControl = initResultsPanel({
   getMap: () => activeMap,
   getBasemap,
   getMapCanvas: () => activeMap?.getCanvas(),
+  // set layers and frame the map before it's exported
+  configureMapExport: ({ selection, ...options }) => {
+    // the framed map is what the export captures, so private sites lose their slash until it's drawn
+    const map = activeMap;
+    showPrivateCameraMarkers(map, false);
+    const framing = openExportConfig({
+      map,
+      outsideMask: outsideMaskControl(map, selection),
+      ...exportFraming(map, selection),
+      basemap: { get: getBasemap, set: setBasemap },
+      ...options,
+    });
+    const restore = () => showPrivateCameraMarkers(map, true);
+    return {
+      ...framing,
+      done: framing.done.then((result) => {
+        if (!result) {
+          restore();
+          return result;
+        }
+        return {
+          ...result,
+          finish: () => {
+            result.finish?.();
+            restore();
+          },
+        };
+      }),
+    };
+  },
   getLegendItems: () => [...document.querySelectorAll('#legend .legend-row')]
     .filter((row) => row.querySelector('input[type="checkbox"]')?.checked)
     .filter((row) => !row.hidden && !row.closest('.legend-group[hidden]'))
@@ -533,33 +740,44 @@ const resultsControl = initResultsPanel({
   getMemberFeatures: (type, ids) => ids
     .map((id) => divisionFeatures.get(type)?.get(id))
     .filter(Boolean),
-  // clears the picked option but keeps the filter panel on its current type
-  onClose: () => filterControl.clearSelection(),
+  // clears the picked option but keeps the filter panel on its current type,
+  // and hands keyboard focus back to that list since the close button is gone
+  onClose: async () => {
+    await filterControl.clearSelection();
+    filterControl.focus();
+  },
 });
 
-// the year the fire history layers last drew, so the next one knows which year to fade out
-let shownFireHistoryYear = null;
-// one request per fire history file, shared by its selected and earlier year rows
+// one request per fire history file, shared by its selected and outside year rows
 const fireHistoryFiles = new Map();
 
-// the year slider rides over the map and only shows while a fire history row is on
-const fireHistoryTimeline = initFireHistoryTimeline(
-  document.querySelector('.map-panels'),
-  (year) => {
-    labelFireHistoryExport(year);
-    if (activeMap) applyFireHistoryYear(activeMap, year);
-  }
-);
+// the year range slider rides over the map and only shows while a fire history row is on
+const fireHistoryTimeline = initFireHistoryTimeline(document.querySelector('.map-panels'), {
+  onRangeChange(range) {
+    labelFireHistoryRows(range);
+    if (activeMap) applyFireHistoryRange(activeMap, range);
+  },
+  onShowOutsideChange() {
+    syncFireHistoryTimeline();
+    const range = fireHistoryTimeline.range();
+    if (range) labelFireHistoryRows(range);
+  },
+});
 
 const filterControl = initFilterPanel({
-  types: FILTER_TYPES.map(({ value, label, group }) => ({
-    value, label, group, parent: nestedFilterParent(value, FILTER_TYPES),
+  types: FILTER_TYPES.map(({ value, label, plural, group }) => ({
+    value, label, plural, group, parent: nestedFilterParent(value, FILTER_TYPES),
   })),
   loadOptions: loadFilterOptions,
   searchOptions: searchFilterOptions,
   onTypeSelected: typeSelected,
   onSelection: optionSelected,
   onClear: clearFilter,
+  // Reset map also puts the map back where it started
+  onResetMap: () => {
+    if (activeMap) moveMapHome(activeMap);
+  },
+  onOptionHover: optionHovered,
 });
 
 // wait for the base style before registering application layers
@@ -605,8 +823,6 @@ async function loadMapLayers(map) {
   // a link that names a filter opens it as soon as its options can load
   applyAnchor();
 
-  // home fires before its camera animation starts
-  map.on(MAP_HOME_EVENT, home);
   bindApplicationSourceErrors(map);
   addViewshedLayers(map);
   addFireHistoryLayers(map);
@@ -662,7 +878,7 @@ async function loadMapLayers(map) {
           // sites kept out of the API still get a marker, drawn from the sites file
           const allCameras = { features: [...cameras.features, ...outsideApiSitesToCameras(sites)] };
           // selection ids must be attached before features reach either UI
-          const features = attachViewshedIds(allCameras, viewshedManifest, sites).features;
+          const features = withCameraOptionIds(attachViewshedIds(allCameras, viewshedManifest, sites).features);
           setSourceData(map, LAYER_IDS.cameras, { type: 'FeatureCollection', features });
           return features;
         }
@@ -670,9 +886,9 @@ async function loadMapLayers(map) {
       ...SITE_FILE_PROVIDERS.map(({ operator, dataKey, cameraLabel, cameraLayerId }) =>
         hydrateLegendLayer(cameraLabel, data[dataKey], (sites) => {
           // provider sites already carry their viewshed ids
-          const cameras = providerSitesToCameras(sites, operator);
-          setSourceData(map, cameraLayerId, cameras);
-          return cameras.features;
+          const features = withCameraOptionIds(providerSitesToCameras(sites, operator).features);
+          setSourceData(map, cameraLayerId, { type: 'FeatureCollection', features });
+          return features;
         })
       ),
     ]).then((providerFeatures) => {
@@ -686,10 +902,8 @@ async function loadMapLayers(map) {
       data.viewshedManifest,
       (viewshedManifest) => {
         // describe the manifest count and provider radius cap beside its legend row
-        legendControl.updateInfo(
-          LEGEND_LAYERS.alertWestViewsheds,
-          `Contains ${viewshedEntries(viewshedManifest).filter(({ status }) => status === 'complete').length} camera viewsheds from ALERTWest, capped at a 12mi maximum radius`
-        );
+        const count = viewshedEntries(viewshedManifest).filter(({ status }) => status === 'complete').length;
+        legendControl.updateInfo(LEGEND_LAYERS.alertWestViewsheds, viewshedCountInfo(count, 'ALERTWest'));
       }
     ),
     ...SITE_FILE_PROVIDERS.map(({ operator, dataKey, viewshedLabel, viewshedTileset }) =>
@@ -699,10 +913,7 @@ async function loadMapLayers(map) {
         // pending sites may have heights but do not have published coverage yet
         const modeled = providerSitesToCameras(sites, operator).features
           .filter((feature) => feature.properties.viewshed_id);
-        legendControl.updateInfo(
-          viewshedLabel,
-          `Contains ${modeled.length} camera viewsheds from ${operator}, capped at a 12mi maximum radius`
-        );
+        legendControl.updateInfo(viewshedLabel, viewshedCountInfo(modeled.length, operator));
       })
     ),
     hydrateLegendLayer(
@@ -719,13 +930,13 @@ async function loadMapLayers(map) {
       }
     ),
     hydrateLegendLayer(
-      'Prescribed fires (Watch Duty)',
+      LEGEND_LAYERS.prescribed,
       data.prescribed,
       (prescribed) => {
         setSourceData(map, LAYER_IDS.prescribedSource, prescribed);
       }
     ),
-    hydrateLegendLayer('Standing lookouts', data.lookouts, (lookouts) => {
+    hydrateLegendLayer(LEGEND_LAYERS.lookouts, data.lookouts, (lookouts) => {
       setSourceData(map, LAYER_IDS.lookouts, lookouts);
     }),
   ]);
@@ -759,11 +970,8 @@ function addContextLayers(map) {
   // overlays start hidden so the legend controls the first visible map
   map.addSource(LAYER_IDS.burnProbabilitySource, {
     type: 'raster',
-    tiles: [DATA_URLS.burnProbabilityTiles],
-    tileSize: 256,
-    minzoom: 6,
-    maxzoom: 16,
-    bounds: [-124.85, 41.9, -116.4, 46.35],
+    url: DATA_URLS.burnProbability,
+    tileSize: 512,
   });
   map.addLayer({
     id: LAYER_IDS.burnProbability,
@@ -773,41 +981,23 @@ function addContextLayers(map) {
     paint: burnProbabilityPaint(),
   }, beforeId);
 
-  map.addSource(LAYER_IDS.blmLandsSource, {
-    type: 'raster',
-    tiles: [DATA_URLS.blmLandTiles],
-    tileSize: 256,
-    maxzoom: 14,
-  });
+  // the same BLM, USFWS, and NPS land the DOI coverage numbers are measured on
+  addGeoJSONSource(map, LAYER_IDS.doiLandsSource);
   map.addLayer({
-    id: LAYER_IDS.blmLands,
-    type: 'raster',
-    source: LAYER_IDS.blmLandsSource,
+    id: LAYER_IDS.doiLandsFill,
+    type: 'fill',
+    source: LAYER_IDS.doiLandsSource,
     layout: { visibility: 'none' },
-    paint: { 'raster-opacity': 0.68 },
+    paint: {
+      'fill-color': DOI_LAND_COLOR,
+      'fill-opacity': 0.68,
+    },
   }, beforeId);
 
-  addGeoJSONSource(map, LAYER_IDS.nationalForestsSource);
-  map.addLayer({
-    id: LAYER_IDS.nationalForestsFill,
-    type: 'fill',
-    source: LAYER_IDS.nationalForestsSource,
-    layout: { visibility: 'none' },
-    paint: {
-      'fill-color': NATIONAL_FOREST_COLOR,
-      'fill-opacity': 0.28,
-    },
-  }, beforeId);
-  map.addLayer({
-    id: LAYER_IDS.nationalForestsLine,
-    type: 'line',
-    source: LAYER_IDS.nationalForestsSource,
-    layout: { visibility: 'none' },
-    paint: {
-      'line-color': NATIONAL_FOREST_COLOR,
-      'line-width': 1.25,
-    },
-  }, beforeId);
+  addLandLayers(map, LAYER_IDS.nationalForestsSource, LAYER_IDS.nationalForestsFill,
+    LAYER_IDS.nationalForestsLine, NATIONAL_FOREST_COLOR, beforeId);
+  addLandLayers(map, LAYER_IDS.stateLandsSource, LAYER_IDS.stateLandsFill,
+    LAYER_IDS.stateLandsLine, STATE_LAND_COLOR, beforeId);
 
   addGeoJSONSource(map, LAYER_IDS.transmissionLinesSource);
   map.addLayer({
@@ -818,12 +1008,8 @@ function addContextLayers(map) {
     paint: {
       'line-color': TRANSMISSION_LINE_COLOR,
       // px per unit of class width, by zoom level
-      'line-width': [
-        'interpolate', ['linear'], ['zoom'],
-        5, ['*', 0.4, TRANSMISSION_LINE_WIDTH],
-        9, ['*', 0.7, TRANSMISSION_LINE_WIDTH],
-        13, ['*', 1.2, TRANSMISSION_LINE_WIDTH],
-      ],
+      'line-width': byZoom([[5, 0.4], [9, 0.7], [13, 1.2]]
+        .map(([zoom, scale]) => [zoom, ['*', scale, TRANSMISSION_LINE_WIDTH]])),
     },
   }, beforeId);
 
@@ -846,6 +1032,31 @@ function addContextLayers(map) {
   });
 }
 
+// a hidden land ownership layer: a light fill and a solid outline in one color
+function addLandLayers(map, sourceId, fillLayerId, lineLayerId, color, beforeId) {
+  addGeoJSONSource(map, sourceId);
+  map.addLayer({
+    id: fillLayerId,
+    type: 'fill',
+    source: sourceId,
+    layout: { visibility: 'none' },
+    paint: {
+      'fill-color': color,
+      'fill-opacity': 0.28,
+    },
+  }, beforeId);
+  map.addLayer({
+    id: lineLayerId,
+    type: 'line',
+    source: sourceId,
+    layout: { visibility: 'none' },
+    paint: {
+      'line-color': color,
+      'line-width': 1.25,
+    },
+  }, beforeId);
+}
+
 // layers that are off at startup and slow or heavy to fetch wait until their row is switched on
 // preload also fetches the ones worth having before they are asked for
 function loadDeferredLayers(map, { preload = false } = {}) {
@@ -853,18 +1064,13 @@ function loadDeferredLayers(map, { preload = false } = {}) {
   loadLayerWhenChecked(map, LEGEND_LAYERS.transmissionLines, LAYER_IDS.transmissionLinesSource, {}, () =>
     fetchJson(DATA_URLS.transmissionLines, 'Transmission lines')
   );
-  // the selected and earlier rows of each type draw from one file, fetched once for both;
   // each file widens the timeline to the years it covers
-  for (const [labels, sourceId, url] of [
-    [[LEGEND_LAYERS.fireHistoryPerimeters, LEGEND_LAYERS.fireHistoryEarlierPerimeters],
-      LAYER_IDS.fireHistoryPerimetersSource, DATA_URLS.fireHistoryPerimeters],
-    [[LEGEND_LAYERS.fireHistoryIgnitions, LEGEND_LAYERS.fireHistoryEarlierIgnitions],
-      LAYER_IDS.fireHistoryIgnitionsSource, DATA_URLS.fireHistoryIgnitions],
+  for (const [label, sourceId, url] of [
+    [LEGEND_LAYERS.fireHistoryPerimeters, LAYER_IDS.fireHistoryPerimetersSource, DATA_URLS.fireHistoryPerimeters],
+    [LEGEND_LAYERS.fireHistoryIgnitions, LAYER_IDS.fireHistoryIgnitionsSource, DATA_URLS.fireHistoryIgnitions],
   ]) {
-    for (const label of labels) {
-      if (layerIsRemoved(label)) continue;
-      loadLayerWhenChecked(map, label, sourceId, {}, () => loadFireHistoryFile(url, label));
-    }
+    if (layerIsRemoved(label)) continue;
+    loadLayerWhenChecked(map, label, sourceId, {}, () => loadFireHistoryFile(url, label));
   }
   // the Forest Service query is the slowest request the map makes
   loadLayerWhenChecked(map, LEGEND_LAYERS.nationalForests, LAYER_IDS.nationalForestsSource, { preload }, () =>
@@ -881,6 +1087,28 @@ function loadDeferredLayers(map, { preload = false } = {}) {
       maxAllowableOffset: '0.005',
     })
   );
+  // every Oregon and Washington state parcel fits in one page of about a megabyte
+  loadLayerWhenChecked(map, LEGEND_LAYERS.stateLands, LAYER_IDS.stateLandsSource, {}, () =>
+    fetchArcGISGeoJSON(DATA_URLS.padusFee, {
+      where: "Own_Type='STAT' AND State_Nm IN ('OR','WA')",
+      outFields: 'Own_Name,Unit_Nm',
+      geometryPrecision: '4',
+      maxAllowableOffset: '0.005',
+    })
+  );
+  // the federal land filter's file holds the DOI feature, so the layer and the coverage numbers share one shape
+  loadLayerWhenChecked(map, LEGEND_LAYERS.doiLands, LAYER_IDS.doiLandsSource, {}, loadDoiLands);
+}
+
+async function loadDoiLands() {
+  const data = await fetchJson(DOI_LANDS_URL, LEGEND_LAYERS.doiLands);
+  const feature = data?.features?.find(({ id, properties }) =>
+    (properties?.divisionId ?? id) === DOI_LANDS_DIVISION_ID);
+  if (!feature) throw new Error(`${DOI_LANDS_DIVISION_ID} is missing from ${DOI_LANDS_URL}`);
+  return {
+    type: 'FeatureCollection',
+    features: [{ type: 'Feature', properties: {}, geometry: feature.geometry }],
+  };
 }
 
 function loadLayerWhenChecked(map, label, sourceId, { preload = false }, loader) {
@@ -894,50 +1122,40 @@ function loadLayerWhenChecked(map, label, sourceId, { preload = false }, loader)
   ));
 }
 
-// QWRA tiles encode pre-classed colors rather than raw probability values
-// blue below ~0.196 maps red through dark brown classes (>= 0.002154)
+// the tileset carries the QWRA class colors, so the layer only sets opacity
 function burnProbabilityPaint() {
   return {
     'raster-opacity': 0.72,
     'raster-resampling': 'nearest',
-    'raster-color-mix': [0, 0, 1, 0],
-    'raster-color-range': [0, 1],
-    'raster-color': [
-      'step',
-      // byte classes are normalized to the raster-value range from 0 to 1
-      ['raster-value'],
-      'rgb(89, 25, 0)',
-      13 / 255, 'rgb(128, 0, 38)',
-      27 / 255, 'rgb(227, 26, 28)',
-      33 / 255, 'rgb(189, 0, 38)',
-      40 / 255, 'rgb(252, 78, 42)',
-      50 / 255, 'rgba(0, 0, 0, 0)',
-    ],
   };
 }
 
 function addBoundaryLayers(map) {
+  // swap the interactive copy as the zoom crosses each DIVISION_LEVELS step, and fill the
+  // drawn copies that are about to show
+  map.on('zoom', () => {
+    for (const division of DIVISION_TYPES) {
+      if (!divisionIsShown(map, division)) continue;
+      drawDivisionLevel(map, division);
+      drawLevelCopies(map, division);
+    }
+  });
+
   for (const division of DIVISION_TYPES) {
     // label points stay separate so text placement does not depend on polygon shape
-    map.addSource(division.sourceId, {
-      type: 'geojson',
-      data: emptyFeatureCollection(),
-    });
-    map.addSource(division.labelSourceId, {
-      type: 'geojson',
-      data: emptyFeatureCollection(),
-    });
+    addGeoJSONSource(map, division.sourceId);
+    addGeoJSONSource(map, division.labelSourceId);
     // whole areas draw the base fill, outlines, and selection border, and take the clicks,
     // while hover and the selection fill stay on the measured part
     const outlineSource = division.outlineSourceId ?? division.sourceId;
-    if (division.outlineSourceId) {
-      map.addSource(division.outlineSourceId, {
-        type: 'geojson',
-        data: emptyFeatureCollection(),
-      });
-    }
+    if (division.outlineSourceId) addGeoJSONSource(map, division.outlineSourceId);
+    addGeoJSONSource(map, division.bandSourceId);
+    division.levels?.forEach((copy) => {
+      addGeoJSONSource(map, copy.shapesSourceId);
+      addGeoJSONSource(map, copy.bandSourceId);
+    });
 
-    map.addLayer({
+    addDivisionLayer(map, division, {
       id: division.fillLayerId,
       type: 'fill',
       source: outlineSource,
@@ -945,12 +1163,12 @@ function addBoundaryLayers(map) {
       layout: { visibility: 'none' },
       paint: {
         'fill-color': BOUNDARY_FILL_COLOR,
-        'fill-opacity': 0.065,
+        'fill-opacity': BOUNDARY_SYMBOLOGY.outdoors.fillOpacity,
       },
     });
 
     // hover is a separate translucent layer so the base fill stays neutral
-    map.addLayer({
+    addDivisionLayer(map, division, {
       id: division.hoverLayerId,
       type: 'fill',
       source: division.sourceId,
@@ -958,29 +1176,52 @@ function addBoundaryLayers(map) {
       layout: { visibility: 'none' },
       paint: {
         'fill-color': SELECTED_BOUNDARY_COLOR,
-        'fill-opacity': 0.13,
+        // the hover outline does most of the work, so the tint stays light over viewsheds
+        'fill-opacity': HOVER_FILL_REST_OPACITY,
+        // the pulse sets opacity every frame, so skip the default paint transition
+        'fill-opacity-transition': { duration: 0, delay: 0 },
+      },
+    });
+
+    // the hover outline marks the area without tinting the layers beneath it
+    addDivisionLayer(map, division, {
+      id: division.hoverLineLayerId,
+      type: 'line',
+      source: outlineSource,
+      filter: divisionFilterExpression(NO_DIVISION_SELECTED),
+      layout: { visibility: 'none' },
+      paint: {
+        'line-color': SELECTED_BOUNDARY_COLOR,
+        'line-opacity': 0.95,
+        'line-width': byZoom([[5, 1.3], [9, 1.9], [13, 2.6]]),
+        'line-emissive-strength': 1,
       },
     });
 
     // outlines use zoom-based widths to stay visible at both regional and local scales
-    map.addLayer({
+    addDivisionLayer(map, division, {
       id: division.layerId,
       type: 'line',
       source: outlineSource,
       filter: WHOLE_AREA_FILTER,
       layout: { visibility: 'none' },
       paint: {
-        'line-color': BOUNDARY_COLOR,
-        'line-opacity': 0.38,
-        'line-width': [
-          'interpolate',
-          ['linear'],
-          ['zoom'],
-          5, 0.8,
-          9, 1.35,
-          13, 2,
-        ],
+        'line-color': BOUNDARY_SYMBOLOGY.outdoors.lineColor,
+        'line-opacity': BOUNDARY_SYMBOLOGY.outdoors.lineOpacity,
+        'line-width': byZoom([[5, 0.8], [9, 1.35], [13, 2]]),
         'line-emissive-strength': 0.65,
+      },
+    });
+
+    addDivisionLayer(map, division, {
+      id: division.innerBandLayerId,
+      type: 'line',
+      source: division.bandSourceId,
+      layout: { visibility: 'none', 'line-join': 'round' },
+      paint: {
+        'line-color': BOUNDARY_SYMBOLOGY.outdoors.lineColor,
+        'line-opacity': BOUNDARY_INNER_BAND_OPACITY.outdoors,
+        ...innerBandPaint([[5, 4], [9, 7], [13, 10]]),
       },
     });
 
@@ -992,14 +1233,7 @@ function addBoundaryLayers(map) {
       layout: {
         visibility: 'none',
         'text-field': ['coalesce', ['get', 'shortName'], ['get', 'name']],
-        'text-size': [
-          'interpolate',
-          ['linear'],
-          ['zoom'],
-          5, 10,
-          8, 11.5,
-          12, 13,
-        ],
+        'text-size': byZoom([[5, 10], [8, 11.5], [12, 13]]),
         'text-max-width': 9,
         'text-padding': 5,
         'text-variable-anchor': ['center', 'top', 'bottom'],
@@ -1027,8 +1261,22 @@ function addBoundaryLayers(map) {
       });
     }
 
+    // the casing sits under the selected outline to separate it from light ground
+    addDivisionLayer(map, division, {
+      id: division.selectedCasingLayerId,
+      type: 'line',
+      source: outlineSource,
+      filter: divisionFilterExpression(NO_DIVISION_SELECTED),
+      layout: { visibility: 'none', 'line-join': 'round' },
+      paint: {
+        'line-color': SELECTION_CASING_COLOR,
+        'line-opacity': SELECTION_CASING_OPACITY,
+        'line-width': byZoom([[5, 3.8], [9, 5.0], [13, 6.3]]),
+      },
+    });
+
     // selected outline uses its own filter so hover can remain transient
-    map.addLayer({
+    addDivisionLayer(map, division, {
       id: division.selectedLayerId,
       type: 'line',
       source: outlineSource,
@@ -1037,19 +1285,27 @@ function addBoundaryLayers(map) {
       paint: {
         'line-color': SELECTED_BOUNDARY_COLOR,
         'line-opacity': 1,
-        'line-width': [
-          'interpolate',
-          ['linear'],
-          ['zoom'],
-          5, 3,
-          9, 4.5,
-          13, 6,
-        ],
+        'line-width': byZoom([[5, 1.8], [9, 2.6], [13, 3.5]]),
         'line-emissive-strength': 1,
       },
     });
 
     bindDivisionInteractions(map, division);
+  }
+
+  onBasemapChange((basemap) => applyBoundarySymbology(map, basemap));
+}
+
+function applyBoundarySymbology(map, basemap) {
+  const { lineColor, lineOpacity, fillOpacity } = basemapColor(BOUNDARY_SYMBOLOGY, basemap);
+  const bandOpacity = basemapColor(BOUNDARY_INNER_BAND_OPACITY, basemap);
+  for (const division of DIVISION_TYPES) {
+    const paint = (layerId, name, value) => setDivisionPaint(map, division, layerId, name, value);
+    paint(division.layerId, 'line-color', lineColor);
+    paint(division.layerId, 'line-opacity', lineOpacity);
+    paint(division.fillLayerId, 'fill-opacity', fillOpacity);
+    paint(division.innerBandLayerId, 'line-color', lineColor);
+    paint(division.innerBandLayerId, 'line-opacity', bandOpacity);
   }
 }
 
@@ -1063,8 +1319,7 @@ async function loadFilterOptions(typeValue) {
     const cameraOptions = features.map((feature) => ({
       value: cameraOptionId(feature),
       label: feature.properties?.name || 'Camera',
-      // live ALERTWest features carry no operator, so they fall back to the first provider
-      group: feature.properties?.operator || providerNames[0],
+      group: cameraOperator(feature.properties),
     })).sort((a, b) =>
       // the panel lists groups in the order they first appear, so keep providers together
       providerNames.indexOf(a.group) - providerNames.indexOf(b.group) ||
@@ -1081,13 +1336,20 @@ async function loadFilterOptions(typeValue) {
 
 // open the filter named by the URL query string; unknown names leave the page as it is
 async function applyAnchor() {
-  const request = ++anchorRequest;
   // a refresh starts over from the default view; settings are kept separately
   if (isPageReload()) {
     setAnchor('');
     return;
   }
+  // a page without a link leaves alone any open the Info splash started while loading
   const anchor = parseAnchor(window.location.search);
+  if (!anchor) return;
+  await openAnchor(anchor, ++anchorRequest);
+}
+
+// opens the view an anchor names, as { type, option } slugs; the Info splash's camera
+// links come through here too. request is the anchorRequest that owns this open
+async function openAnchor(anchor, request = ++anchorRequest) {
   if (!anchor) return;
 
   const type = anchorType(FILTER_TYPES, anchor.type);
@@ -1108,8 +1370,9 @@ async function applyAnchor() {
   if (request !== anchorRequest) return;
   const id = anchorOptionValue(anchorSlugsByType.get(type.value), anchor.option);
 
-  // an option that no longer exists still lands on its filter type
-  if (id == null || !(await filterControl.select(type.value, id))) {
+  // an option that no longer exists still lands on its filter type, but a link that Back,
+  // Reset map or another pick overtook (null) stays dropped
+  if (id == null || (await filterControl.select(type.value, id)) === false) {
     await filterControl.selectType(type.value);
   }
 }
@@ -1157,14 +1420,20 @@ async function loadDivisionOptions(map, typeValue) {
     loadDivisionData(division),
     division.outlineUrl ? loadDivisionOutlines(division) : null,
   ]);
-  if (outlines) setSourceData(map, division.outlineSourceId, outlines);
+  if (outlines) {
+    setSourceData(map, division.outlineSourceId, outlines);
+    setSourceData(map, division.bandSourceId, bandParts(outlines.features));
+  }
 
-  // a combined option has no shape of its own on the map, so clicks and labels land on its members
-  const drawn = data.features.filter((feature) => !isCombinedDivision(feature));
-  // keep full geometry for hit testing and selection, labels use compact points;
-  // portions stay in the source only so a state option can outline its own side of the line
-  setSourceData(map, division.sourceId, { ...data, features: drawn });
-  const labelled = drawn.filter((feature) => !isDivisionPortion(feature));
+  // the coarsest copy draws first, then a finer one replaces it if the map is zoomed in
+  if (!divisionDrawnLevels.has(division.value)) {
+    drawDivisionShapes(map, division, data);
+    divisionDrawnLevels.set(division.value, COARSEST_DIVISION_LEVEL);
+  }
+  drawDivisionLevel(map, division);
+  drawLevelCopies(map, division);
+  const labelled = data.features
+    .filter((feature) => !isCombinedDivision(feature) && !isDivisionPortion(feature));
 
   // precomputed label points keep text placement independent of polygon geometry
   setSourceData(map, division.labelSourceId, {
@@ -1186,6 +1455,84 @@ async function loadDivisionOptions(map, typeValue) {
   });
 
   return divisionOptions(division, data.features);
+}
+
+function drawDivisionShapes(map, division, data) {
+  // a combined option has no shape of its own on the map, so clicks and labels land on its members;
+  // portions stay in the source only so a state option can outline its own side of the line
+  const drawn = data.features.filter((feature) => !isCombinedDivision(feature));
+  setSourceData(map, division.sourceId, { ...data, features: drawn });
+}
+
+// which drawn copies each type's sources hold, keyed by `${type}:${level}`
+const divisionLevelCopies = new Set();
+
+// fill the drawn copies whose zoom range is at or near the current zoom; each copy's data
+// never changes, so it is set once and the layers' opacity does the rest
+function drawLevelCopies(map, division) {
+  if (!division.levels || !divisionDrawnLevels.has(division.value)) return;
+  const zoom = map.getZoom();
+  division.levels.forEach((copy, index) => {
+    const key = `${division.value}:${copy.level}`;
+    const { from, to } = divisionLevelRange(index);
+    if (divisionLevelCopies.has(key) || zoom < from - DIVISION_PRELOAD_ZOOMS || zoom >= to) return;
+    divisionLevelCopies.add(key);
+    loadDivisionLevel(division, copy.level)
+      .then((data) => {
+        const drawn = data.features.filter((feature) => !isCombinedDivision(feature));
+        setSourceData(map, copy.shapesSourceId, { ...data, features: drawn });
+        setSourceData(map, copy.bandSourceId, bandParts(drawn));
+      })
+      // a later zoom retries
+      .catch(() => divisionLevelCopies.delete(key));
+  });
+}
+
+// whole areas split into one polygon per part, each carrying its bandRadius from the build
+function bandParts(features) {
+  return {
+    type: 'FeatureCollection',
+    features: features
+      .filter((feature) => !isCombinedDivision(feature) && !isDivisionPortion(feature))
+      .flatMap((feature) => {
+        const { geometry, properties } = feature;
+        const parts = geometry?.type === 'MultiPolygon' ? geometry.coordinates
+          : geometry?.type === 'Polygon' ? [geometry.coordinates] : [];
+        return parts.map((coordinates, index) => {
+          const radius = properties?.bandRadii?.[index];
+          return {
+            type: 'Feature',
+            geometry: { type: 'Polygon', coordinates },
+            properties: { divisionId: properties?.divisionId, ...(Number.isFinite(radius) && { bandRadius: radius }) },
+          };
+        });
+      }),
+  };
+}
+
+function divisionIsShown(map, division) {
+  return divisionLayerIds(division).some((layerId) =>
+    map.getLayer(layerId) && map.getLayoutProperty(layerId, 'visibility') !== 'none');
+}
+
+// put the copy that fits the current zoom in a type's source, once its coarsest copy has loaded
+async function drawDivisionLevel(map, division) {
+  const drawn = divisionDrawnLevels.get(division.value);
+  if (!drawn) return;
+  const level = divisionLevelAt(map.getZoom());
+  if (drawn === level) return;
+  divisionDrawnLevels.set(division.value, level);
+
+  let data;
+  try {
+    data = await loadDivisionLevel(division, level);
+  } catch {
+    // the previous copy stays drawn and a later zoom retries
+    if (divisionDrawnLevels.get(division.value) === level) divisionDrawnLevels.set(division.value, drawn);
+    return;
+  }
+  // the zoom may have crossed again while the copy downloaded
+  if (divisionDrawnLevels.get(division.value) === level) drawDivisionShapes(map, division, data);
 }
 
 // names-only options for the panel search, so typing never downloads geometry
@@ -1211,11 +1558,11 @@ function divisionOptions(division, features) {
   const typeValue = division.value;
   return features.filter((feature) => !isDivisionPortion(feature)).map((feature) => ({
     value: feature.properties.divisionId,
-    label: typeValue === 'utility'
-      ? `${feature.properties.label}`
-      : feature.properties.label,
+    label: feature.properties.label,
     state: feature.properties.state,
     combined: isCombinedDivision(feature),
+    // the sidebar marks "All" options that open the full summary report
+    report: isCombinedDivision(feature) && offersSummaryReport(typeValue),
     rank: filterOptionRank(division, feature.properties),
     // the combined option stays first, then listed options keep their order from
     // js/visible-content.js, and ties fall back to the label
@@ -1238,6 +1585,14 @@ function cameraOptionId(feature) {
   // some camera feeds lack ids, so use name and coordinates as a fallback
   return String(properties.id ?? properties.viewshed_id ??
     `${properties.name}|${feature.geometry?.coordinates?.join(',')}`);
+}
+
+// a layer filter can only match a stored property, so each camera keeps its list id
+function withCameraOptionIds(features) {
+  return features.map((feature) => ({
+    ...feature,
+    properties: { ...feature.properties, optionId: cameraOptionId(feature) },
+  }));
 }
 
 function cameraFeatureById(cameraId) {
@@ -1294,14 +1649,17 @@ function hidePresetLayers() {
 
 // list category change resets map selection and stale camera requests
 function typeSelected(type) {
-  // invalidate pending camera metrics before the old result panel is cleared
+  // invalidate pending camera metrics and queued zooms before the old result panel is cleared
   cameraResultRequest += 1;
+  cancelMapFraming();
   polygonSelected = false;
 
-  // dropping the picked option reselects the same type, which keeps its layers
-  if ((type || null) !== activeFilterType) hidePresetLayers();
+  // dropping the picked option reselects the same type, which keeps its layers as they are,
+  // including any the user switched off since
+  const changed = (type || null) !== activeFilterType;
+  if (changed) hidePresetLayers();
   activeFilterType = type || null;
-  if (type) applyLayerPresetForFilter(type);
+  if (type && changed) applyLayerPresetForFilter(type);
 
   // null is the brief gap while options load, so the link waits for the real type
   if (type) writeAnchor(type);
@@ -1342,9 +1700,13 @@ async function polygonClicked(type, id) {
   if (!type || !id) return;
   // use the filter panel path when its options are ready so both controls stay in sync
   const synced = await filterControl.select(type, id);
-  // map selection still works before its option list finishes loading
-  if (!synced) optionSelected(type, id);
+  // map selection still works before its option list finishes loading,
+  // but not once Back or Reset map has taken over (null)
+  if (synced === false) optionSelected(type, id);
 }
+
+// browser click events already turned into a camera pick, so overlapping provider layers act once
+const handledCameraClicks = new WeakSet();
 
 async function cameraClicked(cameraId, mapFeature) {
   if (!activeMap || cameraId == null || cameraId === '') return;
@@ -1358,19 +1720,18 @@ async function cameraClicked(cameraId, mapFeature) {
   // keep polygon details in the result panel while highlighting the camera
   if (polygonFilterIsActive()) return;
 
-  if (activeFilterType === 'camera') {
-    // selecting the matching row preserves the filter panel's active choice
-    const synced = await filterControl.select('camera', cameraOptionId(feature));
-    if (!synced) showCameraResult(activeMap, feature);
-    return;
-  }
-
-  showCameraResult(activeMap, feature);
+  // with no area picked, a camera click opens the camera reports with that camera picked,
+  // so the menu, map, results and link always agree
+  const synced = await filterControl.select('camera', cameraOptionId(feature));
+  // camera options that can't load still show the result, but a click that Back or
+  // Reset map overtook (null) is dropped
+  if (synced === false) showCameraResult(activeMap, feature);
 }
 
 function clearFilter() {
-  // prevent a late metrics response from refilling the cleared panel
+  // prevent a late metrics response or queued zoom from overtaking the cleared state
   cameraResultRequest += 1;
+  cancelMapFraming();
   polygonSelected = false;
   activeFilterType = null;
   hidePresetLayers();
@@ -1380,28 +1741,18 @@ function clearFilter() {
     selectCameraViewshed(activeMap, null);
   }
 
-  filterControl.setClearEnabled?.(false);
   resultsControl.clear();
   writeAnchor(null);
-}
-
-function home() {
-  // map home fires before the camera animation begins
-  filterControl.reset();
-}
-
-function enableClearForResult() {
-  // camera-only results have no active type, so the menu would leave Clear off
-  filterControl.setClearEnabled?.(true);
 }
 
 async function showCameraResult(map, feature) {
   // each selection owns a token; only its latest response may update the panel
   const request = ++cameraResultRequest;
+  const framing = framingRequest;
   const properties = feature.properties || {};
   selectCameraViewshed(map, properties.viewshed_id, properties.name);
-  enableClearForResult();
-  resultsControl.showLoading(properties.name || 'Camera');
+  const iconUrl = cameraMarkerUrl(properties);
+  resultsControl.showLoading(properties.name || 'Camera', { iconUrl });
   writeAnchor('camera', cameraOptionId(feature));
 
   const metricsById = await loadCameraMetrics();
@@ -1413,9 +1764,25 @@ async function showCameraResult(map, feature) {
     // accept both the wrapped and legacy id-keyed data shapes
     ? metricsById.viewsheds?.[viewshedId] ?? metricsById[viewshedId] ?? null
     : null;
-  resultsControl.showCamera(properties, metrics, feature);
+  resultsControl.showCamera(properties, metrics, feature, { iconUrl });
   collapseControlsOnNarrowScreen();
-  fitMapToCamera(map, feature);
+  if (framing === framingRequest) fitMapToCamera(map, feature);
+}
+
+// the marker the camera is drawn with, so the panel title shows its operator
+function cameraMarkerUrl(properties) {
+  const operator = cameraOperator(properties);
+  return providerMarkerUrl(CAMERA_PROVIDERS.find(({ name }) => name === operator) || CAMERA_PROVIDERS[0], properties);
+}
+
+// live ALERTWest features carry no operator, so they fall back to the first provider
+function cameraOperator(properties) {
+  return properties?.operator || CAMERA_PROVIDERS[0].name;
+}
+
+// sites kept out of the API draw with the provider's private marker
+function providerMarkerUrl({ iconUrl, privateIconUrl }, properties) {
+  return privateIconUrl && properties?.outsideApi ? privateIconUrl : iconUrl;
 }
 
 // share one metrics request across camera picks
@@ -1429,24 +1796,62 @@ function loadCameraMetrics() {
   return cameraMetricsLoad;
 }
 
+// types whose options open other types, e.g. Federal land > National Forest; their areas
+// overlap and each one only leads to another list, so the map draws none until a pick
+const LIST_ONLY_TYPES = new Set(FILTER_TYPES
+  .map(({ value }) => nestedFilterParent(value, FILTER_TYPES)?.type)
+  .filter(Boolean));
+
 function showDivisionType(map, typeValue) {
   const selected = divisionType(typeValue);
+  // a list-only type keeps just its selection layers, so nothing is hovered or clicked
+  const shown = selected && LIST_ONLY_TYPES.has(selected.value)
+    ? new Set(divisionSelectionLayerIds(selected))
+    : null;
 
   // clear hidden categories too so switching back cannot reveal stale highlights
   for (const division of DIVISION_TYPES) {
-    const visible = division === selected;
     for (const layerId of divisionLayerIds(division)) {
-      setLayerVisible(map, layerId, visible);
+      setLayerVisible(map, layerId, division === selected && (!shown || shown.has(layerId)));
     }
     setDivisionLayerFilter(map, division, NO_DIVISION_SELECTED);
     setDivisionHoverFilter(map, division, NO_DIVISION_SELECTED);
   }
+  // a type loaded at another zoom catches up when it is shown again
+  if (selected) {
+    drawDivisionLevel(map, selected);
+    drawLevelCopies(map, selected);
+  }
+}
+
+// a finer copy, only fetched once a type is shown zoomed in; selection keeps the coarsest features
+function loadDivisionLevel(division, level) {
+  if (level === COARSEST_DIVISION_LEVEL) return loadDivisionData(division);
+  const key = `${division.value}:${level}`;
+  if (!divisionLevelLoads.has(key)) {
+    divisionLevelLoads.set(key, fetchJson(division.levelUrls[level], `${division.label} ${level} data`)
+      .then((data) => {
+        if (data?.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
+          throw new Error(`${division.label} ${level} data is not a FeatureCollection`);
+        }
+        const visible = data.features.filter((feature) =>
+          filterOptionIsVisible(division, feature.properties));
+        windRingsInsideRight(visible);
+        return { ...data, features: visible };
+      })
+      .catch((error) => {
+        divisionLevelLoads.delete(key);
+        console.error(`Failed to load ${division.label} ${level} data:`, error);
+        throw error;
+      }));
+  }
+  return divisionLevelLoads.get(key);
 }
 
 function loadDivisionData(division) {
   if (!divisionLoads.has(division.value)) {
     // share one request per category across menu and map interactions
-    const load = fetchJson(division.dataUrl, `${division.label} data`)
+    const load = fetchJson(division.levelUrls[COARSEST_DIVISION_LEVEL], `${division.label} data`)
       .then((data) => {
         if (data?.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
           throw new Error(`${division.label} data is not a FeatureCollection`);
@@ -1460,6 +1865,8 @@ function loadDivisionData(division) {
         // options left out of js/visible-content.js are dropped before the menu, map, and selection see them
         const visible = data.features.filter((feature) =>
           filterOptionIsVisible(division, feature.properties));
+        // the inner bands offset to the right of each ring
+        windRingsInsideRight(visible);
 
         // retain source features for result details and later bounds fitting
         const features = new Map(
@@ -1489,6 +1896,10 @@ const divisionOutlineLoads = new Map();
 function loadDivisionOutlines(division) {
   if (!divisionOutlineLoads.has(division.value)) {
     divisionOutlineLoads.set(division.value, fetchJson(division.outlineUrl, `${division.label} outlines`)
+      .then((data) => {
+        windRingsInsideRight(data?.features ?? []);
+        return data;
+      })
       .catch((error) => {
         divisionOutlineLoads.delete(division.value);
         console.error(`Failed to load ${division.label} outlines:`, error);
@@ -1534,7 +1945,7 @@ function selectDivision(map, typeValue, divisionId) {
       .catch((error) => console.error(`Failed to load whole ${division.label} metrics:`, error));
   }
   collapseControlsOnNarrowScreen();
-  fitMapToBounds(map, featureBounds(feature), { maxZoom: 10, duration: 800 });
+  fitMapToBounds(map, featureBounds(feature));
 }
 
 // camera markers inside the area per provider, or null until the providers load
@@ -1544,11 +1955,10 @@ function polygonCameraCounts(feature) {
 }
 
 function countCamerasIn(geometry) {
-  // live ALERTWest features carry no operator, so they fall back to the first provider
   return countPointsInGeometry(
     { features: cameraFeatures },
     geometry,
-    (camera) => camera.properties?.operator || CAMERA_PROVIDERS[0].name,
+    (camera) => cameraOperator(camera.properties),
   );
 }
 
@@ -1581,14 +1991,7 @@ function wholeArea(feature, outlines, metrics) {
 
 function clearDivisionFilter(map) {
   // hide every category and clear both hover and selected expressions
-  for (const division of DIVISION_TYPES) {
-    for (const layerId of divisionLayerIds(division)) {
-      setLayerVisible(map, layerId, false);
-    }
-    setDivisionLayerFilter(map, division, NO_DIVISION_SELECTED);
-    setDivisionHoverFilter(map, division, NO_DIVISION_SELECTED);
-  }
-
+  showDivisionType(map, null);
   map.getCanvas().style.cursor = '';
 }
 
@@ -1610,16 +2013,18 @@ function setLayerVisible(map, layerId, visible) {
 }
 
 function setDivisionLayerFilter(map, division, divisionId) {
-  for (const layerId of [division.selectedLayerId, division.selectedFillLayerId]) {
-    if (layerId && map.getLayer(layerId)) {
+  for (const layerId of [division.selectedLayerId, division.selectedCasingLayerId,
+    division.selectedFillLayerId].flatMap((id) => drawnLayerIds(division, id))) {
+    if (map.getLayer(layerId)) {
       map.setFilter(layerId, divisionFilterExpression(divisionId));
     }
   }
 }
 
 function setDivisionHoverFilter(map, division, divisionId) {
-  if (map.getLayer(division.hoverLayerId)) {
-    map.setFilter(division.hoverLayerId, divisionFilterExpression(divisionId));
+  for (const layerId of [division.hoverLayerId, division.hoverLineLayerId]
+    .flatMap((id) => drawnLayerIds(division, id))) {
+    if (map.getLayer(layerId)) map.setFilter(layerId, divisionFilterExpression(divisionId));
   }
 }
 
@@ -1629,16 +2034,191 @@ function divisionFilterExpression(divisionId) {
   return ['==', ['get', 'divisionId'], divisionId];
 }
 
+function divisionSelectionLayerIds(division) {
+  return [
+    division.selectedFillLayerId,
+    division.selectedCasingLayerId,
+    division.selectedLayerId,
+  ].flatMap((layerId) => drawnLayerIds(division, layerId));
+}
+
 function divisionLayerIds(division) {
   // visibility is shared by the fill, hover, outline, label, and selection layers
   return [
     division.fillLayerId,
     division.hoverLayerId,
+    division.hoverLineLayerId,
     division.layerId,
+    division.innerBandLayerId,
     division.labelLayerId,
+    division.selectedCasingLayerId,
     division.selectedLayerId,
-    ...(division.selectedFillLayerId ? [division.selectedFillLayerId] : []),
-  ];
+    division.selectedFillLayerId,
+  // the measured fill only exists on some types
+  ].flatMap((layerId) => drawnLayerIds(division, layerId));
+}
+
+// flash the hover fill, then ease it back to the resting tint
+function pulseHoverFill(map, division, pulse) {
+  cancelAnimationFrame(pulse.frame);
+  const setOpacity = (opacity) => {
+    pulse.opacity = opacity;
+    setDivisionPaint(map, division, division.hoverLayerId, 'fill-opacity', opacity);
+  };
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    setOpacity(HOVER_FILL_REST_OPACITY);
+    return;
+  }
+
+  // a pulse that starts mid-flash carries on from the current opacity instead of dipping
+  const from = pulse.opacity;
+  const start = performance.now();
+  const step = (now) => {
+    const elapsed = now - start;
+    let opacity;
+    if (elapsed < HOVER_PULSE_RISE_MS) {
+      opacity = from + (HOVER_FILL_PEAK_OPACITY - from) * (elapsed / HOVER_PULSE_RISE_MS);
+    } else {
+      // ease out so most of the fade happens right after the flash
+      const t = Math.min((elapsed - HOVER_PULSE_RISE_MS) / HOVER_PULSE_FADE_MS, 1);
+      const eased = 1 - (1 - t) ** 3;
+      opacity = HOVER_FILL_PEAK_OPACITY
+        + (HOVER_FILL_REST_OPACITY - HOVER_FILL_PEAK_OPACITY) * eased;
+      if (t >= 1) {
+        setOpacity(HOVER_FILL_REST_OPACITY);
+        return;
+      }
+    }
+    setOpacity(opacity);
+    pulse.frame = requestAnimationFrame(step);
+  };
+  pulse.frame = requestAnimationFrame(step);
+}
+
+// each type's hover flash, shared by the map and its option list so they never both run
+const divisionHoverPulses = new Map();
+
+// glow one area, or several for a combined option, or clear the glow with null
+function hoverDivision(map, division, divisionIds) {
+  if (!divisionHoverPulses.has(division.value)) {
+    divisionHoverPulses.set(division.value, { key: null, frame: 0, opacity: HOVER_FILL_REST_OPACITY });
+  }
+  const pulse = divisionHoverPulses.get(division.value);
+
+  if (!divisionIds) {
+    cancelAnimationFrame(pulse.frame);
+    pulse.key = null;
+    pulse.opacity = HOVER_FILL_REST_OPACITY;
+    setDivisionHoverFilter(map, division, NO_DIVISION_SELECTED);
+    return;
+  }
+
+  setDivisionHoverFilter(map, division, divisionIds);
+  // mousemove fires constantly, so only pulse when the glow reaches a new area
+  const key = [].concat(divisionIds).join('|');
+  if (key !== pulse.key) {
+    pulse.key = key;
+    pulseHoverFill(map, division, pulse);
+  }
+}
+
+// option list types whose rows preview their area on the map
+const LIST_HOVER_TYPES = new Set(['odf-protection-district', 'utility', 'rfpa', 'national-forest',
+  'wildland-fire-unit', 'wa-dnr-region', 'house', 'senate', 'us-house',
+  'tribal-land', 'state', 'county']);
+
+// a hovered or focused option row glows its area the way hovering it on the map does
+function optionHovered(type, id, { chosen = false } = {}) {
+  if (!activeMap) return;
+  if (type === 'camera') {
+    cameraRowHovered(activeMap, id, chosen);
+    return;
+  }
+  if (!LIST_HOVER_TYPES.has(type)) return;
+  const division = divisionType(type);
+  if (!division) return;
+  if (id == null) {
+    hoverDivision(activeMap, division, null);
+    return;
+  }
+
+  const feature = divisionFeatures.get(type)?.get(id);
+  if (!feature) return;
+  // a combined option glows every member, as selecting it does
+  hoverDivision(activeMap, division,
+    isCombinedDivision(feature) ? feature.properties.memberDivisionIds : id);
+}
+
+// one camera glows at a time; chosenId is the picked camera, which stays unlit while its
+// rebuilt row is still under the pointer
+const cameraGlow = { layerId: null, cameraId: null, chosenId: null, fadeTimer: 0 };
+
+function cameraGlowFilter(cameraId) {
+  return nearMarkerFilter(['==', ['get', 'optionId'], cameraId]);
+}
+
+// a hovered camera row glows its marker, leaving the row clears it, and picking it fades it
+function cameraRowHovered(map, cameraId, chosen) {
+  if (cameraId == null) {
+    if (chosen) fadeCameraGlow(map);
+    // a fade already running is left to finish
+    else if (!cameraGlow.fadeTimer) clearCameraGlow(map);
+    return;
+  }
+  if (cameraId === cameraGlow.chosenId) return;
+
+  cameraGlow.chosenId = null;
+  clearCameraGlow(map);
+  const feature = cameraFeatureById(cameraId);
+  const provider = feature && CAMERA_PROVIDERS.find(({ name }) => name === cameraOperator(feature.properties));
+  // no glow without the marker it sits behind, e.g. when the provider is turned off
+  if (!provider || map.getLayoutProperty(provider.cameraLayerId, 'visibility') === 'none') return;
+
+  const layerId = cameraGlowLayerId(provider);
+  if (!map.getLayer(layerId)) return;
+  Object.assign(cameraGlow, { layerId, cameraId });
+  map.setFilter(layerId, cameraGlowFilter(cameraId));
+}
+
+// Mapbox eases the opacity down over the layer's transition, then the glow is cleared
+function fadeCameraGlow(map) {
+  if (!cameraGlow.layerId) return;
+  cameraGlow.chosenId = cameraGlow.cameraId;
+  map.setPaintProperty(cameraGlow.layerId, 'icon-opacity', 0);
+  cameraGlow.fadeTimer = setTimeout(() => clearCameraGlow(map), CAMERA_GLOW_FADE_MS);
+}
+
+function clearCameraGlow(map) {
+  clearTimeout(cameraGlow.fadeTimer);
+  const { layerId } = cameraGlow;
+  if (layerId && map.getLayer(layerId)) {
+    map.setFilter(layerId, cameraGlowFilter(NO_CAMERA_GLOW));
+    // back to full strength for the next hover while nothing is drawn
+    map.setPaintProperty(layerId, 'icon-opacity', 1);
+  }
+  Object.assign(cameraGlow, { layerId: null, cameraId: null, fadeTimer: 0 });
+}
+
+// a soft dot in the provider's color that fades out toward its edge
+function registerCameraGlow(map, id, color) {
+  if (map.hasImage(id)) return;
+  const pixelRatio = 2;
+  const size = CAMERA_GLOW_SIZE * pixelRatio;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext('2d');
+  const center = size / 2;
+  const gradient = context.createRadialGradient(center, center, 0, center, center, center);
+  // full color out past the marker's corners so it reads as the marker's own color, then
+  // a soft fade; provider colors are #rrggbb, so a two-digit suffix sets the alpha
+  gradient.addColorStop(0, color);
+  gradient.addColorStop(0.45, color);
+  gradient.addColorStop(0.7, `${color}80`);
+  gradient.addColorStop(1, `${color}00`);
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, size, size);
+  map.addImage(id, context.getImageData(0, 0, size, size), { pixelRatio });
 }
 
 function bindDivisionInteractions(map, division) {
@@ -1648,12 +2228,12 @@ function bindDivisionInteractions(map, division) {
     if (!divisionId) return;
 
     map.getCanvas().style.cursor = 'pointer';
-    setDivisionHoverFilter(map, division, divisionId);
+    hoverDivision(map, division, divisionId);
   });
 
   map.on('mouseleave', division.fillLayerId, () => {
     map.getCanvas().style.cursor = '';
-    setDivisionHoverFilter(map, division, NO_DIVISION_SELECTED);
+    hoverDivision(map, division, null);
   });
 
   map.on('click', division.fillLayerId, (event) => {
@@ -1680,26 +2260,28 @@ function orderDivisionLayers(map) {
     LAYER_IDS.lookouts,
     LAYER_IDS.fires,
     ...DIGITIZED_CAMERA_LAYER_IDS,
+    // boundaries stay under the camera glows as well as the cameras
+    ...CAMERA_GLOW_LAYER_IDS,
     ...CAMERA_LAYER_IDS,
     LAYER_IDS.prescribed,
   ].find((layerId) => map.getLayer(layerId));
 
-  // boundaries stay below point markers while selected outlines sit above data
+  // boundaries and selections draw over the data layers but stay under point markers;
+  // without terrain Mapbox keeps strict layer order, so an outline at the very top would
+  // cover cameras on the simple basemap. later entries draw above earlier ones
   for (const division of DIVISION_TYPES) {
-    if (firstPointLayer) {
-      for (const layerId of [
-        division.hoverLayerId,
-        division.selectedFillLayerId,
-        division.layerId,
-        division.labelLayerId,
-      ]) {
-        if (!layerId) continue;
-        if (map.getLayer(layerId)) map.moveLayer(layerId, firstPointLayer);
-      }
-    }
-
-    if (map.getLayer(division.selectedLayerId)) {
-      map.moveLayer(division.selectedLayerId);
+    for (const layerId of [
+      division.hoverLayerId,
+      division.selectedFillLayerId,
+      division.innerBandLayerId,
+      division.layerId,
+      division.labelLayerId,
+      division.hoverLineLayerId,
+      division.selectedCasingLayerId,
+      division.selectedLayerId,
+    ].flatMap((id) => drawnLayerIds(division, id))) {
+      // with no point layers yet, the list order still stacks them at the top
+      if (map.getLayer(layerId)) map.moveLayer(layerId, firstPointLayer);
     }
   }
 }
@@ -1734,57 +2316,41 @@ function fitMapToBounds(map, bounds, { maxZoom = 10, duration = 800 } = {}) {
   });
 }
 
+// incremented whenever a selection clears or the map moves home, dropping stale queued zooms
+let framingRequest = 0;
+
+function cancelMapFraming() {
+  framingRequest += 1;
+}
+
+onMapHome(cancelMapFraming);
+
 function afterPanelLayout(callback) {
   // two frames cover the panel update and its resulting responsive layout pass
-  requestAnimationFrame(() => requestAnimationFrame(callback));
+  const request = ++framingRequest;
+  requestAnimationFrame(() => {
+    if (request !== framingRequest) return;
+    requestAnimationFrame(() => {
+      if (request !== framingRequest) return;
+      callback();
+    });
+  });
+}
+
+// what the export opens framed on: an area's bounds, or a camera close enough to see it
+function exportFraming(map, selection) {
+  if (selection?.kind === 'camera') {
+    const coordinates = selection.geometry?.coordinates;
+    if (!Array.isArray(coordinates) || !coordinates.slice(0, 2).every(Number.isFinite)) return {};
+    return { bounds: [coordinates, coordinates], maxZoom: Math.max(map.getZoom(), 8) };
+  }
+  const bounds = featureBounds({ geometry: selection?.geometry, bbox: selection?.bbox });
+  return bounds ? { bounds } : {};
 }
 
 function featureBounds(feature) {
-  const bbox = feature?.bbox;
-  if (
-    Array.isArray(bbox) &&
-    bbox.length === 4 &&
-    bbox.every((value) => Number.isFinite(Number(value)))
-  ) {
-    // GeoJSON bbox order is west, south, east, north
-    const [west, south, east, north] = bbox.map(Number);
-    return [[west, south], [east, north]];
-  }
-
-  // derive bounds when the feature has no usable bbox
-  const coords = [];
-  // handle Polygon and MultiPolygon nesting without assuming a fixed depth
-  collectCoordinates(feature?.geometry?.coordinates, coords);
-  if (!coords.length) return null;
-
-  // reduce every coordinate to the outermost longitude and latitude
-  let west = Infinity;
-  let south = Infinity;
-  let east = -Infinity;
-  let north = -Infinity;
-
-  for (const [lng, lat] of coords) {
-    // invalid pairs should not poison the running extrema
-    if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
-    if (lng < west) west = lng;
-    if (lat < south) south = lat;
-    if (lng > east) east = lng;
-    if (lat > north) north = lat;
-  }
-
-  if (!Number.isFinite(west) || !Number.isFinite(south)) return null;
-  return [[west, south], [east, north]];
-}
-
-function collectCoordinates(node, out) {
-  if (!Array.isArray(node) || node.length === 0) return;
-  // a numeric first item marks a coordinate pair; deeper arrays hold rings or polygons
-  if (typeof node[0] === 'number') {
-    out.push(node);
-    return;
-  }
-
-  for (const child of node) collectCoordinates(child, out);
+  const bbox = featureBbox(feature);
+  return bbox && [[bbox[0], bbox[1]], [bbox[2], bbox[3]]];
 }
 
 const VIEWSHED_TILE_RETRY_LIMIT = 1;
@@ -1906,7 +2472,7 @@ function loadLayerData() {
 
     prescribed: safelyLoadLegend(
       'Watch Duty prescribed fires',
-      'Prescribed fires (Watch Duty)',
+      LEGEND_LAYERS.prescribed,
       async () => {
         // envelope query reduces transfer; local bounds check trims edge spillover
         const geojson = await fetchArcGISGeoJSON(DATA_URLS.prescribedFires, {
@@ -1929,7 +2495,7 @@ function loadLayerData() {
       { viewsheds: [] }
     ),
 
-    lookouts: safelyLoadLegend('standing lookouts', 'Standing lookouts', () =>
+    lookouts: safelyLoadLegend('standing lookouts', LEGEND_LAYERS.lookouts, () =>
       fetchJson(DATA_URLS.standingLookouts, 'Standing lookouts')
     ),
   };
@@ -2096,14 +2662,37 @@ async function loadAlertWestCameras() {
 }
 
 // picks a per-size value for the camera marker size at the current zoom
+// private sites draw slashed unless showPrivate is off, as in exports, where they draw like any other camera
+function cameraIconImage({ iconId, privateIconId }, showPrivate = true) {
+  return cameraZoomStep((size) =>
+    privateIconId && showPrivate
+      ? ['case', ['==', ['get', 'outsideApi'], true], sizedIconId(privateIconId, size), sizedIconId(iconId, size)]
+      : sizedIconId(iconId, size)
+  );
+}
+
+// the slash means no public feed, which a static export has no use for
+function showPrivateCameraMarkers(map, shown) {
+  for (const provider of CAMERA_PROVIDERS) {
+    if (provider.privateIconId && map?.getLayer(provider.cameraLayerId)) {
+      map.setLayoutProperty(provider.cameraLayerId, 'icon-image', cameraIconImage(provider, shown));
+    }
+  }
+}
+
 function cameraZoomStep(valueForSize) {
-  const [[, smallestSize], ...largerSizes] = CAMERA_MARKER_SIZES;
+  return sizeStep(['zoom'], CAMERA_MARKER_SIZES, valueForSize);
+}
+
+// a step expression over [minimum input, size] pairs, mapping each size to a value
+function sizeStep(input, sizes, valueForSize) {
+  const [[, smallestSize], ...largerSizes] = sizes;
 
   return [
     'step',
-    ['zoom'],
+    input,
     valueForSize(smallestSize),
-    ...largerSizes.flatMap(([zoom, size]) => [zoom, valueForSize(size)]),
+    ...largerSizes.flatMap(([minimum, size]) => [minimum, valueForSize(size)]),
   ];
 }
 
@@ -2117,14 +2706,10 @@ async function addCameraLayers(map) {
     ])
   );
 
-  for (const {
-    cameraLayerId,
-    iconId,
-    iconUrl,
-    privateIconId,
-    privateIconUrl,
-    sharedSiteIconOffset = [0, 0],
-  } of CAMERA_PROVIDERS) {
+  const glowFadeMs = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : CAMERA_GLOW_FADE_MS;
+
+  for (const provider of CAMERA_PROVIDERS) {
+    const { cameraLayerId, color, sharedSiteIconOffset = [0, 0] } = provider;
     addGeoJSONSource(map, cameraLayerId);
     map.addLayer({
       id: cameraLayerId,
@@ -2133,11 +2718,7 @@ async function addCameraLayers(map) {
       filter: nearMarkerFilter(),
       layout: {
         // zoomed out, cameras shrink so dense areas stay readable
-        ...markerLayout(cameraZoomStep((size) =>
-          privateIconId
-            ? ['case', ['==', ['get', 'outsideApi'], true], sizedIconId(privateIconId, size), sizedIconId(iconId, size)]
-            : sizedIconId(iconId, size)
-        )),
+        ...markerLayout(cameraIconImage(provider)),
         // shared-site offsets are set for the full-size marker, so they shrink with it
         'icon-offset': cameraZoomStep((size) => [
           'case',
@@ -2148,17 +2729,47 @@ async function addCameraLayers(map) {
       },
     });
 
+    // a hovered camera row glows its marker; every glow sits under the first provider's
+    // cameras, so no glow covers another provider's camera on a shared site
+    const glowId = cameraGlowLayerId(provider);
+    registerCameraGlow(map, glowId, color);
+    map.addLayer({
+      id: glowId,
+      type: 'symbol',
+      source: cameraLayerId,
+      filter: cameraGlowFilter(NO_CAMERA_GLOW),
+      layout: {
+        ...markerLayout(glowId),
+        // one image scales with the marker, and icon-size scales the offset with it, so the
+        // offset is divided back out to land on the marker's own shrunken offset
+        'icon-size': cameraZoomStep(cameraGlowScale),
+        'icon-offset': cameraZoomStep((size) => [
+          'case',
+          ['==', ['get', 'sharesAlertWestSite'], true],
+          ['literal', sharedSiteIconOffset.map((offset) =>
+            Math.round((offset * size) / CAMERA_MARKER_SIZE) / cameraGlowScale(size))],
+          ['literal', [0, 0]],
+        ]),
+      },
+      paint: { 'icon-opacity-transition': { duration: glowFadeMs, delay: 0 } },
+    }, CAMERA_LAYER_IDS[0]);
+
     // hovering names the camera; clicks and taps open details and select its viewshed
     bindLayerInteractions(map, cameraLayerId, {
       hover: {
         kind: 'camera',
         // same marker the camera is drawn with
-        symbol: (feature) => ({
-          iconUrl: privateIconUrl && feature.properties?.outsideApi ? privateIconUrl : iconUrl,
-        }),
+        symbol: (feature) => ({ iconUrl: providerMarkerUrl(provider, feature.properties) }),
       },
       click: (clickedMap, event) => {
-        const feature = event.features?.[0];
+        // markers from different providers can overlap, and each provider's layer gets the same
+        // click, so only the first handler acts, on the marker drawn on top
+        if (event.originalEvent) {
+          if (handledCameraClicks.has(event.originalEvent)) return;
+          handledCameraClicks.add(event.originalEvent);
+        }
+        const layers = CAMERA_LAYER_IDS.filter((id) => clickedMap.getLayer(id));
+        const feature = clickedMap.queryRenderedFeatures(event.point, { layers })[0] ?? event.features?.[0];
         if (feature) cameraClicked(cameraOptionId(feature), feature);
       },
       clickWithMouse: true,
@@ -2275,7 +2886,7 @@ function addViewshedLayers(map) {
     });
   }
 
-  // highlights draw above every provider fill so a selection is never covered
+  // the selected viewshed draws above every provider fill so the dimmed ones never cover it
   for (const provider of providers) {
     map.addLayer({
       id: provider.viewshedHighlightLayerId,
@@ -2285,29 +2896,28 @@ function addViewshedLayers(map) {
       slot: VIEWSHED_SLOT,
       filter: viewshedFilter(NO_VIEWSHED_SELECTED),
       paint: {
-        'fill-color': VIEWSHED_HIGHLIGHT_COLOR,
-        'fill-opacity': VIEWSHED_HIGHLIGHT_OPACITY,
+        // applyViewshedSymbology sets the provider's own color
+        'fill-color': VIEWSHED_FILL_COLOR.outdoors,
+        'fill-opacity': SELECTED_VIEWSHED_OPACITY,
       },
     });
   }
 
   // both hooks call back immediately, so the first pass may precede the other's value
-  let basemap = 'outdoors';
-
   onBasemapChange((selected) => {
-    basemap = selected;
-    applyViewshedSymbology(map, basemap);
-    setViewshedSlot(map, basemap);
+    viewshedBasemap = selected;
+    applyViewshedSymbology(map, viewshedBasemap);
+    setViewshedSlot(map, viewshedBasemap);
   });
   onSettingChange(SEPARATE_VIEWSHED_COLORS_SETTING, () => {
-    applyViewshedSymbology(map, basemap);
+    applyViewshedSymbology(map, viewshedBasemap);
     syncViewshedFills(map);
   });
   legendControl.onChange(() => syncViewshedFills(map));
 }
 
 // shared-color providers draw through the combined fill so overlaps do not darken
-// the legend still owns each provider's highlight layer and its checkbox state
+// the legend still owns each provider's selected viewshed layer and its checkbox state
 function syncViewshedFills(map) {
   const visibleProviders = CAMERA_PROVIDERS.filter(({ viewshedLabel, viewshedFillLayerId }) =>
     legendControl.isChecked(viewshedLabel) && map.getLayer(viewshedFillLayerId));
@@ -2321,19 +2931,33 @@ function syncViewshedFills(map) {
   }
 }
 
+// a selected camera fades and greys every viewshed fill, and the layer list samples match
 function applyViewshedSymbology(map, basemap) {
+  const dimmed = Boolean(selectedViewshedId);
+  const fillOpacity = dimmed ? VIEWSHED_DIMMED_OPACITY : VIEWSHED_FILL_OPACITY;
   const shared = viewshedSymbol(null, basemap);
-  legendControl.updateSwatchColor(LEGEND_LAYERS.viewsheds, shared.swatchColor, { image: shared.swatchImage });
+  legendControl.updateSwatchColor(LEGEND_LAYERS.viewsheds, shared.swatchColor, {
+    image: dimmed ? dimmedViewshedImage(shared.swatchImage) : shared.swatchImage,
+  });
   if (map.getLayer(LAYER_IDS.combinedViewshedsFill)) {
-    map.setPaintProperty(LAYER_IDS.combinedViewshedsFill, 'fill-color', shared.swatchColor);
+    map.setPaintProperty(LAYER_IDS.combinedViewshedsFill, 'fill-color',
+      dimmed ? greyedViewshedColor(shared.swatchColor) : shared.swatchColor);
+    map.setPaintProperty(LAYER_IDS.combinedViewshedsFill, 'fill-opacity', fillOpacity);
   }
 
   for (const provider of CAMERA_PROVIDERS) {
     const { swatchColor, swatchImage } = viewshedSymbol(provider, basemap);
     if (map.getLayer(provider.viewshedFillLayerId)) {
-      map.setPaintProperty(provider.viewshedFillLayerId, 'fill-color', swatchColor);
+      map.setPaintProperty(provider.viewshedFillLayerId, 'fill-color',
+        dimmed ? greyedViewshedColor(swatchColor) : swatchColor);
+      map.setPaintProperty(provider.viewshedFillLayerId, 'fill-opacity', fillOpacity);
     }
-    legendControl.updateSwatchColor(provider.viewshedLabel, swatchColor, { image: swatchImage });
+    if (map.getLayer(provider.viewshedHighlightLayerId)) {
+      map.setPaintProperty(provider.viewshedHighlightLayerId, 'fill-color', swatchColor);
+    }
+    legendControl.updateSwatchColor(provider.viewshedLabel, swatchColor, {
+      image: dimmed ? dimmedViewshedImage(swatchImage) : swatchImage,
+    });
   }
 }
 
@@ -2342,15 +2966,16 @@ function applyViewshedSymbology(map, basemap) {
 function underLabelLayerIds() {
   return [
     LAYER_IDS.burnProbability,
-    LAYER_IDS.blmLands,
+    LAYER_IDS.doiLandsFill,
     LAYER_IDS.nationalForestsFill,
     LAYER_IDS.nationalForestsLine,
+    LAYER_IDS.stateLandsFill,
+    LAYER_IDS.stateLandsLine,
     LAYER_IDS.transmissionLines,
     LAYER_IDS.transmissionLinesHit,
     ...DIVISION_TYPES.map(({ fillLayerId }) => fillLayerId),
     LAYER_IDS.combinedViewshedsFill,
-    ...CAMERA_PROVIDERS.flatMap(({ viewshedFillLayerId, viewshedHighlightLayerId }) =>
-      [viewshedFillLayerId, viewshedHighlightLayerId]),
+    ...CAMERA_PROVIDERS.flatMap(viewshedLayerIds),
   ];
 }
 
@@ -2384,9 +3009,10 @@ function basemapColor(colors, basemap) {
 }
 
 function selectCameraViewshed(map, viewshedId, cameraName = '') {
-  highlightedCameraName = viewshedId ? cameraName || 'Camera' : '';
+  selectedCameraName = viewshedId ? cameraName || 'Camera' : '';
+  selectedViewshedId = viewshedId || null;
 
-  // provider viewshed ids are unique, so each highlight layer can share one filter
+  // provider viewshed ids are unique, so each selected viewshed layer can share one filter
   // the sentinel produces an empty match while no camera is selected
   const filter = viewshedFilter(viewshedId || NO_VIEWSHED_SELECTED);
   for (const { viewshedHighlightLayerId } of CAMERA_PROVIDERS) {
@@ -2394,6 +3020,7 @@ function selectCameraViewshed(map, viewshedId, cameraName = '') {
       map.setFilter(viewshedHighlightLayerId, filter);
     }
   }
+  applyViewshedSymbology(map, viewshedBasemap);
 }
 
 function viewshedFilter(viewshedId) {
@@ -2418,25 +3045,263 @@ function selectionLegendItems(selection) {
         visual: { type: 'swatch', style: 'fill', color: SELECTED_MEASURED_FILL_SWATCH },
       });
     }
+    // the thin outlines around it, when any are in view
+    const otherLabel = OTHER_AREA_LABELS[selection.type];
+    if (otherLabel && otherAreasRendered(activeMap, selection)) {
+      items.push({
+        label: otherLabel,
+        visual: { type: 'swatch', style: 'border', color: OTHER_BOUNDARY_SWATCH, lineWidth: 1.5 },
+      });
+    }
+    if (outsideMaskShown(activeMap)) {
+      items.push({
+        label: `Outside ${name}`,
+        visual: { type: 'swatch', style: 'fill', color: OUTSIDE_MASK_SWATCH },
+      });
+    }
   }
 
-  if (highlightedCameraName && highlightedViewshedIsRendered(activeMap)) {
+  const selectedProvider = selectedCameraName && renderedSelectedViewshedProvider(activeMap);
+  if (selectedProvider) {
+    // the selected viewshed keeps its provider's sample, undimmed, like the map draws it
+    const { swatchColor, swatchImage } = viewshedSymbol(selectedProvider, viewshedBasemap);
     items.push({
-      label: `${highlightedCameraName} viewshed`,
-      // a sample viewshed in the highlight color reads better than a flat swatch
-      visual: { type: 'icon', src: 'img/yellow_portland_tower_viewshed.png', outline: VIEWSHED_HIGHLIGHT_COLOR, size: 22 },
+      label: `${selectedCameraName} viewshed`,
+      visual: { type: 'icon', src: swatchImage, outline: swatchColor, size: 22 },
     });
   }
 
   return items;
 }
 
-function highlightedViewshedIsRendered(map) {
-  // an unchecked viewshed row or an off-screen camera leaves nothing to label
-  const layers = CAMERA_PROVIDERS
-    .map(({ viewshedHighlightLayerId }) => viewshedHighlightLayerId)
-    .filter((layerId) => map?.getLayer(layerId));
-  return layers.length > 0 && map.queryRenderedFeatures({ layers }).length > 0;
+// the export's grey-out: a grey sheet over everything but the selected area, with the selected
+// border drawn again on top so it stays sharp
+const OUTSIDE_MASK_IDS = Object.freeze({
+  maskSource: 'export-outside-mask-source',
+  borderSource: 'export-outside-border-source',
+  fill: 'export-outside-mask',
+  casing: 'export-outside-casing',
+  line: 'export-outside-line',
+});
+const OUTSIDE_MASK_COLOR = '#7a7a7a';
+const OUTSIDE_MASK_OPACITY = 0.6;
+// the legend sits on a dark panel, so its swatch shows the grey as it looks over the basemap
+const OUTSIDE_MASK_SWATCH = '#9a9a9a';
+const WORLD_RING = Object.freeze([[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]]);
+// with terrain on, markers and labels draw after every fill, so the grey can't cover them; the
+// ones outside fade to this share of their opacity instead
+const OUTSIDE_SYMBOL_OPACITY = 0.35;
+const SYMBOL_OPACITY_PROPERTIES = Object.freeze({
+  symbol: ['icon-opacity', 'text-opacity'],
+  circle: ['circle-opacity', 'circle-stroke-opacity'],
+});
+
+// the grey-out being shown, refreshed when a basemap change brings in its own labels
+let shownOutsideMask = null;
+let outsideMaskFollowsBasemap = false;
+
+// the grey-out switch for an area selection, or null when the selection has no area
+function outsideMaskControl(map, selection) {
+  const division = selection?.kind === 'polygon' && divisionType(selection.type);
+  if (!map || !division) return null;
+  if (!outsideMaskFollowsBasemap) {
+    outsideMaskFollowsBasemap = true;
+    onBasemapChange(() => shownOutsideMask?.refade());
+  }
+  let shown = false;
+  let drawnLevel = null;
+  let request = 0;
+  let fadedArea = null;
+  // each faded marker and label property's own value, put back on hide
+  let fadedSymbols = [];
+
+  const draw = async () => {
+    const level = divisionLevelAt(map.getZoom());
+    if (level === drawnLevel) return;
+    const current = ++request;
+    const { border, area } = await selectedAreaShapes(division, selection, level);
+    if (!shown || current !== request) return;
+    drawnLevel = level;
+    drawOutsideMask(map, border, area);
+    fadedArea = area;
+    refade();
+  };
+  // a layer the new basemap replaced no longer holds the fade, so it keeps the value it came with
+  const restoreSymbols = () => {
+    for (const { layerId, property, value, fade } of fadedSymbols) {
+      if (!map.getLayer(layerId)) continue;
+      if (JSON.stringify(map.getPaintProperty(layerId, property)) !== JSON.stringify(fade)) continue;
+      map.setPaintProperty(layerId, property, value);
+    }
+    fadedSymbols = [];
+  };
+  const refade = () => {
+    if (!shown || !fadedArea) return;
+    restoreSymbols();
+    for (const id of [OUTSIDE_MASK_IDS.fill, OUTSIDE_MASK_IDS.casing, OUTSIDE_MASK_IDS.line]) {
+      if (map.getLayer(id)) map.moveLayer(id);
+    }
+    fadedSymbols = fadeSymbolsOutside(map, fadedArea);
+  };
+  const redraw = () => { draw(); };
+
+  const control = {
+    refade,
+    async show() {
+      if (shown) return;
+      shown = true;
+      shownOutsideMask = control;
+      drawnLevel = null;
+      map.on('zoomend', redraw);
+      await draw();
+    },
+    hide() {
+      if (!shown) return;
+      shown = false;
+      if (shownOutsideMask === control) shownOutsideMask = null;
+      request += 1;
+      map.off('zoomend', redraw);
+      restoreSymbols();
+      for (const id of [OUTSIDE_MASK_IDS.fill, OUTSIDE_MASK_IDS.casing, OUTSIDE_MASK_IDS.line]) {
+        setLayerVisible(map, id, false);
+      }
+    },
+  };
+  return control;
+}
+
+// the selected area's shapes at the level the map draws at this zoom: the border, like the
+// selected outline, draws each area (an outlined type its whole-area outline), while the grey
+// is cut around a combined option's own merged shape, as members that share an edge can't each
+// be cut out of it cleanly
+async function selectedAreaShapes(division, selection, level) {
+  const { divisionId, memberDivisionIds } = selection.properties ?? {};
+  const ids = new Set(memberDivisionIds ?? [divisionId]);
+  const shapes = await loadDivisionLevel(division, level).catch(() => loadDivisionData(division));
+  const outlines = division.outlineUrl ? await loadDivisionOutlines(division) : null;
+  const border = ((outlines ?? shapes)?.features ?? [])
+    .filter((feature) => !isCombinedDivision(feature) && ids.has(feature.properties?.divisionId));
+  const merged = memberDivisionIds && !outlines && shapes?.features
+    .find((feature) => feature.properties?.divisionId === divisionId);
+  return { border, area: merged ? [merged] : border };
+}
+
+function drawOutsideMask(map, features, area) {
+  const mask = { type: 'Feature', properties: {}, geometry: outsideGeometry(area) };
+  const border = { type: 'FeatureCollection', features };
+  for (const [id, data] of [[OUTSIDE_MASK_IDS.maskSource, mask], [OUTSIDE_MASK_IDS.borderSource, border]]) {
+    if (map.getSource(id)) map.getSource(id).setData(data);
+    else map.addSource(id, { type: 'geojson', data });
+  }
+  if (!map.getLayer(OUTSIDE_MASK_IDS.fill)) {
+    map.addLayer({
+      id: OUTSIDE_MASK_IDS.fill,
+      type: 'fill',
+      source: OUTSIDE_MASK_IDS.maskSource,
+      paint: {
+        'fill-color': OUTSIDE_MASK_COLOR,
+        'fill-opacity': OUTSIDE_MASK_OPACITY,
+        'fill-emissive-strength': 1,
+      },
+    });
+    map.addLayer({
+      id: OUTSIDE_MASK_IDS.casing,
+      type: 'line',
+      source: OUTSIDE_MASK_IDS.borderSource,
+      layout: { 'line-join': 'round' },
+      paint: {
+        'line-color': SELECTION_CASING_COLOR,
+        'line-opacity': SELECTION_CASING_OPACITY,
+        'line-width': byZoom([[5, 3.8], [9, 5.0], [13, 6.3]]),
+      },
+    });
+    map.addLayer({
+      id: OUTSIDE_MASK_IDS.line,
+      type: 'line',
+      source: OUTSIDE_MASK_IDS.borderSource,
+      paint: {
+        'line-color': SELECTED_BOUNDARY_COLOR,
+        'line-width': byZoom([[5, 1.8], [9, 2.6], [13, 3.5]]),
+        'line-emissive-strength': 1,
+      },
+    });
+  }
+  // layers added since sit above, so the mask moves back to the top
+  for (const id of [OUTSIDE_MASK_IDS.fill, OUTSIDE_MASK_IDS.casing, OUTSIDE_MASK_IDS.line]) {
+    map.moveLayer(id);
+    setLayerVisible(map, id, true);
+  }
+}
+
+// fades each marker and label outside the areas, returning the values it replaced; a value that
+// already changes with zoom can't take the fade, as zoom has to stay at its top
+function fadeSymbolsOutside(map, features) {
+  const area = { type: 'MultiPolygon', coordinates: areaPolygons(features) };
+  const faded = [];
+  for (const { id, type } of map.getStyle().layers) {
+    for (const property of SYMBOL_OPACITY_PROPERTIES[type] ?? []) {
+      const value = map.getPaintProperty(id, property);
+      if (value !== undefined && typeof value !== 'number') continue;
+      const opacity = value ?? 1;
+      const fade = ['case', ['within', area], opacity, opacity * OUTSIDE_SYMBOL_OPACITY];
+      map.setPaintProperty(id, property, fade);
+      faded.push({ layerId: id, property, value, fade });
+    }
+  }
+  return faded;
+}
+
+function areaPolygons(features) {
+  return features.flatMap(({ geometry }) =>
+    geometry?.type === 'MultiPolygon' ? geometry.coordinates
+      : geometry?.type === 'Polygon' ? [geometry.coordinates] : []);
+}
+
+// the world with the selected areas cut out; a hole inside an area is outside it, so it is grey too
+function outsideGeometry(features) {
+  const polygons = areaPolygons(features);
+  const worldWinding = Math.sign(ringArea(WORLD_RING));
+  const wound = (ring, sign) => (Math.sign(ringArea(ring)) === sign ? ring : [...ring].reverse());
+  return {
+    type: 'MultiPolygon',
+    coordinates: [
+      [WORLD_RING, ...polygons.map(([outer]) => wound(outer, -worldWinding))],
+      ...polygons.flatMap(([, ...holes]) => holes.map((hole) => [wound(hole, worldWinding)])),
+    ],
+  };
+}
+
+function ringArea(ring) {
+  let area = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    area += (ring[j][0] - ring[i][0]) * (ring[j][1] + ring[i][1]);
+  }
+  return area / 2;
+}
+
+function outsideMaskShown(map) {
+  return Boolean(map?.getLayer(OUTSIDE_MASK_IDS.fill))
+    && map.getLayoutProperty(OUTSIDE_MASK_IDS.fill, 'visibility') !== 'none';
+}
+
+// true when the export view shows an unselected outline of the selection's type; a list-only type
+// like Federal land draws none, and an "All" option highlights every member
+function otherAreasRendered(map, selection) {
+  const division = divisionType(selection.type);
+  if (!map || !division?.layerId || !map.getLayer(division.layerId)) return false;
+  if (map.getLayoutProperty(division.layerId, 'visibility') === 'none') return false;
+
+  const { divisionId, memberDivisionIds, partOfDivisionId } = selection.properties ?? {};
+  const selected = new Set([divisionId, partOfDivisionId, ...(memberDivisionIds ?? [])]);
+  return map.queryRenderedFeatures({ layers: [division.layerId] })
+    .some((feature) => !selected.has(feature.properties?.divisionId));
+}
+
+// an unchecked viewshed row or an off-screen camera leaves nothing to label
+function renderedSelectedViewshedProvider(map) {
+  return CAMERA_PROVIDERS.find(({ viewshedHighlightLayerId }) =>
+    map?.getLayer(viewshedHighlightLayerId) &&
+    map.queryRenderedFeatures({ layers: [viewshedHighlightLayerId] }).length > 0);
 }
 
 async function addFireLayer(map) {
@@ -2464,18 +3329,12 @@ async function addFireLayer(map) {
  * swapping images keeps each size pixel aligned
  */
 function fireIconExpression() {
-  const [[, smallestSize], ...largerSizes] = FIRE_MARKER_SIZES;
-
-  return [
-    'step',
+  return sizeStep(
     // missing or nonpositive acreage uses the smallest marker
     ['max', ['coalesce', ['to-number', ['get', 'acres']], 0], 0],
-    sizedIconId(FIRE_ICON_ID, smallestSize),
-    ...largerSizes.flatMap(([acres, size]) => [
-      acres,
-      sizedIconId(FIRE_ICON_ID, size),
-    ]),
-  ];
+    FIRE_MARKER_SIZES,
+    (size) => sizedIconId(FIRE_ICON_ID, size),
+  );
 }
 
 function addPerimeterLayers(map) {
@@ -2487,8 +3346,8 @@ function addPerimeterLayers(map) {
     type: 'fill',
     source: LAYER_IDS.perimetersSource,
     paint: {
-      'fill-color': '#d64545',
-      'fill-opacity': 0.28,
+      'fill-color': CURRENT_FIRE_PERIMETER_STYLE.fillColor,
+      'fill-opacity': CURRENT_FIRE_PERIMETER_STYLE.fillOpacity,
     },
   });
 
@@ -2497,7 +3356,7 @@ function addPerimeterLayers(map) {
     type: 'line',
     source: LAYER_IDS.perimetersSource,
     paint: {
-      'line-color': '#b42318',
+      'line-color': CURRENT_FIRE_PERIMETER_STYLE.lineColor,
       'line-width': 2,
     },
   });
@@ -2505,93 +3364,85 @@ function addPerimeterLayers(map) {
   bindLayerInteractions(map, LAYER_IDS.perimetersFill, featureInfo('fire', LAYER_SYMBOLS.fires));
 }
 
-// each fire history type draws earlier years, the year being left, and the timeline's year
-// in their own layers, so one year can fade out as the next fades in over the earlier ones
+// each fire history type draws the years outside the timeline's range under the years inside it
 function addFireHistoryLayers(map) {
-  const year = fireHistoryTimeline.current();
+  const range = fireHistoryTimeline.range();
   const hidden = { visibility: 'none' };
 
   addGeoJSONSource(map, LAYER_IDS.fireHistoryPerimetersSource);
   map.addLayer({
-    id: LAYER_IDS.fireHistoryPerimetersEarlierFill,
+    id: LAYER_IDS.fireHistoryPerimetersOutsideFill,
     type: 'fill',
     source: LAYER_IDS.fireHistoryPerimetersSource,
     layout: hidden,
     filter: NO_FIRE_YEAR,
     paint: {
-      'fill-color': FIRE_HISTORY_EARLIER_COLOR,
-      'fill-opacity': FIRE_HISTORY_EARLIER_FILL_OPACITY,
-      'fill-outline-color': FIRE_HISTORY_EARLIER_COLOR,
+      'fill-color': FIRE_HISTORY_OUTSIDE_COLOR,
+      'fill-opacity': FIRE_HISTORY_OUTSIDE_FILL_OPACITY,
+      'fill-outline-color': FIRE_HISTORY_OUTSIDE_COLOR,
     },
   });
-  for (const [fillId, lineId] of [
-    [LAYER_IDS.fireHistoryPerimetersOutgoingFill, LAYER_IDS.fireHistoryPerimetersOutgoingLine],
-    [LAYER_IDS.fireHistoryPerimetersFill, LAYER_IDS.fireHistoryPerimetersLine],
-  ]) {
-    map.addLayer({
-      id: fillId,
-      type: 'fill',
-      source: LAYER_IDS.fireHistoryPerimetersSource,
-      layout: hidden,
-      filter: NO_FIRE_YEAR,
-      paint: {
-        'fill-color': FIRE_HISTORY_COLOR,
-        'fill-opacity': FIRE_HISTORY_FILL_OPACITY,
-      },
-    });
-    map.addLayer({
-      id: lineId,
-      type: 'line',
-      source: LAYER_IDS.fireHistoryPerimetersSource,
-      layout: hidden,
-      filter: NO_FIRE_YEAR,
-      paint: {
-        'line-color': FIRE_HISTORY_COLOR,
-        'line-width': 1.25,
-      },
-    });
-  }
+  map.addLayer({
+    id: LAYER_IDS.fireHistoryPerimetersFill,
+    type: 'fill',
+    source: LAYER_IDS.fireHistoryPerimetersSource,
+    layout: hidden,
+    filter: NO_FIRE_YEAR,
+    paint: {
+      'fill-color': FIRE_HISTORY_COLOR,
+      'fill-opacity': FIRE_HISTORY_FILL_OPACITY,
+    },
+  });
+  map.addLayer({
+    id: LAYER_IDS.fireHistoryPerimetersLine,
+    type: 'line',
+    source: LAYER_IDS.fireHistoryPerimetersSource,
+    layout: hidden,
+    filter: NO_FIRE_YEAR,
+    paint: {
+      'line-color': FIRE_HISTORY_COLOR,
+      'line-width': 1.25,
+    },
+  });
 
   addGeoJSONSource(map, LAYER_IDS.fireHistoryIgnitionsSource);
   map.addLayer({
-    id: LAYER_IDS.fireHistoryIgnitionsEarlier,
+    id: LAYER_IDS.fireHistoryIgnitionsOutside,
     type: 'circle',
     source: LAYER_IDS.fireHistoryIgnitionsSource,
     layout: hidden,
     filter: NO_FIRE_YEAR,
     paint: {
-      'circle-color': FIRE_HISTORY_EARLIER_COLOR,
-      'circle-opacity': FIRE_HISTORY_EARLIER_IGNITION_OPACITY,
+      'circle-color': FIRE_HISTORY_OUTSIDE_COLOR,
+      'circle-opacity': FIRE_HISTORY_OUTSIDE_IGNITION_OPACITY,
       'circle-radius': FIRE_HISTORY_IGNITION_RADIUS,
     },
   });
-  for (const layerId of [LAYER_IDS.fireHistoryIgnitionsOutgoing, LAYER_IDS.fireHistoryIgnitions]) {
-    map.addLayer({
-      id: layerId,
-      type: 'circle',
-      source: LAYER_IDS.fireHistoryIgnitionsSource,
-      layout: hidden,
-      filter: NO_FIRE_YEAR,
-      paint: {
-        'circle-color': FIRE_HISTORY_COLOR,
-        'circle-radius': FIRE_HISTORY_IGNITION_RADIUS,
-        'circle-stroke-color': '#fff',
-        'circle-stroke-width': 0.75,
-      },
-    });
-  }
+  map.addLayer({
+    id: LAYER_IDS.fireHistoryIgnitions,
+    type: 'circle',
+    source: LAYER_IDS.fireHistoryIgnitionsSource,
+    layout: hidden,
+    filter: NO_FIRE_YEAR,
+    paint: {
+      'circle-color': FIRE_HISTORY_COLOR,
+      'circle-radius': FIRE_HISTORY_IGNITION_RADIUS,
+      'circle-stroke-color': '#fff',
+      'circle-stroke-width': 0.75,
+    },
+  });
 
-  if (year !== null) applyFireHistoryYear(map, year);
+  if (range) applyFireHistoryRange(map, range);
 
-  for (const layerId of [LAYER_IDS.fireHistoryIgnitions, LAYER_IDS.fireHistoryIgnitionsEarlier]) {
+  const ignitionLayers = [LAYER_IDS.fireHistoryIgnitions, LAYER_IDS.fireHistoryIgnitionsOutside];
+  for (const layerId of ignitionLayers) {
     bindLayerInteractions(map, layerId, featureInfo('fireHistory', LAYER_SYMBOLS.fireHistoryIgnitions));
   }
-  for (const layerId of [LAYER_IDS.fireHistoryPerimetersFill, LAYER_IDS.fireHistoryPerimetersEarlierFill]) {
+  for (const layerId of [LAYER_IDS.fireHistoryPerimetersFill, LAYER_IDS.fireHistoryPerimetersOutsideFill]) {
     bindLayerInteractions(map, layerId, {
       ...featureInfo('fireHistory', LAYER_SYMBOLS.fireHistoryPerimeters),
       click: (clickedMap, event) => {
         // an ignition point sitting on its own burn scar keeps the tap
-        const ignitionLayers = [LAYER_IDS.fireHistoryIgnitions, LAYER_IDS.fireHistoryIgnitionsEarlier];
         if (hasInteractiveFeatureAtPoint(clickedMap, event.point, ignitionLayers)) return;
         showFeaturePopup(clickedMap, event, 'fireHistory', LAYER_SYMBOLS.fireHistoryPerimeters);
       },
@@ -2599,74 +3450,45 @@ function addFireHistoryLayers(map) {
   }
 }
 
-// shows the timeline's year, and every year before it in the earlier rows
-function applyFireHistoryYear(map, year) {
-  const previousYear = shownFireHistoryYear;
-  shownFireHistoryYear = year;
-
-  const yearFilter = ['==', ['get', 'year'], year];
-  const earlierFilter = ['<', ['get', 'year'], year];
-  for (const layerId of FIRE_HISTORY_YEAR_LAYER_IDS) map.setFilter(layerId, yearFilter);
-  map.setFilter(LAYER_IDS.fireHistoryPerimetersEarlierFill, earlierFilter);
-  map.setFilter(LAYER_IDS.fireHistoryIgnitionsEarlier, earlierFilter);
-
-  if (previousYear === null || previousYear === year) return;
-
-  // the year being left fades out on top; with the earlier rows on it settles
-  // into their muted style underneath, otherwise it disappears
-  const outgoingFilter = ['==', ['get', 'year'], previousYear];
-  for (const layerId of FIRE_HISTORY_OUTGOING_LAYER_IDS) map.setFilter(layerId, outgoingFilter);
-  crossfadeFireHistoryYears(map);
-}
-
-// paint transitions only run between constant values, so both years jump to their
-// starting opacity for one frame and then ease past each other
-function crossfadeFireHistoryYears(map) {
-  const duration = motionDuration(FIRE_HISTORY_FADE_MS);
-  const fades = [
-    ['fill-opacity', FIRE_HISTORY_FILL_OPACITY, LAYER_IDS.fireHistoryPerimetersFill, LAYER_IDS.fireHistoryPerimetersOutgoingFill],
-    ['line-opacity', 1, LAYER_IDS.fireHistoryPerimetersLine, LAYER_IDS.fireHistoryPerimetersOutgoingLine],
-    ['circle-opacity', 1, LAYER_IDS.fireHistoryIgnitions, LAYER_IDS.fireHistoryIgnitionsOutgoing],
-    ['circle-stroke-opacity', 1, LAYER_IDS.fireHistoryIgnitions, LAYER_IDS.fireHistoryIgnitionsOutgoing],
-  ];
-  const setOpacity = (layerId, property, opacity, transition) => {
-    map.setPaintProperty(layerId, `${property}-transition`, { duration: transition, delay: 0 });
-    map.setPaintProperty(layerId, property, opacity);
-  };
-
-  for (const [property, opacity, incomingId, outgoingId] of fades) {
-    setOpacity(incomingId, property, duration ? 0 : opacity, 0);
-    setOpacity(outgoingId, property, duration ? opacity : 0, 0);
+// shows the timeline's years in red, and every other year in the outside rows
+function applyFireHistoryRange(map, { start, end }) {
+  const year = ['get', 'year'];
+  const insideFilter = ['all', ['>=', year, start], ['<=', year, end]];
+  const outsideFilter = ['any', ['<', year, start], ['>', year, end]];
+  for (const layerId of [...FIRE_HISTORY_PERIMETER_LAYER_IDS, ...FIRE_HISTORY_IGNITION_LAYER_IDS]) {
+    map.setFilter(layerId, insideFilter);
   }
-  if (!duration) return;
-
-  map.once('render', () => {
-    for (const [property, opacity, incomingId, outgoingId] of fades) {
-      setOpacity(incomingId, property, opacity, duration);
-      setOpacity(outgoingId, property, 0, duration);
-    }
-  });
+  for (const { outsideLayerId } of FIRE_HISTORY_ROWS) map.setFilter(outsideLayerId, outsideFilter);
 }
 
-// the timeline follows the fire history rows rather than having a switch of its own
+// the timeline follows the fire history rows rather than having a switch of its own;
+// each row's years outside the range show with it while the timeline's checkbox is on
 function syncFireHistoryTimeline() {
-  fireHistoryTimeline.setVisible(FIRE_HISTORY_LABELS.some((label) => legendControl.isChecked(label)));
+  const showOutside = fireHistoryTimeline.showsOutside();
+  fireHistoryTimeline.setVisible(FIRE_HISTORY_ROWS.some(({ label }) => legendControl.isChecked(label)));
+  for (const { label, outsideLayerId, outsideSwatch } of FIRE_HISTORY_ROWS) {
+    if (activeMap) setLayerVisible(activeMap, outsideLayerId, showOutside && legendControl.isChecked(label));
+    legendControl.setSwatchSplit(label, showOutside ? outsideSwatch : null);
+  }
 }
 
-// an exported map has no slider, so its legend names the years each row shows
-function labelFireHistoryExport(year) {
-  const firstYear = fireHistoryTimeline.firstYear();
-  let earlierYears = `before ${year}`;
-  if (year - 1 === firstYear) earlierYears = String(firstYear);
-  else if (year - 1 > firstYear) earlierYears = `${firstYear}–${year - 1}`;
+// the rows name their years in Layers; an exported map has no slider,
+// so its legend also names the grey years while they show
+function labelFireHistoryRows({ start, end }) {
+  const { first, last } = fireHistoryTimeline.years();
+  const span = (from, to) => (from === to ? String(from) : `${from}–${to}`);
+  const selectedYears = span(start, end);
+  const outsideYears = [
+    start > first ? span(first, start - 1) : null,
+    end < last ? span(end + 1, last) : null,
+  ].filter(Boolean).join(', ');
 
-  for (const [label, years] of [
-    [LEGEND_LAYERS.fireHistoryPerimeters, year],
-    [LEGEND_LAYERS.fireHistoryIgnitions, year],
-    [LEGEND_LAYERS.fireHistoryEarlierPerimeters, earlierYears],
-    [LEGEND_LAYERS.fireHistoryEarlierIgnitions, earlierYears],
-  ]) {
-    legendControl.setExportLabel(label, `${label} (${years})`);
+  const exportYears = fireHistoryTimeline.showsOutside() && outsideYears
+    ? `${selectedYears}; grey: ${outsideYears}`
+    : selectedYears;
+  for (const { label } of FIRE_HISTORY_ROWS) {
+    legendControl.setDisplayLabel(label, `${label} (${selectedYears})`);
+    legendControl.setExportLabel(label, `${label} (${exportYears})`);
   }
 }
 
@@ -2862,18 +3684,29 @@ function legendItems() {
       label: LEGEND_LAYERS.nationalForests,
       swatchColor: NATIONAL_FOREST_COLOR,
       visible: false,
-      infoText: 'Surface ownership parcels from the U.S. Forest Service',
+      infoText: 'Ownership parcels from the U.S. Forest Service',
       layerIds: [
         LAYER_IDS.nationalForestsFill,
         LAYER_IDS.nationalForestsLine,
       ],
     },
     {
-      label: LEGEND_LAYERS.blmLands,
-      swatchColor: BLM_LAND_COLOR,
+      label: LEGEND_LAYERS.doiLands,
+      swatchColor: DOI_LAND_COLOR,
       swatchBorder: false,
       visible: false,
-      layerIds: [LAYER_IDS.blmLands],
+      infoText: 'Bureau of Land Management, U.S. Fish and Wildlife Service, and National Park Service land from PAD-US federal fee ownership, the land DOI coverage is measured on',
+      layerIds: [LAYER_IDS.doiLandsFill],
+    },
+    {
+      label: LEGEND_LAYERS.stateLands,
+      swatchColor: STATE_LAND_COLOR,
+      visible: false,
+      infoText: 'State-owned parcels in Oregon and Washington from PAD-US 4.1 fee ownership',
+      layerIds: [
+        LAYER_IDS.stateLandsFill,
+        LAYER_IDS.stateLandsLine,
+      ],
     },
     {
       label: LEGEND_LAYERS.burnProbability,
@@ -2881,7 +3714,7 @@ function legendItems() {
       swatchBorder: false,
       swatchClass: 'legend-swatch--burn-probability',
       visible: false,
-      infoText: `Annual burn probability from the 2023 Pacific Northwest QWRA. Values below ${BURN_PROBABILITY_MIN} are hidden.`,
+      infoText: `Annual burn probability from the 2025 Pacific Northwest QWRA. Values below ${BURN_PROBABILITY_MIN} are hidden.`,
       layerIds: [LAYER_IDS.burnProbability],
     },
     {
@@ -2907,13 +3740,8 @@ function legendItems() {
       swatchClass: 'legend-swatch--hidden',
       swatchColor: FIRE_HISTORY_COLOR,
       visible: false,
-      infoText: `Wildfires of 100 acres or more in Oregon and Washington since 2016, from the NIFC Interagency Fire Perimeter History and WFIGS services. Turning a layer on opens a timeline over the map to step through the years.`,
-      layerIds: [
-        ...FIRE_HISTORY_PERIMETER_LAYER_IDS,
-        ...FIRE_HISTORY_IGNITION_LAYER_IDS,
-        LAYER_IDS.fireHistoryPerimetersEarlierFill,
-        LAYER_IDS.fireHistoryIgnitionsEarlier,
-      ],
+      infoText: `Wildfires of 100 acres or more in Oregon and Washington since 2016, from the NIFC Interagency Fire Perimeter History and WFIGS services. Turning on either layer displays an interactive timeline for filtering fires by year.`,
+      layerIds: [...FIRE_HISTORY_PERIMETER_LAYER_IDS, ...FIRE_HISTORY_IGNITION_LAYER_IDS],
       children: [
         {
           label: LEGEND_LAYERS.fireHistoryPerimeters,
@@ -2926,20 +3754,6 @@ function legendItems() {
           ...LAYER_SYMBOLS.fireHistoryIgnitions,
           visible: false,
           layerIds: FIRE_HISTORY_IGNITION_LAYER_IDS,
-        },
-        {
-          label: LEGEND_LAYERS.fireHistoryEarlierPerimeters,
-          ...LAYER_SYMBOLS.fireHistoryEarlierPerimeters,
-          visible: false,
-          infoText: 'Shows the perimeters before the current year in a faded brown',
-          layerIds: [LAYER_IDS.fireHistoryPerimetersEarlierFill],
-        },
-        {
-          label: LEGEND_LAYERS.fireHistoryEarlierIgnitions,
-          ...LAYER_SYMBOLS.fireHistoryEarlierIgnitions,
-          visible: false,
-          infoText: 'Shows the ignitions before the current year in a faded brown',
-          layerIds: [LAYER_IDS.fireHistoryIgnitionsEarlier],
         },
       ],
     },
@@ -2955,6 +3769,10 @@ function legendItems() {
 
 function viewshedLayerIds({ viewshedFillLayerId, viewshedHighlightLayerId }) {
   return [viewshedFillLayerId, viewshedHighlightLayerId];
+}
+
+function viewshedCountInfo(count, operator) {
+  return `Includes ${count} camera viewsheds from ${operator}, capped at a 12mi maximum radius`;
 }
 
 function viewshedEntries(manifest) {

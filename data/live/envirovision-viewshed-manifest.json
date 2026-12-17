@@ -1,7 +1,7 @@
 {
   "schema_version": 3,
-  "generated_utc": "2026-10-27T21:48:53+00:00",
-  "config_hash": "1fc319aaf4acf161f84b3f6c5c31c3614d1ef1b830b541849cb2953bc3242bc6",
+  "generated_utc": "2026-12-02T22:30:27+00:00",
+  "config_hash": "3ee3ebfe8a75bf512e999c099f8aeeecb5de618f429facdd9308d2d2d0773c3c",
   "web_processing": {
     "resolution_m": 50.0,
     "simplify_tolerance_m": 25.0,

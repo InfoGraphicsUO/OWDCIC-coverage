@@ -42,18 +42,16 @@ else:
     # trusted generated viewsheds can exceed GDAL 3.12's single-object limit
     gdal.SetConfigOption("OGR_GEOJSON_MAX_OBJ_SIZE", "0")
 
-from camera_providers import PROVIDERS, output_dir, sites_path
-from qgis_runtime import default_qgis_root, find_tippecanoe, qgis_runtime
+from camera_providers import EXACT_PACKAGE, PROVIDERS, ROOT as PROJECT_ROOT, WEB_PACKAGE, output_dir, sites_path, slugify
+from qgis_runtime import default_jobs, default_qgis_root, find_tippecanoe, qgis_runtime
 
 # paths to default files and directories
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_QGIS_ROOT = default_qgis_root()
 DEFAULT_SITES = sites_path("alertwest")
 DEFAULT_DEMS = PROJECT_ROOT / "data/source/dems"
 DEFAULT_OUTPUT = output_dir("alertwest")
 # every provider's output folder, for the combined coverage tileset
 PROVIDER_OUTPUTS = {provider: output_dir(provider) for provider in PROVIDERS}
-WEB_PACKAGE = "mapbox/camera_viewsheds_web_epsg5070.gpkg"
 DEFAULT_COMBINED_OUTPUT = PROJECT_ROOT / "outputs/gdal_viewsheds_combined/mapbox"
 COMBINED_PRODUCT_NAME = "combined-camera-viewshed-coverage"
 DEFAULT_CLIP_BOUNDARY = PROJECT_ROOT / "data/source/pacific-northwest-land-mask.geojson"
@@ -65,7 +63,7 @@ METRICS_BUILDER = PROJECT_ROOT / "scripts/build-selection-metrics.py"
 # the map loads these lighter copies of the divisions the metrics write into
 MAP_DIVISIONS_BUILDER = PROJECT_ROOT / "scripts/data-builders/build-map-divisions.py"
 METRICS_PROGRESS_PREFIX = "@@METRICS@@"
-DEFAULT_JOBS = max(1, min(4, (os.cpu_count() or 2) // 2))
+DEFAULT_JOBS = default_jobs()
 
 PILOT_NAMES = ("Portland Tower",)  # 'pilot' mode processes only one site
 VALIDATION_NAMES = ("Portland Tower", "Quail Prairie Mtn", "Beaty's Butte")
@@ -95,12 +93,13 @@ STAGE_SPANS = {
 }
 # steps that run once every camera is done, in the order they run, with their run time in seconds
 # from the October 26, 2026 Pano run that added one camera (metrics timed as a cached rebuild,
-# combined coverage with its Shapely-written GeoJSON);
+# combined coverage with its Shapely-written GeoJSON, and web coverage less the 138 s its GDAL
+# GeoJSON writes took before they moved to Shapely too);
 # only the ratios matter
 FINISHING_STAGES = {
     "combined_exact": 31,
     "web_polygons": 10,
-    "web_coverage": 203,
+    "web_coverage": 65,
     "mbtiles": 42,
     "combined_coverage": 330,
     "site_data": 1,
@@ -282,6 +281,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--fail-fast", action="store_true")
     parser.add_argument("--json-progress", action="store_true")
+    parser.add_argument(
+        "--plan",
+        action="store_true",
+        help="build nothing and print one JSON line counting the cameras this run would "
+        "build or reuse and the finishing steps it would run",
+    )
     args = parser.parse_args(argv)
 
     for name in ("radius_miles", "cell_size", "web_resolution", "jobs"):
@@ -340,11 +345,6 @@ def check_output_provider(output_dir: Path, name: str) -> None:
             f"{output_dir} already holds another provider's viewsheds ({', '.join(others)}); "
             "choose this provider's own output folder"
         )
-
-
-def slugify(value: str) -> str:
-    slug = "".join(character.lower() if character.isalnum() else "-" for character in value)
-    return "-".join(part for part in slug.split("-") if part)
 
 
 def format_duration(seconds: float) -> str:
@@ -460,6 +460,15 @@ def apply_qgis_environment(qgis_root: Path) -> None:
     os.environ["PATH"] = env["PATH"]
 
 
+def find_dems(dem_dir: Path) -> list[Path]:
+    dem_files = sorted(dem_dir.glob("*.tif"))
+
+    if not dem_files:
+        raise RuntimeError(f"no GeoTIFF DEMs found in {dem_dir}")
+
+    return dem_files
+
+
 def require_gdal() -> None:
     if gdal is None:
         raise RuntimeError(
@@ -565,6 +574,7 @@ def upgrade_legacy_states(
     args: argparse.Namespace,
     dem_files: list[Path],
     config: dict[str, Any],
+    saved: dict[Path, dict[str, Any]] | None = None,
 ) -> int:
     """re-keys states saved when one hash covered the whole sites file
 
@@ -577,8 +587,7 @@ def upgrade_legacy_states(
     legacy_web = payload_hash({"analysis_hash": legacy_analysis, **web_config_payload(args)})
     upgraded = 0
 
-    for path in sorted((output_dir / "state").glob("*.json")):
-        state = read_json(path)
+    for path, state in saved_states(output_dir, saved).items():
         if not state or "site" not in state or state.get("analysis_hash") != legacy_analysis:
             continue
 
@@ -588,7 +597,9 @@ def upgrade_legacy_states(
         if state.get("web_hash") == legacy_web:
             state["web_hash"] = web_hash
 
-        write_json(path, state)
+        if saved is None:
+            write_json(path, state)
+
         upgraded += 1
 
     return upgraded
@@ -599,6 +610,7 @@ def upgrade_mtime_states(
     args: argparse.Namespace,
     dem_files: list[Path],
     config: dict[str, Any],
+    saved: dict[Path, dict[str, Any]] | None = None,
 ) -> int:
     """re-keys states saved when the analysis hash included each DEM's modification time
 
@@ -608,8 +620,7 @@ def upgrade_mtime_states(
     old_web = payload_hash({"analysis_hash": old_analysis, **web_config_payload(args)})
     upgraded = 0
 
-    for path in sorted((output_dir / "state").glob("*.json")):
-        state = read_json(path)
+    for path, state in saved_states(output_dir, saved).items():
         if not state or "site" not in state:
             continue
 
@@ -622,10 +633,34 @@ def upgrade_mtime_states(
         if state.get("web_hash") == old_site_web:
             state["web_hash"] = web_hash
 
-        write_json(path, state)
+        if saved is None:
+            write_json(path, state)
+
         upgraded += 1
 
     return upgraded
+
+
+def legacy_sites_hash(previous_config: dict[str, Any]) -> str | None:
+    """the sites file hash an output folder's states were keyed by before per-camera hashes"""
+    return previous_config.get("sites_sha256") or previous_config.get("legacy_sites_sha256")
+
+
+def upgrade_states(
+    output_dir: Path,
+    args: argparse.Namespace,
+    dem_files: list[Path],
+    config: dict[str, Any],
+    previous_config: dict[str, Any],
+    saved: dict[Path, dict[str, Any]] | None = None,
+) -> tuple[int, int]:
+    """re-keys states saved by earlier versions, returning (legacy, mtime) counts"""
+    legacy_sha256 = legacy_sites_hash(previous_config)
+    legacy = (
+        upgrade_legacy_states(output_dir, legacy_sha256, args, dem_files, config, saved) if legacy_sha256 else 0
+    )
+
+    return legacy, upgrade_mtime_states(output_dir, args, dem_files, config, saved)
 
 
 def read_state(path: Path) -> dict[str, Any] | None:
@@ -653,7 +688,22 @@ def read_state(path: Path) -> dict[str, Any] | None:
     return state
 
 
-def current_states(output_dir: Path, config: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
+def saved_states(
+    output_dir: Path, saved: dict[Path, dict[str, Any]] | None = None
+) -> dict[Path, dict[str, Any] | None]:
+    """every camera state in the output folder by path, unless already read into saved
+
+    A plan re-keys the states it read in memory, so it never writes to the folder.
+    """
+    if saved is not None:
+        return saved
+
+    return {path: read_state(path) for path in sorted((output_dir / "state").glob("*.json"))}
+
+
+def current_states(
+    output_dir: Path, config: dict[str, Any], saved: dict[Path, dict[str, Any]] | None = None
+) -> tuple[list[dict[str, Any]], list[str]]:
     """returns every saved camera state matching the current settings, plus stale camera names
 
     The output folder is the dataset: a run over a few new cameras still builds
@@ -662,8 +712,7 @@ def current_states(output_dir: Path, config: dict[str, Any]) -> tuple[list[dict[
     states: list[dict[str, Any]] = []
     stale: list[str] = []
 
-    for path in sorted((output_dir / "state").glob("*.json")):
-        state = read_state(path)
+    for state in saved_states(output_dir, saved).values():
         if not state or "site" not in state:
             continue
 
@@ -1117,8 +1166,8 @@ def write_features(
     return count
 
 
-def write_coverage_geojson(path: Path, geometry: Any, properties: dict[str, Any]) -> None:
-    """writes one region-wide coverage feature as GeoJSON for tippecanoe
+def write_geojson(path: Path, fields: dict[str, str], rows: Iterable[tuple[Any, dict[str, Any]]]) -> int:
+    """writes MultiPolygon features in EPSG:4326 as RFC 7946 GeoJSON for tippecanoe
 
     GDAL's GeoJSON writer took about 9 minutes on the combined coverage, and in
     RFC 7946 mode its 9-decimal rounding collapsed tiny rings, which it then
@@ -1128,15 +1177,30 @@ def write_coverage_geojson(path: Path, geometry: Any, properties: dict[str, Any]
     """
     import shapely
 
-    shape = shapely.orient_polygons(shapely.from_wkb(bytes(geometry.ExportToWkb())), exterior_cw=False)
-    feature = json.dumps({"type": "Feature", "properties": properties, "geometry": None})
-    head, tail = feature.split('"geometry": null')
+    cast = {"integer": int, "real": float, "string": str}
     path.parent.mkdir(parents=True, exist_ok=True)
+    count = 0
 
     with path.open("w", encoding="utf-8") as stream:
-        stream.write('{"type": "FeatureCollection", "features": [')
-        stream.write(head + '"geometry": ' + shapely.to_geojson(shape) + tail)
-        stream.write("]}\n")
+        stream.write('{"type": "FeatureCollection", "features": [\n')
+
+        for geometry, attributes in rows:
+            shape = shapely.from_wkb(bytes(ogr.ForceToMultiPolygon(geometry).ExportToWkb()))
+            # unset values are left out, as GDAL's writer did
+            properties = {
+                name: cast[kind](attributes[name])
+                for name, kind in fields.items()
+                if attributes.get(name) is not None
+            }
+            feature = json.dumps({"type": "Feature", "properties": properties, "geometry": None})
+            head, tail = feature.split('"geometry": null')
+            geojson = shapely.to_geojson(shapely.orient_polygons(shape, exterior_cw=False))
+            stream.write((",\n" if count else "") + head + '"geometry": ' + geojson + tail)
+            count += 1
+
+        stream.write("\n]}\n")
+
+    return count
 
 
 def validate_vector(path: Path, layer_name: str | None, expected_count: int | None = None) -> int:
@@ -1321,6 +1385,14 @@ def build_viewshed(
     output = dem = None
 
 
+def build_raster(site: Site, paths: dict[str, Path], config: RunConfig, reporter: SiteReporter) -> None:
+    """builds the camera's projected DEM, then its 10 m viewshed raster"""
+    observer = observer_coordinates(site)
+    build_dem(site, observer, paths, config, reporter)
+    reporter.stage("dem", "projected DEM ready")
+    build_viewshed(site, observer, paths, config, reporter)
+
+
 def load_viewshed(path: Path, cell_size_m: float) -> ViewshedRaster:
     """reads a viewshed raster into memory and validates its contents"""
     dataset = gdal.Open(str(path))
@@ -1355,14 +1427,8 @@ def load_viewshed(path: Path, cell_size_m: float) -> ViewshedRaster:
     return ViewshedRaster(visible, geotransform, projection, summary)
 
 
-def build_exact_polygon(
-    site: Site,
-    viewshed: ViewshedRaster,
-    paths: dict[str, Path],
-    config: RunConfig,
-    reporter: SiteReporter,
-) -> None:
-    """dissolves every visible 10 m cell into one EPSG:5070 MultiPolygon"""
+def exact_geometry(site: Site, viewshed: ViewshedRaster, reporter: SiteReporter) -> Any:
+    """dissolves every visible 10 m cell into one EPSG:5070 polygon"""
     geometry = polygonize_visible(
         viewshed.visible,
         viewshed.geotransform,
@@ -1373,14 +1439,25 @@ def build_exact_polygon(
     if geometry.IsEmpty():
         raise RuntimeError(f"exact polygon is empty for {site.name}")
 
-    canonical = spatial_reference(CANONICAL_CRS)
-    geometry.Transform(transformation(spatial_reference(viewshed.projection), canonical))
-    geometry = as_multipolygon(geometry)
+    geometry.Transform(transformation(spatial_reference(viewshed.projection), spatial_reference(CANONICAL_CRS)))
+
+    return geometry
+
+
+def build_exact_polygon(
+    site: Site,
+    viewshed: ViewshedRaster,
+    paths: dict[str, Path],
+    config: RunConfig,
+    reporter: SiteReporter,
+) -> None:
+    """writes the camera's exact polygon as a one-feature GeoPackage"""
+    geometry = as_multipolygon(exact_geometry(site, viewshed, reporter))
     write_features(
         paths["exact"],
         "GPKG",
         SITE_LAYER,
-        canonical,
+        spatial_reference(CANONICAL_CRS),
         SITE_FIELDS,
         [(geometry, site_attributes(site, config))],
     )
@@ -1425,10 +1502,7 @@ def build_shapefile(site: Site, config: RunConfig, reporter: SiteReporter) -> di
                 shutil.rmtree(paths["work"])
 
             paths["work"].mkdir(parents=True)
-            observer = observer_coordinates(site)
-            build_dem(site, observer, paths, config, reporter)
-            reporter.stage("dem", "projected DEM ready")
-            build_viewshed(site, observer, paths, config, reporter)
+            build_raster(site, paths, config, reporter)
             reporter.stage("viewshed", "viewshed validated")
 
         reporter.check_cancel()
@@ -1439,17 +1513,7 @@ def build_shapefile(site: Site, config: RunConfig, reporter: SiteReporter) -> di
             reporter.stage("web_polygon", "web polygon ready")
         else:
             viewshed = load_viewshed(paths["raster"], config.cell_size_m)
-            geometry = polygonize_visible(
-                viewshed.visible,
-                viewshed.geotransform,
-                viewshed.projection,
-                reporter.callback("exact_polygon"),
-            )
-
-            if geometry.IsEmpty():
-                raise RuntimeError(f"exact polygon is empty for {site.name}")
-
-            geometry.Transform(transformation(spatial_reference(viewshed.projection), canonical))
+            geometry = exact_geometry(site, viewshed, reporter)
             reporter.stage("exact_polygon", "exact polygon ready")
 
         features = [(as_multipolygon(geometry), site_attributes(site, config))]
@@ -1654,10 +1718,7 @@ def process_site(site: Site, config: RunConfig, reporter: SiteReporter) -> dict[
         viewshed = load_viewshed(paths["raster"], config.cell_size_m)
         reporter.stage("viewshed", "reused 10 m viewshed")
     else:
-        observer = observer_coordinates(site)
-        build_dem(site, observer, paths, config, reporter)
-        reporter.stage("dem", "projected DEM ready")
-        build_viewshed(site, observer, paths, config, reporter)
+        build_raster(site, paths, config, reporter)
         viewshed = load_viewshed(paths["raster"], config.cell_size_m)
         reporter.stage("viewshed", "viewshed validated")
 
@@ -1832,7 +1893,7 @@ def rebuild_combined_exact(states: list[dict[str, Any]], output_dir: Path, emitt
     if not inputs:
         return None
 
-    combined = output_dir / "camera_viewsheds_exact_epsg5070.gpkg"
+    combined = output_dir / EXACT_PACKAGE
     emitter.finishing_stage("combined_exact", f"combining {len(inputs)} exact polygons")
 
     def features() -> Iterable[tuple[Any, dict[str, Any]]]:
@@ -1881,6 +1942,28 @@ def validate_mbtiles(path: Path) -> None:
         raise RuntimeError(f"unexpected MBTiles zoom metadata: {zooms}")
 
 
+def run_tippecanoe(tippecanoe: Path, mbtiles: Path, layers: dict[str, Path]) -> None:
+    """packages GeoJSON layers into one MBTiles at the map's zoom range"""
+    result = subprocess.run(
+        [
+            str(tippecanoe),
+            "--force",
+            f"--minimum-zoom={MAPBOX_MIN_ZOOM}",
+            f"--maximum-zoom={MAPBOX_MAX_ZOOM}",
+            "--drop-densest-as-needed",
+            f"--output={mbtiles}",
+            *(argument for layer, source in layers.items() for argument in ("-L", f"{layer}:{source}")),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    if result.returncode:
+        tail = "\n".join((result.stdout + result.stderr).strip().splitlines()[-20:])
+        raise RuntimeError(f"tippecanoe failed ({result.returncode})\n{tail}")
+
+
 def rebuild_web_products(
     states: list[dict[str, Any]], output_dir: Path, name: str, emitter: ProgressEmitter
 ) -> dict[str, Any] | None:
@@ -1891,7 +1974,7 @@ def rebuild_web_products(
 
     mapbox_dir = output_dir / "mapbox"
     mapbox_dir.mkdir(parents=True, exist_ok=True)
-    staging = mapbox_dir / "camera_viewsheds_web_epsg5070.gpkg"
+    staging = output_dir / WEB_PACKAGE
     individual_geojson = mapbox_dir / f"{name}.geojson"
     coverage_geojson = mapbox_dir / f"{name}-coverage.geojson"
     mbtiles = mapbox_dir / f"{name}-z5.mbtiles"
@@ -1930,9 +2013,9 @@ def rebuild_web_products(
     )
     validate_vector(staging, COVERAGE_LAYER, 1)
 
-    for layer_name, fields, rows, destination in (
-        (INDIVIDUAL_LAYER, SITE_FIELDS, individual, individual_geojson),
-        (COVERAGE_LAYER, COVERAGE_FIELDS, [(coverage, {"coverage_id": "all"})], coverage_geojson),
+    for fields, rows, destination in (
+        (SITE_FIELDS, individual, individual_geojson),
+        (COVERAGE_FIELDS, [(coverage, {"coverage_id": "all"})], coverage_geojson),
     ):
         projected = []
 
@@ -1941,15 +2024,7 @@ def rebuild_web_products(
             clone.Transform(to_web)
             projected.append((repair_polygon_parts(clone), attributes))
 
-        write_features(
-            destination,
-            "GeoJSON",
-            layer_name,
-            web_srs,
-            fields,
-            projected,
-            ["RFC7946=YES", "COORDINATE_PRECISION=9"],
-        )
+        write_geojson(destination, fields, projected)
         validate_vector(destination, None, len(rows))
 
     packaging: dict[str, Any] = {"status": "skipped_tippecanoe_missing", "mbtiles": None, "error": None}
@@ -1959,28 +2034,7 @@ def rebuild_web_products(
         emitter.finishing_stage("mbtiles", "building multilayer Mapbox MBTiles")
 
         try:
-            result = subprocess.run(
-                [
-                    str(tippecanoe),
-                    "--force",
-                    f"--minimum-zoom={MAPBOX_MIN_ZOOM}",
-                    f"--maximum-zoom={MAPBOX_MAX_ZOOM}",
-                    "--drop-densest-as-needed",
-                    f"--output={mbtiles}",
-                    "-L",
-                    f"{INDIVIDUAL_LAYER}:{individual_geojson}",
-                    "-L",
-                    f"{COVERAGE_LAYER}:{coverage_geojson}",
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-
-            if result.returncode:
-                tail = "\n".join((result.stdout + result.stderr).strip().splitlines()[-20:])
-                raise RuntimeError(f"tippecanoe failed ({result.returncode})\n{tail}")
-
+            run_tippecanoe(tippecanoe, mbtiles, {INDIVIDUAL_LAYER: individual_geojson, COVERAGE_LAYER: coverage_geojson})
             validate_mbtiles(mbtiles)
             packaging.update(status="complete", mbtiles=str(mbtiles))
         except Exception as error:
@@ -2045,7 +2099,7 @@ def build_combined_coverage(providers: list[Path], output_dir: Path, log: Callab
     output_dir.mkdir(parents=True, exist_ok=True)
     geojson = output_dir / f"{COMBINED_PRODUCT_NAME}.geojson"
     mbtiles = output_dir / f"{COMBINED_PRODUCT_NAME}-z5.mbtiles"
-    write_coverage_geojson(geojson, coverage, {"coverage_id": "all"})
+    write_geojson(geojson, COVERAGE_FIELDS, [(coverage, {"coverage_id": "all"})])
     validate_vector(geojson, None, 1)
 
     tippecanoe = find_tippecanoe()
@@ -2054,27 +2108,8 @@ def build_combined_coverage(providers: list[Path], output_dir: Path, log: Callab
 
     safe_unlink(mbtiles)
     log("building combined Mapbox MBTiles")
-    result = subprocess.run(
-        [
-            str(tippecanoe),
-            "--force",
-            f"--minimum-zoom={MAPBOX_MIN_ZOOM}",
-            f"--maximum-zoom={MAPBOX_MAX_ZOOM}",
-            "--drop-densest-as-needed",
-            f"--output={mbtiles}",
-            # same layer name as the provider tilesets so the map styles it identically
-            "-L",
-            f"{COVERAGE_LAYER}:{geojson}",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-    if result.returncode:
-        tail = "\n".join((result.stdout + result.stderr).strip().splitlines()[-20:])
-        raise RuntimeError(f"tippecanoe failed ({result.returncode})\n{tail}")
-
+    # same layer name as the provider tilesets so the map styles it identically
+    run_tippecanoe(tippecanoe, mbtiles, {COVERAGE_LAYER: geojson})
     log(f"wrote {mbtiles}")
 
     return mbtiles
@@ -2276,6 +2311,75 @@ def metrics_progress(line: str, emitter: ProgressEmitter) -> bool:
     return True
 
 
+def finishing_stages(args: argparse.Namespace) -> list[str]:
+    """the steps a run takes once every camera is done, in the order they run"""
+    if args.shapefiles_only:
+        return []
+
+    skipped = {
+        "combined_exact": args.skip_exact_polygons,
+        "mbtiles": not find_tippecanoe(),
+        "combined_coverage": not args.combined_coverage,
+        "site_data": not args.publish_site_data,
+        "coverage_metrics": not args.publish_metrics,
+        "map_divisions": not args.publish_metrics,
+    }
+
+    return [stage for stage in FINISHING_STAGES if not skipped.get(stage)]
+
+
+def plan_run(args: argparse.Namespace) -> dict[str, Any]:
+    """counts what a run would build from the saved states, without building or writing anything
+
+    Uses the same resume checks as process_site, so the GUI can say what a run will do
+    before it starts. Sites a publishing run adds from the sheet are not counted yet.
+    """
+    check_output_provider(args.output_dir, product_name(args))
+    selected = select_sites(load_sites(args.sites), args)
+    dem_files = find_dems(args.dem_dir)
+    config = config_document(args, dem_files)
+    # a run re-keys states saved by earlier versions first, so the plan does too, in memory
+    saved = saved_states(args.output_dir)
+    previous_config = read_json(args.output_dir / "analysis_config.json") or {}
+    upgrade_states(args.output_dir, args, dem_files, config, previous_config, saved)
+    counts = {"new": 0, "outdated": 0, "reusable": 0, "missing_height": 0}
+
+    for site in selected:
+        if site.height_m is None:
+            counts["missing_height"] += 1
+            continue
+
+        state = saved.get(output_paths(args.output_dir, site)["state"])
+        hashes = site_hashes(config["analysis_hash"], config["web_hash"], asdict(site))
+        raster, exact, web = reusable_stages(state, *hashes, not args.skip_exact_polygons)
+
+        # shapefiles need only the raster, plus the exact polygon for exact shapefiles
+        if args.shapefiles_only:
+            web = True
+            exact = exact or args.shapefiles_only == "web"
+
+        if raster and exact and web and not args.overwrite:
+            counts["reusable"] += 1
+        elif state and state.get("status") == "complete":
+            counts["outdated"] += 1
+        else:
+            counts["new"] += 1
+
+    current, left_out = current_states(args.output_dir, config, saved)
+
+    return {
+        "selected": len(selected),
+        # sample mode draws new cameras on the real run, so these counts are only an example
+        "random": args.mode == "sample" and not args.site_names,
+        "build": counts["new"] + counts["outdated"],
+        **counts,
+        "saved": len(current),
+        "left_out": len(left_out),
+        "refresh_site_data": args.publish_site_data,
+        "finishing": finishing_stages(args),
+    }
+
+
 # ---------------------------------------------------------------------------
 
 
@@ -2296,6 +2400,10 @@ def main() -> int:
     if args.web_clip and args.shapefiles_only != "exact" and not args.web_clip_boundary.is_file():
         raise FileNotFoundError(f"web clip boundary not found: {args.web_clip_boundary}")
 
+    if args.plan:
+        print(json.dumps(plan_run(args)), flush=True)
+        return 0
+
     name = product_name(args)
     check_output_provider(args.output_dir, name)
 
@@ -2314,30 +2422,25 @@ def main() -> int:
     sites = load_sites(args.sites)
     selected = select_sites(sites, args)
     emitter = ProgressEmitter(args.json_progress, selected)
-    dem_files = sorted(args.dem_dir.glob("*.tif"))
-
-    if not dem_files:
-        raise RuntimeError(f"no GeoTIFF DEMs found in {args.dem_dir}")
-
+    dem_files = find_dems(args.dem_dir)
     prepare_output(args.output_dir)
 
     previous_config = read_json(args.output_dir / "analysis_config.json") or {}
     config = config_document(args, dem_files)
     analysis_changed = previous_config.get("analysis_hash") != config["analysis_hash"]
     emitter.progress(0, "preparing", 0.0, f"loaded {len(selected)} cameras and {len(dem_files)} DEMs")
-    legacy_sites_sha256 = previous_config.get("sites_sha256") or previous_config.get("legacy_sites_sha256")
 
-    if legacy_sites_sha256:
+    if legacy_sha256 := legacy_sites_hash(previous_config):
         # kept until it matches, so returning to the old settings still recovers old states
-        config["legacy_sites_sha256"] = legacy_sites_sha256
-        upgraded = upgrade_legacy_states(args.output_dir, legacy_sites_sha256, args, dem_files, config)
+        config["legacy_sites_sha256"] = legacy_sha256
 
-        if upgraded:
-            emitter.log(f"kept {upgraded} viewsheds saved by an earlier version of this script")
+    legacy_upgraded, mtime_upgraded = upgrade_states(args.output_dir, args, dem_files, config, previous_config)
 
-    upgraded = upgrade_mtime_states(args.output_dir, args, dem_files, config)
-    if upgraded:
-        emitter.log(f"kept {upgraded} viewsheds saved before DEM timestamps left the analysis hash")
+    if legacy_upgraded:
+        emitter.log(f"kept {legacy_upgraded} viewsheds saved by an earlier version of this script")
+
+    if mtime_upgraded:
+        emitter.log(f"kept {mtime_upgraded} viewsheds saved before DEM timestamps left the analysis hash")
 
     saved_states, _ = current_states(args.output_dir, config)
     source_vrt = build_vrt(args.output_dir, dem_files, emitter, args.overwrite or analysis_changed)
@@ -2370,15 +2473,7 @@ def main() -> int:
     )
 
     if not args.shapefiles_only:
-        skipped = {
-            "combined_exact": args.skip_exact_polygons,
-            "mbtiles": not find_tippecanoe(),
-            "combined_coverage": not args.combined_coverage,
-            "site_data": not args.publish_site_data,
-            "coverage_metrics": not args.publish_metrics,
-            "map_divisions": not args.publish_metrics,
-        }
-        emitter.plan_finishing(stage for stage in FINISHING_STAGES if not skipped.get(stage))
+        emitter.plan_finishing(finishing_stages(args))
 
     completed, failures = run_sites(selected, run_config, jobs, args.fail_fast, emitter)
     if CANCEL.requested() and not (args.fail_fast and failures):
@@ -2412,7 +2507,7 @@ def main() -> int:
 
     if states and not args.skip_exact_polygons:
         expected_exact_count = sum(bool(state["outputs"].get("exact")) for state in states)
-        existing_combined = args.output_dir / "camera_viewsheds_exact_epsg5070.gpkg"
+        existing_combined = args.output_dir / EXACT_PACKAGE
 
         if (
             not args.overwrite

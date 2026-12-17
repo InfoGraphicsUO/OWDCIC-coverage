@@ -103,7 +103,7 @@ export function registerOutsideHatch(map) {
 }
 
 // marks neighboring states for hatching and keeps only the region's exterior line
-export function buildRegionFocusData(boundary, countries = emptyFeatureCollection()) {
+function buildRegionFocusData(boundary, countries = emptyFeatureCollection()) {
   const stateFeatures = (boundary.features || []).filter((feature) =>
     ['Polygon', 'MultiPolygon'].includes(feature.geometry?.type)
   );

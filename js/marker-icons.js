@@ -40,16 +40,13 @@ export async function registerMarkerIconSizes(map, { id, url, sizes }) {
 // browser zoom and monitor moves change devicePixelRatio without a resize event
 export function watchMarkerIconDensity(map) {
   onPixelRatioChange(() => {
-    const rebuilds = [...registeredIcons].map(([id, { url, size }]) =>
-      rasterizeInto(map, id, url, size)
-    );
-
-    Promise.all(rebuilds).catch((error) =>
+    restoreMarkerIcons(map).catch((error) =>
       console.error('Failed to rescale marker icons:', error)
     );
   });
 }
 
+// re-adds every registered icon, e.g. after a new style dropped them
 export async function restoreMarkerIcons(map) {
   await Promise.all(
     [...registeredIcons].map(([id, { url, size }]) =>

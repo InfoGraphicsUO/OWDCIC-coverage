@@ -1,5 +1,6 @@
 """source checks for the results panel contract (donuts, copy, export)"""
 import re
+import shutil
 import subprocess
 import unittest
 from pathlib import Path
@@ -29,7 +30,8 @@ class ResultsPanelContractTests(unittest.TestCase):
     def test_donuts_are_limited_to_districts_and_utility(self):
         types = donut_types()
         self.assertEqual(types, {'house', 'us-house', 'senate', 'utility',
-                                 'odf-protection-district'})
+                                 'odf-protection-district', 'rfpa',
+                                 'wa-dnr-region'})
         for excluded in ('state', 'county', 'national-forest', 'national-park',
                          'federal-land', 'tribal-land'):
             self.assertNotIn(excluded, types)
@@ -70,7 +72,8 @@ class ResultsPanelContractTests(unittest.TestCase):
         self.assertIn('EXPORT_LEGEND_VISUALS', JS)
         self.assertIn('resolveLegendRowsForExport', JS)
         self.assertIn('drawStatsOverlay', JS)
-        self.assertIn("ctx.fillText('Fire Camera Coverage'", JS)
+        self.assertIn("const EXPORT_TITLE = 'Fire Camera Coverage'", JS)
+        self.assertIn('drawTitle(', JS)
         self.assertIn("'ALERTWest camera viewsheds': { type: 'swatch', style: 'fill', color: '#F28D05' }", JS)
         self.assertIn('MAP_ATTRIBUTION', JS)
         self.assertIn("basemap === 'satellite' ? SATELLITE_MAP_ATTRIBUTION : MAP_ATTRIBUTION", JS)
@@ -104,6 +107,7 @@ class ResultsPanelContractTests(unittest.TestCase):
         self.assertIn(':focus-visible', CSS)
         self.assertIn('prefers-reduced-motion', CSS)
 
+    @unittest.skipUnless(shutil.which('node'), 'needs Node.js')
     def test_dom_contract_for_donuts_unavailable_copy_and_png(self):
         result = subprocess.run(
             ['node', str(ROOT / 'tests' / 'results_panel_dom_test.mjs')],

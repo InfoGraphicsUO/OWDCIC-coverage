@@ -15,6 +15,9 @@ export const DATA_URLS = Object.freeze({
   cameraViewshedsSourceLayer: 'camera_viewsheds',
   cameraViewshedsCoverageSourceLayer: 'camera_viewshed_coverage',
   viewshedManifest: 'data/live/alertwest-viewshed-manifest.json',
+  // the other providers' manifests, read for the about citation's last updated date
+  panoViewshedManifest: 'data/live/pano-viewshed-manifest.json',
+  enviroVisionViewshedManifest: 'data/live/envirovision-viewshed-manifest.json',
   // per-camera coverage and land status for the camera results
   cameraCoverage: 'data/live/camera-coverage.json',
   // latest Pano AI camera viewshed tileset https://console.mapbox.com/studio/tilesets/infographics.3eiwtk/
@@ -46,21 +49,29 @@ export const DATA_URLS = Object.freeze({
     'https://services5.arcgis.com/VNhSlpl1umSknM3q/arcgis/rest/services/Watch_Duty_Prescribed_Fires/FeatureServer/0',
   nationalForests:
     'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_BasicOwnership_02/MapServer/0',
-  blmLandTiles:
-    'https://gis.blm.gov/arcgis/rest/services/lands/BLM_Natl_SMA_Cached_BLM_Only/MapServer/tile/{z}/{y}/{x}',
-  burnProbabilityTiles:
-    'https://tiles.arcgis.com/tiles/CD5mKowwN6nIaqd8/arcgis/rest/services/project_wre_bp_tile_package/MapServer/tile/{z}/{y}/{x}',
+  // PAD-US fee parcels; the state land layer keeps only state-owned parcels, matching the land mix's "State land"
+  padusFee: 'https://services.arcgis.com/v01gqwM5QqNysAAi/arcgis/rest/services/Fee_Managers_PADUS/FeatureServer/0',
+  // 2025 PNW QWRA burn probability, classes at or above BURN_PROBABILITY_MIN pre-colored, rest transparent
+  // https://console.mapbox.com/studio/tilesets/infographics.rexr13/
+  burnProbability: 'mapbox://infographics.rexr13',
 });
 
-// QWRA classified tiles hide pale yellow–orange classes at or below this break
+// QWRA classes below this break (pale yellow to orange) stay hidden
 export const BURN_PROBABILITY_MIN = 0.002154;
 
 // official camera providers share these colors across markers, legend rows, and viewsheds
 // the marker SVGs in img/ hardcode the same values, so update both together
 export const CAMERA_PROVIDER_COLORS = Object.freeze({
   alertWest: '#f2b705',
-  pano: '#3898ec',
-  enviroVision: '#4fa83d',
+  pano: '#4152d9',
+  enviroVision: '#0d8f7f',
+});
+
+// current NIFC fire perimeters on the map and in the export legend
+export const CURRENT_FIRE_PERIMETER_STYLE = Object.freeze({
+  fillColor: '#d64545',
+  fillOpacity: 0.28,
+  lineColor: '#b42318',
 });
 
 // marker artwork rasterized by js/marker-icons.js and shown in the legend
@@ -91,8 +102,11 @@ export const LAYER_IDS = Object.freeze({
   nationalForestsSource: 'national-forests-source',
   nationalForestsFill: 'national-forests-fill',
   nationalForestsLine: 'national-forests-line',
-  blmLandsSource: 'blm-lands-source',
-  blmLands: 'blm-lands',
+  doiLandsSource: 'doi-lands-source',
+  doiLandsFill: 'doi-lands-fill',
+  stateLandsSource: 'state-lands-source',
+  stateLandsFill: 'state-lands-fill',
+  stateLandsLine: 'state-lands-line',
   burnProbabilitySource: 'burn-probability-source',
   burnProbability: 'burn-probability',
   transmissionLinesSource: 'transmission-lines-source',
@@ -122,19 +136,36 @@ export const LAYER_IDS = Object.freeze({
   perimetersFill: 'nifc-perimeters-fill',
   perimetersLine: 'nifc-perimeters-line',
   fireHistoryPerimetersSource: 'fire-history-perimeters',
-  fireHistoryPerimetersEarlierFill: 'fire-history-perimeters-earlier-fill',
-  fireHistoryPerimetersOutgoingFill: 'fire-history-perimeters-outgoing-fill',
-  fireHistoryPerimetersOutgoingLine: 'fire-history-perimeters-outgoing-line',
+  fireHistoryPerimetersOutsideFill: 'fire-history-perimeters-outside-fill',
   fireHistoryPerimetersFill: 'fire-history-perimeters-fill',
   fireHistoryPerimetersLine: 'fire-history-perimeters-line',
   fireHistoryIgnitionsSource: 'fire-history-ignitions',
-  fireHistoryIgnitionsEarlier: 'fire-history-ignitions-earlier',
-  fireHistoryIgnitionsOutgoing: 'fire-history-ignitions-outgoing',
+  fireHistoryIgnitionsOutside: 'fire-history-ignitions-outside',
   fireHistoryIgnitions: 'fire-history-ignitions',
   prescribedSource: 'watchduty-prescribed',
   prescribed: 'watchduty-prescribed',
   lookouts: 'standing-lookouts',
 });
+
+// every sample viewshed image has a faded copy beside it, for viewsheds dimmed around a selected camera
+export function dimmedViewshedImage(src) {
+  return src.replace(/\.png$/, '_dimmed.png');
+}
+
+// dimmed viewsheds also lose half their saturation, pulled toward their own grey so lightness holds
+// the dimmed sample images were made the same way, with ffmpeg's hue=s=0.5
+const DIMMED_VIEWSHED_SATURATION = 0.5;
+
+export function greyedViewshedColor(hex) {
+  // only plain #rrggbb colors are greyed; anything else passes through unchanged
+  if (!/^#[0-9a-f]{6}$/i.test(hex ?? '')) return hex;
+  const channels = hex.replace('#', '').match(/../g).map((pair) => parseInt(pair, 16));
+  const [r, g, b] = channels;
+  const grey = 0.299 * r + 0.587 * g + 0.114 * b;
+  return `#${channels
+    .map((value) => Math.round(grey + (value - grey) * DIMMED_VIEWSHED_SATURATION).toString(16).padStart(2, '0'))
+    .join('')}`;
+}
 
 // legend row labels are the public ids for toggling layers from code
 export const LEGEND_LAYERS = Object.freeze({
@@ -148,35 +179,36 @@ export const LEGEND_LAYERS = Object.freeze({
   enviroVisionViewsheds: 'EnviroVision camera viewsheds',
   lookouts: 'Standing lookouts',
   nationalForests: 'National forests',
-  blmLands: 'BLM lands',
-  burnProbability: 'OR Burn probability (QWRA)',
+  doiLands: 'DOI lands',
+  stateLands: 'State lands',
+  burnProbability: 'Burn probability (QWRA)',
   transmissionLines: 'Transmission lines',
   fires: 'Current fires (NIFC)',
   fireHistory: 'Fire history',
   fireHistoryPerimeters: 'Fire perimeters',
   fireHistoryIgnitions: 'Fire ignitions',
-  fireHistoryEarlierPerimeters: 'Earlier fire perimeters',
-  fireHistoryEarlierIgnitions: 'Earlier fire ignitions',
   prescribed: 'Prescribed fires (Watch Duty)',
 });
 
-// every filter group the code can build, as [type id, label shown in the panel]
+// every filter group the code can build, as [type id, label shown in the panel, plural for the search field]
 // js/visible-content.js picks which of these the site shows and in what order
 // camera is the only non-polygon type; the others load data/live/map-divisions/<type id>.geojson
 export const FILTER_TYPES = Object.freeze([
-  ['state', 'State'],
-  ['county', 'County'],
-  ['house', 'State House'],
-  ['us-house', 'US House'],
-  ['senate', 'State Senate'],
-  ['utility', 'Utility provider'],
-  ['national-forest', 'National Forest'],
-  ['national-park', 'National Park'],
-  ['federal-land', 'Federal land'],
-  ['tribal-land', 'Tribal land'],
-  ['odf-protection-district', 'ODF protection district'],
-  ['wildland-fire-unit', 'US Wildland Fire Service'],
-  ['camera', 'Camera'],
+  ['state', 'State', 'states'],
+  ['county', 'County', 'counties'],
+  ['house', 'State House', 'State House districts'],
+  ['us-house', 'US House', 'US House districts'],
+  ['senate', 'State Senate', 'State Senate districts'],
+  ['utility', 'Utility provider', 'utility providers'],
+  ['national-forest', 'National Forest', 'National Forests'],
+  ['national-park', 'National Park', 'National Parks'],
+  ['federal-land', 'Federal land', 'federal land managers'],
+  ['tribal-land', 'Tribal land', 'tribal lands'],
+  ['odf-protection-district', 'ODF protection district', 'ODF districts'],
+  ['rfpa', 'RFPA', 'RFPAs'],
+  ['wa-dnr-region', 'WA DNR region', 'WA DNR regions'],
+  ['wildland-fire-unit', 'US Wildland Fire Service', 'USWFS units'],
+  ['camera', 'Camera', 'cameras'],
 ]);
 
 // filter type -> context to show when that type is picked
@@ -186,7 +218,8 @@ export const FILTER_TYPES = Object.freeze([
 export const FILTER_LAYER_PRESETS = Object.freeze({
   utility: Object.freeze({ layersOn: Object.freeze([LEGEND_LAYERS.transmissionLines]) }),
   'national-forest': Object.freeze({ layersOn: Object.freeze([LEGEND_LAYERS.nationalForests]) }),
-  'federal-land': Object.freeze({ layersOn: Object.freeze([LEGEND_LAYERS.blmLands]) }),
+  // federal land itself leaves layers alone; each land layer comes on inside its own nested report
+  'wildland-fire-unit': Object.freeze({ layersOn: Object.freeze([LEGEND_LAYERS.doiLands]) }),
 });
 
 // filter type -> whole-area outlines for a type whose shapes cover only part of each area
@@ -207,7 +240,7 @@ export const WHOLE_AREA_METRICS_URLS = Object.freeze({
 // e.g. Federal land > National Forest > [All National Forests, Mt. Hood National Forest, ...]
 // and Federal land > US Wildland Fire Service > [All USWFS units, Blitzen River Unit, ...]
 // it only nests when the other group is shown too; otherwise it stays a group of its own
-export const NESTED_FILTER_TYPES = Object.freeze({
+const NESTED_FILTER_TYPES = Object.freeze({
   'national-forest': Object.freeze({ type: 'federal-land', option: 'federal-land:USFS' }),
   'wildland-fire-unit': Object.freeze({ type: 'federal-land', option: 'federal-land:DOI' }),
 });
@@ -228,6 +261,11 @@ function normalizeName(name) {
   return `${name}`.trim().toLowerCase();
 }
 
+// the names an option can be listed by: its panel label, its full name, or its divisionId
+function optionNames(properties) {
+  return [properties?.label, properties?.name, properties?.divisionId].filter((name) => name != null);
+}
+
 // a group is blank when it is set to 'none', left empty, or lists no options
 function filterGroupIsBlank(options) {
   if (options == null) return true;
@@ -241,7 +279,7 @@ function isFilterGroup(value) {
 }
 
 // resolves the editable filter list against every type the code can build
-// returns the listed types in list order as { value, label, options, group }
+// returns the listed types in list order as { value, label, plural, options, group }
 // options is null when every option shows, otherwise a Set of normalized names
 // group is the names of the groups the type sits inside, outermost first, [] at the top level
 export function visibleFilterTypes(visibleFilters, types = FILTER_TYPES, warn = console.warn, group = []) {
@@ -270,6 +308,7 @@ export function visibleFilterTypes(visibleFilters, types = FILTER_TYPES, warn = 
     visible.push({
       value: type[0],
       label: type[1],
+      plural: type[2] ?? type[1],
       options: Array.isArray(options) ? new Set(options.map(normalizeName)) : null,
       group,
     });
@@ -281,8 +320,7 @@ export function visibleFilterTypes(visibleFilters, types = FILTER_TYPES, warn = 
 // an option can be listed by its panel label, its full name, or its divisionId
 export function filterOptionIsVisible(type, properties) {
   if (!type.options) return true;
-  return [properties?.label, properties?.name, properties?.divisionId]
-    .some((name) => name != null && type.options.has(normalizeName(name)));
+  return optionNames(properties).some((name) => type.options.has(normalizeName(name)));
 }
 
 // position of an option in the editable list, so a listed group can keep its list order
@@ -290,8 +328,7 @@ export function filterOptionIsVisible(type, properties) {
 export function filterOptionRank(type, properties) {
   if (!type.options) return 0;
   const listed = [...type.options];
-  const ranks = [properties?.label, properties?.name, properties?.divisionId]
-    .filter((name) => name != null)
+  const ranks = optionNames(properties)
     .map((name) => listed.indexOf(normalizeName(name)))
     .filter((rank) => rank >= 0);
   return ranks.length ? Math.min(...ranks) : listed.length;
@@ -300,10 +337,7 @@ export function filterOptionRank(type, properties) {
 // listed option names that match no feature, so typos can be reported
 export function unmatchedFilterOptions(type, features) {
   if (!type.options) return [];
-  const known = new Set(features.flatMap(({ properties }) =>
-    [properties?.label, properties?.name, properties?.divisionId]
-      .filter((name) => name != null)
-      .map(normalizeName)));
+  const known = new Set(features.flatMap(({ properties }) => optionNames(properties).map(normalizeName)));
   return [...type.options].filter((name) => !known.has(name));
 }
 
@@ -341,3 +375,12 @@ export const REGION_DATA_BOUNDS = Object.freeze([
 export function emptyFeatureCollection() {
   return { type: 'FeatureCollection', features: [] };
 }
+
+// the newest camera data update, shown under "Latest update" in the Info splash
+// date is the update's day; a new date opens the splash again for returning visitors
+// a camera name in {braces} links to that camera: the splash closes and the map opens its report
+// change this with each data update that adds cameras (see docs/data-maintenance.csv)
+export const LATEST_UPDATE = Object.freeze({
+  date: '2026-12-02',
+  text: 'Two new cameras installed and added! View {Mount Olive} in Okanogan County, WA, and view {Deer Creek Flat} in Snohomish County, WA.',
+});

@@ -1,6 +1,8 @@
 import { restoreMarkerIcons } from './marker-icons.js';
 import { registerOutsideHatch } from './states-highlight.js';
 import { REGION_DATA_BOUNDS } from './config.js';
+import { hideTooltip, showTooltipFor } from './info-tooltip.js';
+import { COORD_ID_PREFIX, SEARCH_COORD_STATUS_EVENT } from './search-fetch-overrides.js';
 import { bindSettingsButton, onSettingChange, SETTINGS_ENABLED } from './settings.js';
 import { SHEET_CHANGE_EVENT, bindResultsSheet, isPhoneLayout, sheetHeight } from './bottom-sheet.js';
 
@@ -53,6 +55,9 @@ const DEFAULT_VIEW = Object.freeze({
   center: Object.freeze([-120.55, 45.5]),
   zoom: 5.4,
 });
+
+// the vector tiles the label and shield copies read
+const STREETS_V8_URL = 'mapbox://mapbox.mapbox-streets-v8';
 
 // highway shields replace Mapbox Standard's, which cannot be thinned
 const HIGHWAY_SHIELD_ID = 'highway-shields';
@@ -139,7 +144,6 @@ let basemapStylePending = false;
 let basemapPicker;
 let basemapMap;
 
-export const MAP_HOME_EVENT = 'apphome';
 const NARROW_LAYOUT_QUERY = '(max-width: 900px)';
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
@@ -291,7 +295,6 @@ async function initializeMap() {
     zoom: DEFAULT_VIEW.zoom,
     // phones zoom out further so a whole state fits between the banner pill and the sheets
     minZoom: isPhoneLayout() ? 4 : 5,
-    // maxZoom: 12,
     maxBounds: isPhoneLayout() ? PHONE_MAP_BOUNDS : MAP_BOUNDS,
     attributionControl: false,
     // map exports read pixels back from this canvas
@@ -345,15 +348,26 @@ async function initializeMap() {
     new mapboxgl.NavigationControl({ showCompass: true, showZoom: true }),
     'top-left'
   );
-  map.addControl(new HomeControl(), 'top-left');
+  map.addControl(new ButtonControl('mapboxgl-ctrl-home', 'Reset to the default map extent',
+    'fa-earth-americas', (button) => button.addEventListener('click', () => moveMapHome(map))), 'top-left');
   initLocationSearch(map);
-  if (SETTINGS_ENABLED) map.addControl(new SettingsControl(), 'top-left');
+  if (SETTINGS_ENABLED) {
+    map.addControl(new ButtonControl('mapboxgl-ctrl-settings', 'Developer settings',
+      'fa-gear', bindSettingsButton), 'top-left');
+  }
 
   map.addControl(new mapboxgl.AttributionControl({
     // phones keep the credits behind the (i) so they fit beside the logo
     compact: isPhoneLayout() || undefined,
     customAttribution: '<a href="https://infographics.uoregon.edu/" target="_blank" rel="noopener noreferrer">UO InfoGraphics Lab</a> | <a href="https://ohaz.uoregon.edu/" target="_blank" rel="noopener noreferrer">OHAZ</a>'
   }));
+  // the InfoGraphics Lab wordmark sits beside the Mapbox logo; its tagline blurs at this size, so it's cropped off
+  const iglLogo = Object.assign(document.createElement('img'), {
+    className: 'mapboxgl-ctrl igl-logo',
+    src: 'img/logos/IGL_white_wordmark.png',
+    alt: 'UO InfoGraphics Lab',
+  });
+  map.addControl({ onAdd: () => iglLogo, onRemove: () => iglLogo.remove() }, 'bottom-left');
   initZoomViewer(map);
 
   map.once('load', () => {
@@ -367,9 +381,36 @@ async function initializeMap() {
       });
     }
     initControlShellSync(map);
+    // starts after the first view is set so the logo opens at full strength
+    dimWhileMoving(map, iglLogo);
   });
 
   return map;
+}
+
+// how long the map must sit still before the logo comes back to full strength
+const LOGO_IDLE_DELAY = 3000;
+
+// event data on moves that only re-center the map around the panels, which Mapbox copies onto their events
+const PANEL_PADDING_MOVE = Object.freeze({ panelPadding: true });
+
+// fades the logo back whenever the map is sent somewhere, dragged or by Home, search or a layer click,
+// but not when it only shifts to make room for a panel opening, closing or changing tabs
+function dimWhileMoving(map, logo) {
+  let idleTimer;
+
+  map.on('movestart', (event) => {
+    if (event.panelPadding) return;
+    clearTimeout(idleTimer);
+    logo.classList.add('is-moving');
+  });
+
+  // a panel shift while already dimmed still counts as movement and restarts the wait
+  map.on('moveend', () => {
+    if (!logo.classList.contains('is-moving')) return;
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => logo.classList.remove('is-moving'), LOGO_IDLE_DELAY);
+  });
 }
 
 function initControlShellSync(map) {
@@ -382,9 +423,10 @@ function initControlShellSync(map) {
       map.once('moveend', () => requestAnimationFrame(refreshPadding));
       return;
     }
-    // on phones the sheets move a lot, so the map glides to its new middle instead of jumping
-    if (isPhoneLayout()) map.easeTo({ padding: mapPanelPadding(map), duration: motionDuration(250) });
-    else map.setPadding(mapPanelPadding(map));
+    // on phones the sheets move a lot, so the map glides to its new middle instead of jumping;
+    // the move is tagged so the IGL logo doesn't dim when a panel opens or closes
+    if (isPhoneLayout()) map.easeTo({ padding: mapPanelPadding(map), duration: motionDuration(250) }, PANEL_PADDING_MOVE);
+    else map.setPadding(mapPanelPadding(map), PANEL_PADDING_MOVE);
   };
 
   // phones open on the whole region, framed between the banner pill and the tab bar
@@ -442,25 +484,33 @@ function initZoomViewer(map) {
   onSettingChange('showZoomLevel', (show) => { viewer.hidden = !show; });
 }
 
-class HomeControl {
-  onAdd(map) {
-    this.map = map;
+// a labelled button showing one Font Awesome icon
+function iconButton(className, title, iconClass) {
+  const button = document.createElement('button');
+  button.className = className;
+  button.type = 'button';
+  button.title = title;
+  button.setAttribute('aria-label', title);
 
+  const icon = document.createElement('i');
+  icon.className = `fa-solid ${iconClass}`;
+  icon.setAttribute('aria-hidden', 'true');
+  button.append(icon);
+  return button;
+}
+
+// a map control holding one icon button
+class ButtonControl {
+  constructor(className, title, iconClass, bind) {
+    this.args = [className, title, iconClass];
+    this.bind = bind;
+  }
+
+  onAdd() {
     const container = document.createElement('div');
     container.className = 'mapboxgl-ctrl mapboxgl-ctrl-group';
-
-    const button = document.createElement('button');
-    button.className = 'mapboxgl-ctrl-home';
-    button.type = 'button';
-    button.title = 'Reset to the default map extent';
-    button.setAttribute('aria-label', button.title);
-
-    const icon = document.createElement('i');
-    icon.className = 'fa-solid fa-earth-americas';
-    icon.setAttribute('aria-hidden', 'true');
-    button.append(icon);
-    button.addEventListener('click', () => resetMapView(map));
-
+    const button = iconButton(...this.args);
+    this.bind(button);
     container.append(button);
     this.container = container;
     return container;
@@ -468,34 +518,6 @@ class HomeControl {
 
   onRemove() {
     // Mapbox may remove the control when rebuilding its UI
-    this.container?.remove();
-    this.map = undefined;
-  }
-}
-
-class SettingsControl {
-  onAdd() {
-    const container = document.createElement('div');
-    container.className = 'mapboxgl-ctrl mapboxgl-ctrl-group';
-
-    const button = document.createElement('button');
-    button.className = 'mapboxgl-ctrl-settings';
-    button.type = 'button';
-    button.title = 'Developer settings';
-    button.setAttribute('aria-label', button.title);
-
-    const icon = document.createElement('i');
-    icon.className = 'fa-solid fa-gear';
-    icon.setAttribute('aria-hidden', 'true');
-    button.append(icon);
-    bindSettingsButton(button);
-
-    container.append(button);
-    this.container = container;
-    return container;
-  }
-
-  onRemove() {
     this.container?.remove();
   }
 }
@@ -512,6 +534,8 @@ function initLocationSearch(map) {
     bbox: REGION_DATA_BOUNDS.flat(),
   };
   searchBox.marker = false;
+  // our retrieve listener handles camera moves with panel padding and reduced motion
+  searchBox.componentOptions = { flyTo: false };
   searchBox.mapboxgl = mapboxgl;
   searchBox.theme = {
     variables: {
@@ -549,41 +573,94 @@ function initLocationSearch(map) {
   const container = document.createElement('div');
   container.className = 'mapboxgl-ctrl mapboxgl-ctrl-group location-search';
 
-  const button = document.createElement('button');
-  button.className = 'location-search__toggle';
-  button.type = 'button';
-  button.title = 'Zoom to a location';
-  button.setAttribute('aria-label', button.title);
+  const button = iconButton('location-search__toggle', 'Zoom to a location', 'fa-magnifying-glass');
   button.setAttribute('aria-expanded', 'false');
 
-  const icon = document.createElement('i');
-  icon.className = 'fa-solid fa-magnifying-glass';
-  icon.setAttribute('aria-hidden', 'true');
-  button.append(icon);
+  // an explicit close, since the magnifying glass alone doesn't read as a way out
+  const close = iconButton('location-search__close', 'Clear and close search', 'fa-xmark');
+  close.tabIndex = -1;
+
+  let coordMarker = null;
+
+  const clearCoordMarker = () => {
+    coordMarker?.remove();
+    coordMarker = null;
+  };
+
+  const setOutsideNotice = (visible) => {
+    if (visible && container.classList.contains('is-expanded')) {
+      showTooltipFor(container, 'Outside the coverage area', 'bottom');
+    } else {
+      hideTooltip(container);
+    }
+  };
 
   const setExpanded = (expanded) => {
     container.classList.toggle('is-expanded', expanded);
     button.setAttribute('aria-expanded', String(expanded));
+    close.tabIndex = expanded ? 0 : -1;
     if (expanded) container.querySelector('input')?.focus();
+    else setOutsideNotice(false);
   };
 
-  button.addEventListener('click', () => {
-    setExpanded(!container.classList.contains('is-expanded'));
-  });
-  container.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') setExpanded(false);
+  close.addEventListener('click', () => {
+    searchBox.value = '';
+    clearCoordMarker();
+    setExpanded(false);
+    button.focus();
   });
 
-  container.append(searchBox.onAdd(map), button);
-  map.addControl({ onAdd: () => container, onRemove: () => container.remove() }, 'top-left');
+  button.addEventListener('click', () => {
+    const expanding = !container.classList.contains('is-expanded');
+    if (!expanding) clearCoordMarker();
+    setExpanded(expanding);
+  });
+  container.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      clearCoordMarker();
+      setExpanded(false);
+    }
+  });
+
+  container.append(searchBox.onAdd(map), button, close);
+  map.addControl({
+    onAdd: () => container,
+    onRemove: () => {
+      clearCoordMarker();
+      setOutsideNotice(false);
+      window.removeEventListener(SEARCH_COORD_STATUS_EVENT, onCoordStatus);
+      container.remove();
+    },
+  }, 'top-left');
+
+  // hide the outside-area message as soon as the input changes or clears
+  container.addEventListener('input', () => {
+    setOutsideNotice(false);
+    const input = container.querySelector('input');
+    if (input && !input.value.trim()) clearCoordMarker();
+  });
+  searchBox.addEventListener('clear', () => {
+    setOutsideNotice(false);
+    clearCoordMarker();
+  });
+
+  const onCoordStatus = (event) => setOutsideNotice(Boolean(event.detail?.outside));
+  window.addEventListener(SEARCH_COORD_STATUS_EVENT, onCoordStatus);
 
   searchBox.addEventListener('retrieve', (event) => {
     setExpanded(false);
+    clearCoordMarker();
     const feature = event.detail?.features?.[0];
     if (!feature) return;
-    const [west, south, east, north] = feature.properties?.bbox ?? [];
     const options = { padding: mapPanelPadding(map), duration: motionDuration(700) };
 
+    if (feature.properties?.mapbox_id?.startsWith(COORD_ID_PREFIX)) {
+      map.easeTo({ ...options, center: feature.geometry.coordinates, zoom: 13 });
+      coordMarker = new mapboxgl.Marker().setLngLat(feature.geometry.coordinates).addTo(map);
+      return;
+    }
+
+    const [west, south, east, north] = feature.properties?.bbox ?? [];
     if (west === undefined) {
       map.easeTo({ ...options, center: feature.geometry.coordinates, zoom: 9 });
     } else {
@@ -592,10 +669,17 @@ function initLocationSearch(map) {
   });
 }
 
-function resetMapView(map) {
-  // listeners clear the active filter before the camera returns home
-  map.fire(MAP_HOME_EVENT);
+// listeners notified when the map is sent home, so queued report zooms can stand down
+const mapHomeListeners = [];
 
+export function onMapHome(listener) {
+  mapHomeListeners.push(listener);
+}
+
+// sends the camera to the starting view and leaves the coverage report as it is;
+// the globe button does only this, and Reset map clears the report first
+export function moveMapHome(map) {
+  for (const listener of mapHomeListeners) listener();
   const padding = mapPanelPadding(map);
   // a phone's home is the whole region, since the desktop view doesn't fit its screen
   if (isPhoneLayout()) {
@@ -621,7 +705,6 @@ function initBasemapPicker(map) {
   basemapMap = map;
   // reset browser-restored input state to match the style loaded at startup
   resetBasemapPicker();
-  updateBasemapPreview(selectedBasemap());
 
   // satellite imagery is an overlay; outdoors stays supplied by the base style
   map.setLayoutProperty(SATELLITE_ID, 'visibility', 'none');
@@ -651,13 +734,8 @@ async function changeBasemap(map, picker, basemap) {
     const style = prepareBasemapStyle(await loadMapStyle(styleName), styleName);
     if (request !== basemapRequest) return;
 
-    const nextBaseLayerIds = new Set(
-      style.layers.map(({ id }) => id).filter((id) => id !== SATELLITE_ID)
-    );
-    const nextBaseSourceIds = new Set(
-      Object.keys(style.sources).filter((id) => id !== SATELLITE_ID)
-    );
-
+    // read before the application layers join the style
+    const nextBase = baseStyleIds(style);
     preserveApplicationLayers(map, style);
 
     map.once('style.load', () => {
@@ -670,8 +748,7 @@ async function changeBasemap(map, picker, basemap) {
     });
 
     activeBaseStyle = styleName;
-    activeBaseLayerIds = nextBaseLayerIds;
-    activeBaseSourceIds = nextBaseSourceIds;
+    ({ layerIds: activeBaseLayerIds, sourceIds: activeBaseSourceIds } = nextBase);
     basemapStylePending = true;
     map.setStyle(style, { diff: false });
   } catch (error) {
@@ -730,13 +807,7 @@ function setSatelliteBasemapConfig(map, satellite) {
 }
 
 function notifyBasemapChange(basemap) {
-  updateBasemapPreview(basemap);
   for (const listener of basemapChangeListeners) listener(basemap);
-}
-
-function updateBasemapPreview(basemap) {
-  const button = document.getElementById('control-tab-basemap');
-  if (button) button.dataset.basemap = basemap;
 }
 
 function resetBasemapPicker() {
@@ -784,7 +855,7 @@ function prepareBasemapStyle(style, styleName) {
 // Standard's own place labels are switched off on satellite, so these are the only ones
 // covering cities too lets symbolrank keep big cities ahead of nearby towns
 function addSatellitePlaceLabels(style) {
-  if (style.sources?.composite?.url !== 'mapbox://mapbox.mapbox-streets-v8') return;
+  if (style.sources?.composite?.url !== STREETS_V8_URL) return;
 
   const rank = ['get', 'symbolrank'];
   const places = {
@@ -959,7 +1030,7 @@ function hide3dObjects(style) {
 function replaceRoadLabels(style) {
   const basemap = basemapImport(style);
   if (!basemap || basemap.config?.showRoadLabels === false) return;
-  if (style.sources?.composite?.url !== 'mapbox://mapbox.mapbox-streets-v8') return;
+  if (style.sources?.composite?.url !== STREETS_V8_URL) return;
 
   // Standard ties shields to street names, so both are redrawn here
   basemap.config = { ...basemap.config, showRoadLabels: false };
@@ -1043,12 +1114,15 @@ function replaceRoadLabels(style) {
 }
 
 function recordBaseStyle(style) {
-  activeBaseLayerIds = new Set(
-    (style.layers || []).map(({ id }) => id).filter((id) => id !== SATELLITE_ID)
-  );
-  activeBaseSourceIds = new Set(
-    Object.keys(style.sources || {}).filter((id) => id !== SATELLITE_ID)
-  );
+  ({ layerIds: activeBaseLayerIds, sourceIds: activeBaseSourceIds } = baseStyleIds(style));
+}
+
+// the base style's own layers and sources, apart from the satellite overlay
+function baseStyleIds(style) {
+  return {
+    layerIds: new Set((style.layers || []).map(({ id }) => id).filter((id) => id !== SATELLITE_ID)),
+    sourceIds: new Set(Object.keys(style.sources || {}).filter((id) => id !== SATELLITE_ID)),
+  };
 }
 
 function preserveApplicationLayers(map, style) {

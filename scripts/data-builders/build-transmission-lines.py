@@ -13,7 +13,8 @@ import os
 from pathlib import Path
 import sys
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+from division_common import REGION_BOUNDS, ROOT as PROJECT_ROOT
+
 sys.path.insert(0, str(PROJECT_ROOT / "scripts"))
 
 from qgis_runtime import qgis_runtime
@@ -26,8 +27,6 @@ from osgeo import gdal
 
 DEFAULT_OUTPUT = PROJECT_ROOT / "data/live/transmission-lines.geojson"
 
-# matches REGION_DATA_BOUNDS in js/config.js
-REGION_BOUNDS = (-124.85, 41.99, -116.4, 49.01)
 # meters in the archive's EPSG:5070; keeps the web file under 3 MB
 SIMPLIFY_TOLERANCE = 20
 

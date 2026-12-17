@@ -1,6 +1,9 @@
 import { openModal } from './modal.js';
-import { CAMERA_PROVIDER_COLORS, LEGEND_LAYERS, MARKER_ICON_URLS, PANO_DEFAULT_VIEWER } from './config.js';
-import { attachInfoTooltip } from './info-tooltip.js';
+import {
+  CAMERA_PROVIDER_COLORS, CURRENT_FIRE_PERIMETER_STYLE, LAYER_IDS, LEGEND_LAYERS, PANO_DEFAULT_VIEWER, dimmedViewshedImage,
+  greyedViewshedColor,
+} from './config.js';
+import { attachInfoTooltip, createInfoButton } from './info-tooltip.js';
 import { shareUrl } from './anchor-links.js';
 import { getSetting, onSettingChange } from './settings.js';
 import { createDisclosure } from './disclosure.js';
@@ -9,12 +12,11 @@ import { createDisclosure } from './disclosure.js';
 const PLOTLY_URL = 'https://cdn.plot.ly/plotly-2.35.2.min.js';
 let plotlyLoad;
 
-const LAND_MIX_TITLE = 'Mapped land breakdown';
-const LAND_MIX_INFO = 'Tribal areas follow reservation and trust boundaries. Other named types use mapped ownership parcels. Unclassified includes unmapped private land.';
+const LAND_MIX_TITLE = 'Viewshed land breakdown';
+const LAND_MIX_INFO = 'Proportions of the land inside camera viewshed coverage. Tribal areas follow reservation and trust boundaries. Other named types use mapped ownership parcels. Unclassified includes unmapped private land. Entries <1% are not shown.';
 
 // square-kilometer to square-mile conversion for displayed area values
 const SQMI_PER_SQKM = 0.3861021585;
-const UTILITY_QUALIFIER = 'Approximate service area boundary';
 
 // the utility filter switches this layer on, so its panel keys the line color too
 const TRANSMISSION_LINES_QUALIFIER = 'Transmission lines';
@@ -60,12 +62,14 @@ const BOUNDARY_QUALIFIERS = Object.freeze({
   house: 'State House district boundary',
   'us-house': 'US House district boundary',
   senate: 'State Senate district boundary',
-  utility: UTILITY_QUALIFIER,
+  utility: 'Approximate service area boundary',
   'national-forest': 'Administrative forest boundary; may include non-federal inholdings.',
   'national-park': 'Park boundary; may include land outside NPS ownership.',
   'federal-land': 'Federal land boundary',
   'tribal-land': 'Tribal land boundary',
   'odf-protection-district': 'ODF protection district boundary',
+  rfpa: 'Rangeland fire protection association boundary',
+  'wa-dnr-region': 'Washington DNR region boundary',
   'wildland-fire-unit': 'US Wildland Fire Service unit boundary',
 });
 
@@ -76,7 +80,8 @@ const SATELLITE_MAP_ATTRIBUTION = 'Map attribution: Mapbox | OpenStreetMap contr
 
 // only these polygon selections include mapped land shares
 const POLYGON_DONUT_TYPES = new Set([
-  'house', 'us-house', 'senate', 'utility', 'odf-protection-district',
+  'house', 'us-house', 'senate', 'utility', 'odf-protection-district', 'rfpa',
+  'wa-dnr-region',
 ]);
 
 // shared category colors keep chart slices and text swatches in sync
@@ -100,9 +105,16 @@ const LAND_MIX_FALLBACK_COLORS = ['#3b7d4f', '#f6d94a', '#3c6b03', '#8154BD', '#
 // add a group here to give its "All" option the same export choices
 const SUMMARY_REPORT_GROUPS = Object.freeze({
   'odf-protection-district': { unit: 'district', units: 'districts' },
+  rfpa: { unit: 'association', units: 'associations' },
+  'wa-dnr-region': { unit: 'region', units: 'regions' },
   'national-forest': { unit: 'national forest', units: 'national forests' },
   'wildland-fire-unit': { unit: 'unit', units: 'units' },
 });
+
+// whether a filter group's "All" option offers the full summary report
+export function offersSummaryReport(type) {
+  return Object.hasOwn(SUMMARY_REPORT_GROUPS, type);
+}
 
 // providers split out in the report and CSV, keyed like each area's providerCoverage and colored like their map symbols
 const COVERAGE_PROVIDERS = Object.freeze([
@@ -120,6 +132,9 @@ const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 }
  */
 export function initResultsPanel({
   getMapCanvas, getMap, getBasemap, getLegendItems, getSelectionLegendItems, getMemberFeatures,
+  // lets the user set layers and frame the map before a map export; it gets renderOverlay to
+  // preview the export's cards, and done resolves to { crop } in map canvas CSS pixels, or null
+  configureMapExport = () => ({ close() {}, done: Promise.resolve({}) }),
   onClose = () => {},
 } = {}) {
   const element = document.querySelector('#results-panel');
@@ -155,55 +170,48 @@ export function initResultsPanel({
   function clear() {
     // discard the selected feature before async chart work or export can reuse it
     current = null;
-    destroyChart();
-    closeExportModal();
+    setPanelState({ open: false });
 
     // keep an empty panel out of both visual and accessibility navigation
     title.textContent = 'Select an area or camera';
     subtitle.textContent = '';
     replaceContent(emptyState());
     status.textContent = '';
-    exportButton.disabled = true;
-    shareButton.disabled = true;
-    element.classList.remove('results-panel--has-result', 'results-panel--loading');
-    element.hidden = true;
-    element.setAttribute('aria-hidden', 'true');
-    element.removeAttribute('aria-busy');
   }
 
-  function showLoading(label = 'Loading coverage…') {
+  // cameras lead the title with their operator's marker
+  function setTitle(text, iconUrl = null) {
+    if (!iconUrl) {
+      title.textContent = text;
+      return;
+    }
+    const icon = document.createElement('img');
+    icon.className = 'results-panel__title-icon';
+    icon.src = iconUrl;
+    // the subtitle and content already name the operator
+    icon.alt = '';
+    title.replaceChildren(icon, text);
+  }
+
+  function showLoading(label = 'Loading coverage…', { iconUrl = null } = {}) {
     // a new request immediately invalidates the old selection and its export preview
     current = null;
-    destroyChart();
-    closeExportModal();
-    element.hidden = false;
-    element.removeAttribute('aria-hidden');
-    element.classList.add('results-panel--has-result', 'results-panel--loading');
-    element.setAttribute('aria-busy', 'true');
-    title.textContent = label;
+    setPanelState({ open: true, loading: true });
+    setTitle(label, iconUrl);
     subtitle.textContent = '';
     replaceContent(selfLine('Loading coverage statistics…', 'results-panel__loading'));
     status.textContent = '';
-    exportButton.disabled = true;
-    shareButton.disabled = true;
   }
 
   function showError(message) {
     // clear stale results but leave the failure exposed through the live status region
     current = null;
-    destroyChart();
-    closeExportModal();
-    element.hidden = false;
-    element.removeAttribute('aria-hidden');
-    element.classList.add('results-panel--has-result');
-    element.classList.remove('results-panel--loading');
-    element.removeAttribute('aria-busy');
+    setPanelState({ open: true });
     title.textContent = 'Coverage unavailable';
     subtitle.textContent = '';
-    replaceContent(selfLine(message || 'Coverage statistics could not be loaded.', 'results-panel__error'));
-    status.textContent = message || 'Coverage statistics could not be loaded.';
-    exportButton.disabled = true;
-    shareButton.disabled = true;
+    const text = message || 'Coverage statistics could not be loaded.';
+    replaceContent(selfLine(text, 'results-panel__error'));
+    status.textContent = text;
   }
 
   function showPolygon(type, feature, cameraCounts = null, whole = null) {
@@ -232,13 +240,13 @@ export function initResultsPanel({
     showPolygon(type, { properties, geometry, bbox }, cameraCounts, whole);
   });
 
-  function showCamera(properties = {}, metrics = null, feature = null) {
+  function showCamera(properties = {}, metrics = null, feature = null, { iconUrl = null } = {}) {
     // camera location comes from geometry while descriptive fields stay in properties
     current = { kind: 'camera', properties, metrics, geometry: feature?.geometry };
 
     // provider cameras without a locality show their operator instead
     const location = [properties.county, properties.state].filter(Boolean).join(', ') || properties.operator || '';
-    presentResult(properties.name || 'Camera', renderCamera(properties, metrics), location);
+    presentResult(properties.name || 'Camera', renderCamera(properties, metrics), location, iconUrl);
   }
 
   function openExportModal() {
@@ -281,121 +289,179 @@ export function initResultsPanel({
         closeExportModal();
         openMapExport();
       },
-      onClose: () => {
-        exportModal = null;
-        exportButton.disabled = !current;
-        exportButton.focus();
-      },
+      onClose: closeToExportButton,
     });
   }
 
+  // the map step before either map export; resolves to its framing, or null when the user backs out
+  async function frameMapExport(selection) {
+    exportButton.disabled = true;
+    status.textContent = '';
+    const exportTitle = title.textContent;
+    let assets = null;
+    const framing = configureMapExport({
+      selection,
+      // the cards the export will draw, so the frame shows how they sit over the map
+      renderOverlay: async ({ sourceWidth, sourceHeight }) => {
+        await chartReady.catch(() => {});
+        assets ??= loadOverlayAssets(chart);
+        const { width, height } = exportCanvasSize(sourceWidth, sourceHeight);
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const layout = await drawExportOverlays(canvas.getContext('2d'), width, height, {
+          assets: await assets,
+          legendItems: await exportLegendItems(selection),
+          basemap: typeof getBasemap === 'function' ? getBasemap() : null,
+          title: exportTitle,
+          current: selection,
+        });
+        return { image: canvas, ...layout };
+      },
+    });
+    exportModal = framing;
+    const result = await framing.done;
+    if (exportModal === framing) exportModal = null;
+    if (current !== selection) {
+      result?.finish?.();
+      return null;
+    }
+    if (!result) {
+      closeToExportButton();
+      return null;
+    }
+    return result;
+  }
+
   // composes the map, legend, and results card that both the map export and the report open with
-  async function composeSelectionMap(selection, exportTitle) {
+  async function composeSelectionMap(selection, exportTitle, mapCrop) {
     // wait for the current chart before asking Plotly for its image
     await chartReady.catch(() => {});
     if (current !== selection) return null;
     return composeExport({
       // resolve live map and legend state only when the user asks to export
-      mapCanvas: await resolveCanvas(getMapCanvas),
-      map: typeof getMap === 'function' ? getMap() : null,
+      mapCanvas: await (typeof getMapCanvas === 'function' ? getMapCanvas() : getMapCanvas),
       basemap: typeof getBasemap === 'function' ? getBasemap() : null,
-      legendItems: placeSelectedViewshedRow(
-        await resolveLegendRowsForExport(getLegendItems, typeof getBasemap === 'function' ? getBasemap() : null),
-        // selection symbols have no layer row, so the map reports them for this export
-        normalizeLegendRows(typeof getSelectionLegendItems === 'function' ? getSelectionLegendItems(selection) : []),
-      ),
+      mapCrop,
+      legendItems: await exportLegendItems(selection),
       title: exportTitle,
       current: selection,
       chart,
     });
   }
 
-  async function openMapExport() {
-    if (!current) return;
-    const selection = current;
-    const exportTitle = title.textContent;
+  async function exportLegendItems(selection) {
+    // selection symbols have no layer row, so the map reports them for this export
+    const selectionRows = normalizeLegendRows(
+      typeof getSelectionLegendItems === 'function' ? getSelectionLegendItems(selection) : [],
+    );
+    // the map dims the other viewsheds around a selected camera, so their rows dim too
+    const basemap = typeof getBasemap === 'function' ? getBasemap() : null;
+    const dimViewsheds = selectionRows.some(isSelectedViewshedRow);
+    // the fire markers' row stands in for the layer, so perimeters only get a row when one is in view
+    const firePerimeters = layerRendered(typeof getMap === 'function' ? getMap() : null, LAYER_IDS.perimetersFill);
+    const layerRows = await resolveLegendRowsForExport(getLegendItems, basemap, { dimViewsheds, firePerimeters });
+    const rows = placeSelectedViewshedRow(layerRows, selectionRows);
+    return dimViewsheds ? rows.map(nameOtherViewshedRow) : rows;
+  }
+
+  async function downloadPdf(pages, filename, selection) {
+    const modal = exportModal;
+    const pdf = await createPdfFromImages(pages);
+    if (!modal?.overlay.isConnected || current !== selection) return false;
+    downloadBlob(pdf, filename);
+    return true;
+  }
+
+  async function runExportTask(selection, { pendingText, errorText, errorLabel, run }) {
+    if (current !== selection) return;
 
     // hold the panel busy until the preview is ready or export fails
     exportButton.disabled = true;
     element.setAttribute('aria-busy', 'true');
-    status.textContent = 'Preparing preview…';
+    status.textContent = pendingText;
     try {
-      const image = await composeSelectionMap(selection, exportTitle);
-      if (!image || current !== selection) return;
+      const modalOptions = await run();
+      if (!modalOptions || current !== selection) return;
       status.textContent = '';
-      const downloadName = `owdcic-${slugify(exportTitle)}.png`;
-      const pdfDownloadName = `owdcic-${slugify(exportTitle)}.pdf`;
-      exportModal = createExportModal({
-        previewSrcs: [image],
-        downloadName,
-        onDownload: () => {
-          // use the rendered preview so download and preview always match
-          const anchor = document.createElement('a');
-          anchor.download = downloadName;
-          anchor.href = image;
-          anchor.click();
-          if (exportModal?.status) exportModal.status.textContent = 'PNG downloaded.';
-        },
-        onDownloadPdf: async () => {
-          // convert the same preview image so PDF and PNG contain identical results
-          const modal = exportModal;
-          const pdf = await createPdfFromImages([image]);
-          if (!modal?.overlay.isConnected || current !== selection) return false;
-          downloadBlob(pdf, pdfDownloadName);
-          return true;
-        },
-        onClose: closeToExportButton,
-      });
+      exportModal = createExportModal({ ...modalOptions, onClose: closeToExportButton });
     } catch (error) {
       if (current !== selection) return;
 
       // keep the result available for a retry and expose failure in the panel status
-      status.textContent = 'Export preview failed. Try again after the map finishes loading.';
-      console.error('OWDCIC export preview failed', error);
+      status.textContent = errorText;
+      console.error(errorLabel, error);
       exportButton.disabled = false;
       element.removeAttribute('aria-busy');
     }
   }
 
-  async function openSummaryReport(selection, members, exportTitle) {
-    if (current !== selection) return;
-    exportButton.disabled = true;
-    element.setAttribute('aria-busy', 'true');
-    status.textContent = 'Preparing report…';
+  // the map keeps the framing step's look, like the grey-out, until the export has drawn it
+  async function runFramedExport(selection, framing, task) {
     try {
-      const mapImage = await composeSelectionMap(selection, exportTitle);
-      if (!mapImage || current !== selection) return;
-      const pages = await composeSummaryPages({
-        title: exportTitle,
-        group: SUMMARY_REPORT_GROUPS[selection.type],
-        total: selection.properties,
-        members: members.map((feature) => feature.properties || {}),
-        mapImage,
-      });
-
-      if (current !== selection) return;
-      status.textContent = '';
-      const pdfDownloadName = `owdcic-${slugify(exportTitle)}-summary-report.pdf`;
-      exportModal = createExportModal({
-        title: 'Summary report preview',
-        previewSrcs: pages,
-        downloadName: pdfDownloadName,
-        onDownloadPdf: async () => {
-          const modal = exportModal;
-          const pdf = await createPdfFromImages(pages);
-          if (!modal?.overlay.isConnected || current !== selection) return false;
-          downloadBlob(pdf, pdfDownloadName);
-          return true;
-        },
-        onClose: closeToExportButton,
-      });
-    } catch (error) {
-      if (current !== selection) return;
-      status.textContent = 'Summary report failed. Try again after the map finishes loading.';
-      console.error('OWDCIC summary report failed', error);
-      exportButton.disabled = false;
-      element.removeAttribute('aria-busy');
+      return await runExportTask(selection, task);
+    } finally {
+      framing.finish?.();
     }
+  }
+
+  async function openMapExport() {
+    if (!current) return;
+    const selection = current;
+    const exportTitle = title.textContent;
+    const framing = await frameMapExport(selection);
+    if (!framing) return;
+    const slug = slugify(exportTitle);
+    const downloadName = `owdcic-${slug}.png`;
+    const pdfDownloadName = `owdcic-${slug}.pdf`;
+    return runFramedExport(selection, framing, {
+      pendingText: 'Preparing preview…',
+      errorText: 'Export preview failed. Try again after the map finishes loading.',
+      errorLabel: 'OWDCIC export preview failed',
+      async run() {
+        const image = await composeSelectionMap(selection, exportTitle, framing.crop);
+        if (!image) return null;
+        return {
+          previewSrcs: [image],
+          downloadName,
+          onDownload: () => {
+            // use the rendered preview so download and preview always match
+            triggerDownload(image, downloadName);
+            if (exportModal?.status) exportModal.status.textContent = 'PNG downloaded.';
+          },
+          // convert the same preview image so PDF and PNG contain identical results
+          onDownloadPdf: () => downloadPdf([image], pdfDownloadName, selection),
+        };
+      },
+    });
+  }
+
+  async function openSummaryReport(selection, members, exportTitle) {
+    const framing = await frameMapExport(selection);
+    if (!framing) return;
+    const pdfDownloadName = `owdcic-${slugify(exportTitle)}-summary-report.pdf`;
+    return runFramedExport(selection, framing, {
+      pendingText: 'Preparing report…',
+      errorText: 'Summary report failed. Try again after the map finishes loading.',
+      errorLabel: 'OWDCIC summary report failed',
+      async run() {
+        const mapImage = await composeSelectionMap(selection, exportTitle, framing.crop);
+        if (!mapImage || current !== selection) return null;
+        const pages = await composeSummaryPages({
+          title: exportTitle,
+          group: SUMMARY_REPORT_GROUPS[selection.type],
+          total: selection.properties,
+          members: members.map((feature) => feature.properties || {}),
+          mapImage,
+        });
+        return {
+          title: 'Summary report preview',
+          previewSrcs: pages,
+          downloadName: pdfDownloadName,
+          onDownloadPdf: () => downloadPdf(pages, pdfDownloadName, selection),
+        };
+      },
+    });
   }
 
   function closeToExportButton() {
@@ -447,7 +513,29 @@ export function initResultsPanel({
   // the caller owns clearing so the filter panel and map reset together
   element.querySelector('[data-results-close]').addEventListener('click', () => onClose());
   clear();
-  return { showPolygon, updatePolygonCameraCounts, updatePolygonWholeArea, showCamera, showLoading, showError, clear, element };
+  return { showPolygon, updatePolygonCameraCounts, updatePolygonWholeArea, showCamera, showLoading, showError, clear };
+
+  function setPanelState({ open = true, loading = false, actionsEnabled = false } = {}) {
+    destroyChart();
+    closeExportModal();
+    element.hidden = !open;
+    if (open) {
+      element.removeAttribute('aria-hidden');
+      element.classList.add('results-panel--has-result');
+    } else {
+      element.setAttribute('aria-hidden', 'true');
+      element.classList.remove('results-panel--has-result');
+    }
+    if (loading) {
+      element.classList.add('results-panel--loading');
+      element.setAttribute('aria-busy', 'true');
+    } else {
+      element.classList.remove('results-panel--loading');
+      element.removeAttribute('aria-busy');
+    }
+    exportButton.disabled = !actionsEnabled;
+    shareButton.disabled = !actionsEnabled;
+  }
 
   function replaceContent(node) {
     // a removed trigger fires no pointerout, so its tooltip would stay on screen
@@ -455,16 +543,10 @@ export function initResultsPanel({
     content.replaceChildren(node);
   }
 
-  function presentResult(heading, body, detail = '') {
+  function presentResult(heading, body, detail = '', iconUrl = null) {
     // each result owns at most one chart and one export dialog
-    destroyChart();
-    closeExportModal();
-    element.hidden = false;
-    element.removeAttribute('aria-hidden');
-    element.classList.add('results-panel--has-result');
-    element.classList.remove('results-panel--loading');
-    element.removeAttribute('aria-busy');
-    title.textContent = heading;
+    setPanelState({ open: true, actionsEnabled: true });
+    setTitle(heading, iconUrl);
     subtitle.textContent = detail;
     replaceContent(body);
     const chartHost = content.querySelector('[data-results-chart]');
@@ -481,13 +563,15 @@ export function initResultsPanel({
           })
       : Promise.resolve();
     status.textContent = '';
-    exportButton.disabled = false;
-    shareButton.disabled = false;
   }
 
   function destroyChart() {
     // bump first so an already queued render callback cannot restore the old chart
     chartGeneration += 1;
+    if (chart?._cleanupDonut) {
+      chart._cleanupDonut();
+      delete chart._cleanupDonut;
+    }
     if (chart && typeof window.Plotly?.purge === 'function') {
       try { window.Plotly.purge(chart); } catch (_) { /* purge can fail during chart teardown */ }
     }
@@ -508,7 +592,7 @@ export function initResultsPanel({
 function createExportModal({
   title = 'Export preview', previewSrcs, downloadName, onDownload, onDownloadPdf, onClose,
 }) {
-  const { overlay, backdrop, dialog, closeButton, close } = openModal({
+  const { overlay, dialog, closeButton, close } = openModal({
     id: 'results-export',
     title,
     closeLabel: `Close ${title.toLowerCase()}`,
@@ -516,7 +600,6 @@ function createExportModal({
     onClose,
   });
 
-  backdrop.dataset.exportBackdrop = '';
   closeButton.dataset.exportClose = '';
 
   const previewWrap = document.createElement('div');
@@ -534,24 +617,9 @@ function createExportModal({
 
   const actions = document.createElement('div');
   actions.className = 'modal__footer';
-  const downloadButton = onDownload ? document.createElement('button') : null;
-  if (downloadButton) {
-    downloadButton.type = 'button';
-    downloadButton.className = 'modal__button';
-    downloadButton.dataset.exportDownload = '';
-    downloadButton.textContent = 'Download PNG';
-  }
-
-  const pdfDownloadButton = document.createElement('button');
-  pdfDownloadButton.type = 'button';
-  pdfDownloadButton.className = 'modal__button';
-  pdfDownloadButton.dataset.exportPdfDownload = '';
-  pdfDownloadButton.textContent = 'Download PDF';
-  const status = document.createElement('p');
-  status.className = 'modal__status';
-  status.dataset.exportStatus = '';
-  status.setAttribute('role', 'status');
-  status.setAttribute('aria-live', 'polite');
+  const downloadButton = onDownload ? createModalButton('Download PNG', 'exportDownload') : null;
+  const pdfDownloadButton = createModalButton('Download PDF', 'exportPdfDownload');
+  const status = createExportStatus();
   const buttons = document.createElement('div');
   buttons.className = 'modal__buttons';
   buttons.append(...[downloadButton, pdfDownloadButton].filter(Boolean));
@@ -596,11 +664,7 @@ function createExportChooserModal({ group, title, onReport, onCsv, onMap, onClos
 
   const body = document.createElement('div');
   body.className = 'modal__body results-export-chooser__options';
-  const status = document.createElement('p');
-  status.className = 'modal__status';
-  status.dataset.exportStatus = '';
-  status.setAttribute('role', 'status');
-  status.setAttribute('aria-live', 'polite');
+  const status = createExportStatus();
 
   const choices = [
     {
@@ -614,7 +678,7 @@ function createExportChooserModal({ group, title, onReport, onCsv, onMap, onClos
       key: 'csv',
       icon: 'fa-file-csv',
       label: 'Summary data (CSV)',
-      detail: `Coverage, coverage by camera provider, area, and mapped land breakdown for every ${group.unit}`,
+      detail: `Coverage, coverage by camera provider, area, and viewshed land breakdown for every ${group.unit}`,
       run: () => {
         onCsv();
         status.textContent = 'CSV downloaded.';
@@ -653,12 +717,34 @@ function createExportChooserModal({ group, title, onReport, onCsv, onMap, onClos
   return { close, status };
 }
 
-function downloadBlob(blob, filename) {
-  const url = URL.createObjectURL(blob);
+function createModalButton(label, dataKey) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'modal__button';
+  button.dataset[dataKey] = '';
+  button.textContent = label;
+  return button;
+}
+
+function createExportStatus() {
+  const status = document.createElement('p');
+  status.className = 'modal__status';
+  status.dataset.exportStatus = '';
+  status.setAttribute('role', 'status');
+  status.setAttribute('aria-live', 'polite');
+  return status;
+}
+
+function triggerDownload(href, filename) {
   const anchor = document.createElement('a');
   anchor.download = filename;
-  anchor.href = url;
+  anchor.href = href;
   anchor.click();
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  triggerDownload(url, filename);
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
@@ -680,22 +766,12 @@ function renderPolygon(type, properties, cameraCounts, whole = null) {
   }
 
   const wrapper = document.createElement('div');
-  const coverage = coverageFor(properties);
-  const total = finite(properties.landAreaSqKm);
-  const covered = finite(properties.cameraViewshedAreaSqKm);
   const name = properties.name || properties.label || 'selected area';
   wrapper.className = 'results-panel__body';
 
-  wrapper.append(selfLine(coverage == null ? 'Coverage unavailable' : `${formatPercent(coverage)}% covered by fire detection cameras`, 'results-panel__lead'));
-
-  // area totals need valid source values; missing coverage must stay unavailable, not zero
-  if (coverage != null && covered != null && total != null) {
-    wrapper.append(selfLine(
-      `${formatNumber(covered * SQMI_PER_SQKM)} mi² of ${name} is covered by fire detection cameras, out of total ${formatNumber(total * SQMI_PER_SQKM)} mi²`,
-    ));
-  } else if (total != null) {
-    wrapper.append(selfLine(`${formatNumber(total * SQMI_PER_SQKM)} mi² total area`));
-  }
+  const [leadLine, detailLine] = polygonSummaryLines(properties);
+  wrapper.append(selfLine(leadLine, 'results-panel__lead'));
+  if (detailLine) wrapper.append(selfLine(detailLine));
   const cameras = cameraCountBadges(cameraCounts);
   if (cameras) wrapper.append(cameras);
 
@@ -718,7 +794,7 @@ function renderPolygon(type, properties, cameraCounts, whole = null) {
   }
 
   if (polygonShowsDonut(type, properties)) {
-    wrapper.append(landMixSection(properties.landMix, 'Mapped land breakdown'));
+    wrapper.append(landMixSection(properties.landMix, 'Viewshed land breakdown'));
   }
 
   return wrapper;
@@ -857,7 +933,6 @@ function renderCamera(properties, metrics) {
   const viewer = !pano ? null
     : properties.viewerUrl ? { url: properties.viewerUrl, name: properties.viewerName }
       : PANO_DEFAULT_VIEWER;
-  const isPano = Boolean(viewer);
   const imageUrl = safeHttpsUrl(properties.image);
   const preview = document.createElement('div');
   preview.className = 'results-panel__camera-preview';
@@ -867,7 +942,7 @@ function renderCamera(properties, metrics) {
   unavailable.className = 'results-panel__camera-placeholder';
   // EnviroVision ForestWatch imagery goes to fire agencies and responders, with no public viewer
   const isEnviroVision = properties.provider === 'envirovision' || /^EnviroVision/.test(properties.operator || '');
-  unavailable.textContent = isPano
+  unavailable.textContent = pano
     ? `Camera view available on ${viewer.name}, provided by Pano AI`
     : isEnviroVision ? 'No public camera preview is available. EnviroVision ForestWatch imagery is limited to approved agencies.'
       // ALERTWest keeps these sites out of its API for landowner privacy
@@ -893,11 +968,11 @@ function renderCamera(properties, metrics) {
   const pan = formatPan(properties.pan);
   const overlay = document.createElement('div');
   overlay.className = 'results-panel__camera-overlay';
-  const fallbackFeed = isPano ? viewer.url : properties.id == null ? '' : `https://alertwest.live/cam-console/${encodeURIComponent(String(properties.id))}`;
+  const fallbackFeed = pano ? viewer.url : properties.id == null ? '' : `https://alertwest.live/cam-console/${encodeURIComponent(String(properties.id))}`;
   const feed = safeCameraFeedUrl(properties.feed || properties.url || properties.link || fallbackFeed, viewer);
 
   // a Pano camera without its own page still opens the viewer's front page
-  const feedLabel = isPano && feed === viewer.url ? `Open ${viewer.name}` : 'Open live camera feed';
+  const feedLabel = pano && feed === viewer.url ? `Open ${viewer.name}` : 'Open live camera feed';
   if (feed) {
     // links open separately and cannot reach the parent window through window.opener
     const a = document.createElement('a');
@@ -921,19 +996,31 @@ function renderCamera(properties, metrics) {
   wrapper.append(preview);
   if (!cameraCoverageAvailable(metrics)) {
     wrapper.append(selfLine(cameraUnavailableMessage(properties, metrics), 'results-panel__lead'));
+    appendProtectionDistrict(wrapper, properties);
     return wrapper;
   }
 
   const area = finite(metrics.landAreaSqKm);
   if (area != null) {
-    wrapper.append(selfLine(`${formatNumber(area * SQMI_PER_SQKM)} mi² camera viewshed`, 'results-panel__lead'));
+    wrapper.append(selfLine(`${formatSqMiles(area)} mi² camera viewshed`, 'results-panel__lead'));
   }
+  appendProtectionDistrict(wrapper, properties);
 
   if (Array.isArray(metrics.landMix) && metrics.landMix.length > 0) {
-    wrapper.append(landMixSection(metrics.landMix, 'Viewshed mapped land breakdown'));
+    wrapper.append(landMixSection(metrics.landMix, 'Camera viewshed land breakdown'));
   }
 
   return wrapper;
+}
+
+// the ODF protection district and unit an EnviroVision camera belongs to
+function appendProtectionDistrict(wrapper, { protectionDistrict, protectionUnit }) {
+  if (!protectionDistrict && !protectionUnit) return;
+  const details = document.createElement('div');
+  details.className = 'results-panel__camera-district';
+  if (protectionDistrict) details.append(selfLine(`Protection district: ${protectionDistrict}`));
+  if (protectionUnit) details.append(selfLine(`Protection unit: ${protectionUnit}`));
+  wrapper.append(details);
 }
 
 function landMixSection(landMix, chartLabel) {
@@ -945,12 +1032,7 @@ function landMixSection(landMix, chartLabel) {
   const title = document.createElement('h3');
   title.className = 'results-panel__land-mix-title';
   title.textContent = LAND_MIX_TITLE;
-  const infoButton = document.createElement('button');
-  infoButton.type = 'button';
-  infoButton.className = 'info-button results-panel__land-info';
-  infoButton.dataset.tooltip = LAND_MIX_INFO;
-  infoButton.setAttribute('aria-label', LAND_MIX_INFO);
-  infoButton.innerHTML = '<i class="fa-regular fa-circle-info" aria-hidden="true"></i>';
+  const infoButton = createInfoButton(LAND_MIX_INFO, 'results-panel__land-info');
   heading.append(title, infoButton);
   const chart = document.createElement('div');
   chart.className = 'results-panel__chart';
@@ -958,22 +1040,20 @@ function landMixSection(landMix, chartLabel) {
   chart.setAttribute('role', 'img');
   chart.setAttribute('aria-label', chartLabel);
 
-  // stat rows remain the readable source of truth if chart rendering is unavailable
+  // stat rows remain the readable source of truth if chart rendering is unavailable;
+  // once the chart draws, its slice labels show the same shares and these rows stay for screen readers
   const stats = document.createElement('div');
   stats.className = 'results-panel__land-stats';
   stats.dataset.resultsLandStats = '';
   appendLandStats(stats, landMix);
-  const note = document.createElement('p');
-  note.className = 'results-panel__land-note';
-  note.textContent = 'Entries under 1% are not shown.';
-  section.append(heading, chart, stats, note);
+  section.append(heading, chart, stats);
   return section;
 }
 
 function appendLandStats(container, landMix) {
   // filter invalid and sub-1% shares before assigning colors by visible row order
   usableLandMix(landMix).forEach((item, index) => {
-    const label = item.label || item.type || 'Other/unclassified';
+    const label = landMixLabel(item);
     const p = document.createElement('p');
     p.className = 'results-panel__land-stat';
     const swatch = document.createElement('span');
@@ -985,6 +1065,10 @@ function appendLandStats(container, landMix) {
     p.append(swatch, text);
     container.append(p);
   });
+}
+
+function landMixLabel(item) {
+  return item.label || item.type || 'Other/unclassified';
 }
 
 function landMixColor(label, index = 0) {
@@ -1007,11 +1091,275 @@ export function loadPlotly() {
   return plotlyLoad;
 }
 
+// target ring size matches the panel's original unlabelled donut; labels sit around it in an SVG overlay
+const DONUT_MAX_DIAMETER = 166;
+const DONUT_MIN_DIAMETER = 112;
+const DONUT_MIN_SIDE_WIDTH = 82;
+const DONUT_LABEL_FONT_SIZE = 11;
+const DONUT_LABEL_LINE_HEIGHT = 13.5;
+const DONUT_LABEL_GAP = 6;
+const DONUT_EDGE_PAD = 4;
+const DONUT_RING_CLEARANCE = 10;
+const DONUT_STUB_LENGTH = 8;
+const DONUT_TEXT_GAP = 4;
+const DONUT_TOP_PAD = 6;
+const DONUT_BOTTOM_PAD = 6;
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+let donutMeasureContext = null;
+
+function measureDonutText(text, bold = false) {
+  if (!donutMeasureContext && typeof document?.createElement === 'function') {
+    try {
+      donutMeasureContext = document.createElement('canvas').getContext('2d');
+    } catch (_) {
+      donutMeasureContext = null;
+    }
+  }
+  if (donutMeasureContext?.measureText) {
+    donutMeasureContext.font = `${bold ? '600 ' : ''}${DONUT_LABEL_FONT_SIZE}px "Clarity City", sans-serif`;
+    return donutMeasureContext.measureText(text).width;
+  }
+  return String(text).length * (bold ? 6.4 : 6.0);
+}
+
+// splits at spaces, and after "/" only when a compound word like "Other/unclassified" exceeds maxWidth
+function wrapDonutLabel(label, pctText, maxWidth) {
+  const tokens = [];
+  for (const word of `${label}`.split(/\s+/).filter(Boolean)) {
+    if (word.includes('/') && measureDonutText(word) > maxWidth) {
+      const parts = word.split('/');
+      parts.forEach((part, index) => {
+        if (!part && index === parts.length - 1) return;
+        tokens.push(index < parts.length - 1 ? `${part}/` : part);
+      });
+    } else {
+      tokens.push(word);
+    }
+  }
+
+  const lines = [];
+  for (const token of tokens) {
+    const last = lines.length - 1;
+    if (last >= 0 && measureDonutText(`${lines[last]} ${token}`) <= maxWidth) {
+      lines[last] += ` ${token}`;
+    } else {
+      lines.push(token);
+    }
+  }
+
+  if (!lines.length) return [{ text: '', pct: pctText }];
+  const lastIndex = lines.length - 1;
+  const lastWidth = measureDonutText(`${lines[lastIndex]} `) + measureDonutText(pctText, true);
+  if (lastWidth <= maxWidth) {
+    return lines.map((text, index) => ({ text, pct: index === lastIndex ? pctText : null }));
+  }
+  return [...lines.map((text) => ({ text, pct: null })), { text: '', pct: pctText }];
+}
+
+function circleHalfWidthAtSpan(yTop, yBottom, cy, radius) {
+  const dy = yTop <= cy && cy <= yBottom
+    ? 0
+    : Math.min(Math.abs(yTop - cy), Math.abs(yBottom - cy));
+  return dy >= radius ? 0 : Math.sqrt(radius * radius - dy * dy);
+}
+
+function computeDonutLayout(rows, width) {
+  const safeWidth = Math.max(220, Math.round(width || 338));
+  const diameter = Math.round(Math.min(
+    DONUT_MAX_DIAMETER,
+    Math.max(DONUT_MIN_DIAMETER, safeWidth - DONUT_MIN_SIDE_WIDTH * 2),
+  ));
+  const radius = diameter / 2;
+  const cx = safeWidth / 2;
+  const total = rows.reduce((sum, row) => sum + row.percentage, 0) || 1;
+
+  let cumulative = 0;
+  const items = rows.map((row) => {
+    const startFrac = cumulative / total;
+    cumulative += row.percentage;
+    const midFrac = (startFrac + cumulative / total) / 2;
+    const theta = midFrac * Math.PI * 2;
+    const ux = Math.sin(theta);
+    const uy = -Math.cos(theta);
+    return {
+      label: landMixLabel(row),
+      pctText: `${formatPercent(row.percentage)}%`,
+      theta,
+      ux,
+      uy,
+      side: rows.length === 1 ? 'center' : (ux >= 0 ? 'right' : 'left'),
+      rimX: cx + radius * ux,
+      rimY: radius * uy,
+      stubX: cx + (radius + DONUT_STUB_LENGTH) * ux,
+      stubY: (radius + DONUT_STUB_LENGTH) * uy,
+      y: (radius + DONUT_STUB_LENGTH) * uy,
+      textX: cx,
+      availW: safeWidth - DONUT_EDGE_PAD * 2,
+      lines: [],
+      h: DONUT_LABEL_LINE_HEIGHT,
+    };
+  });
+
+  if (items.length === 1) {
+    const item = items[0];
+    item.lines = wrapDonutLabel(item.label, item.pctText, safeWidth - DONUT_EDGE_PAD * 2);
+    item.h = item.lines.length * DONUT_LABEL_LINE_HEIGHT;
+    item.textX = cx;
+    item.y = radius + 16 + item.h / 2;
+    item.points = [[cx, radius], [cx, radius + 11]];
+  } else {
+    // left runs top-to-bottom as theta decreases from 2*pi to pi; right as theta increases from 0 to pi
+    const left = items.filter((item) => item.side === 'left').sort((a, b) => b.theta - a.theta);
+    const right = items.filter((item) => item.side === 'right').sort((a, b) => a.theta - b.theta);
+
+    const placeHorizontally = (item) => {
+      const ringHalf = circleHalfWidthAtSpan(item.y - item.h / 2, item.y + item.h / 2, 0, radius + DONUT_RING_CLEARANCE);
+      if (item.side === 'left') {
+        const textRight = Math.max(
+          DONUT_EDGE_PAD + 64,
+          Math.min(cx - ringHalf, item.stubX - DONUT_TEXT_GAP - 2, cx - 6),
+        );
+        item.textX = textRight;
+        item.availW = textRight - DONUT_EDGE_PAD;
+      } else {
+        const textLeft = Math.min(
+          safeWidth - DONUT_EDGE_PAD - 64,
+          Math.max(cx + ringHalf, item.stubX + DONUT_TEXT_GAP + 2, cx + 6),
+        );
+        item.textX = textLeft;
+        item.availW = (safeWidth - DONUT_EDGE_PAD) - textLeft;
+      }
+    };
+
+    const spreadSide = (sideItems) => {
+      sideItems.forEach((item) => { item.y = item.stubY; });
+      // push upper-half labels upward away from the equator and lower-half labels downward
+      const upper = sideItems.filter((item) => item.uy <= 0).reverse();
+      const lower = sideItems.filter((item) => item.uy > 0);
+      for (let i = 1; i < upper.length; i += 1) {
+        const maxCenterY = upper[i - 1].y - upper[i - 1].h / 2 - DONUT_LABEL_GAP - upper[i].h / 2;
+        if (upper[i].y > maxCenterY) upper[i].y = maxCenterY;
+      }
+      for (let i = 1; i < lower.length; i += 1) {
+        const minCenterY = lower[i - 1].y + lower[i - 1].h / 2 + DONUT_LABEL_GAP + lower[i].h / 2;
+        if (lower[i].y < minCenterY) lower[i].y = minCenterY;
+      }
+      if (upper.length && lower.length) {
+        const overlap = (upper[0].y + upper[0].h / 2 + DONUT_LABEL_GAP) - (lower[0].y - lower[0].h / 2);
+        if (overlap > 0) {
+          const shiftUp = overlap / 2;
+          const shiftDown = overlap - shiftUp;
+          upper.forEach((item) => { item.y -= shiftUp; });
+          lower.forEach((item) => { item.y += shiftDown; });
+        }
+      }
+    };
+
+    // relax width -> line count -> vertical spread; moving away from the equator only widens available room
+    for (let pass = 0; pass < 3; pass += 1) {
+      items.forEach((item) => {
+        placeHorizontally(item);
+        item.lines = wrapDonutLabel(item.label, item.pctText, item.availW);
+        item.h = item.lines.length * DONUT_LABEL_LINE_HEIGHT;
+      });
+      spreadSide(left);
+      spreadSide(right);
+    }
+
+    items.forEach((item) => {
+      placeHorizontally(item);
+      const lineY = item.y;
+      const ringAtLine = circleHalfWidthAtSpan(lineY, lineY, 0, radius + 4);
+      const isLeft = item.side === 'left';
+      const endX = isLeft ? item.textX + DONUT_TEXT_GAP : item.textX - DONUT_TEXT_GAP;
+      const kneeX = isLeft
+        ? Math.min(item.stubX, cx - ringAtLine)
+        : Math.max(item.stubX, cx + ringAtLine);
+      const needsRadialStub = (item.uy < 0 && lineY < item.stubY - 2)
+        || (item.uy > 0 && lineY > item.stubY + 2);
+      const hasHorizontal = isLeft ? kneeX > endX + 1 : kneeX < endX - 1;
+      if (!hasHorizontal) {
+        item.points = [[item.rimX, item.rimY], [endX, lineY]];
+      } else if (needsRadialStub) {
+        item.points = [[item.rimX, item.rimY], [item.stubX, item.stubY], [kneeX, lineY], [endX, lineY]];
+      } else {
+        item.points = [[item.rimX, item.rimY], [kneeX, lineY], [endX, lineY]];
+      }
+    });
+  }
+
+  const minY = Math.min(-radius, ...items.map((item) => item.y - item.h / 2));
+  const maxY = Math.max(radius, ...items.map((item) => item.y + item.h / 2));
+  const rawCy = DONUT_TOP_PAD - minY;
+  const height = Math.ceil(maxY - minY + DONUT_TOP_PAD + DONUT_BOTTOM_PAD);
+
+  // align SVG coordinates to Plotly's exact integer margin box so leaders meet the ring pixel-for-pixel
+  const leftMargin = Math.round(cx - radius);
+  const rightMargin = safeWidth - leftMargin - diameter;
+  const topMargin = Math.round(rawCy - radius);
+  const bottomMargin = height - topMargin - diameter;
+  const shiftX = (leftMargin + radius) - cx;
+  const shiftY = topMargin + radius;
+
+  items.forEach((item) => {
+    item.textX += shiftX;
+    item.y += shiftY;
+    item.points = item.points.map(([px, py]) => [px + shiftX, py + shiftY]);
+  });
+
+  return {
+    width: safeWidth,
+    height,
+    margin: { t: topMargin, r: rightMargin, b: bottomMargin, l: leftMargin },
+    items,
+  };
+}
+
+function buildDonutLabelOverlay(layout) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', 'results-panel__chart-labels');
+  svg.setAttribute('viewBox', `0 0 ${layout.width} ${layout.height}`);
+  svg.setAttribute('width', String(layout.width));
+  svg.setAttribute('height', String(layout.height));
+  svg.setAttribute('aria-hidden', 'true');
+
+  for (const item of layout.items) {
+    const polyline = document.createElementNS(SVG_NS, 'polyline');
+    polyline.setAttribute('class', 'results-panel__chart-leader');
+    polyline.setAttribute('points', item.points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' '));
+    svg.append(polyline);
+
+    const text = document.createElementNS(SVG_NS, 'text');
+    text.setAttribute('class', 'results-panel__chart-label');
+    text.setAttribute('x', item.textX.toFixed(1));
+    text.setAttribute('text-anchor', item.side === 'left' ? 'end' : item.side === 'right' ? 'start' : 'middle');
+
+    // position first baseline so the full multi-line block centers vertically on item.y
+    const firstBaseline = item.y - item.h / 2 + DONUT_LABEL_FONT_SIZE * 0.85;
+    item.lines.forEach((line, index) => {
+      const tspan = document.createElementNS(SVG_NS, 'tspan');
+      tspan.setAttribute('x', item.textX.toFixed(1));
+      tspan.setAttribute('y', (firstBaseline + index * DONUT_LABEL_LINE_HEIGHT).toFixed(1));
+      if (line.text) tspan.append(line.pct ? `${line.text} ` : line.text);
+      if (line.pct) {
+        const pctSpan = document.createElementNS(SVG_NS, 'tspan');
+        pctSpan.setAttribute('class', 'results-panel__chart-pct');
+        pctSpan.textContent = line.pct;
+        tspan.append(pctSpan);
+      }
+      text.append(tspan);
+    });
+    svg.append(text);
+  }
+  return svg;
+}
+
 async function renderDonut(host, landMix) {
   // the text breakdown survives both missing data and a missing Plotly bundle
   const rows = usableLandMix(landMix);
   if (!rows.length) {
-    host.textContent = 'Mapped land breakdown data unavailable.';
+    host.textContent = 'Viewshed land breakdown data unavailable.';
     return host;
   }
 
@@ -1023,37 +1371,91 @@ async function renderDonut(host, landMix) {
 
   // reduced motion keeps the chart static and non-interactive
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  // keep data order stable so slice colors match the adjacent text swatches
-  return window.Plotly.newPlot(host, [{
+  const trace = {
     type: 'pie',
     hole: 0.6,
-    labels: rows.map(x => x.label || x.type || 'Other/unclassified'),
-    values: rows.map(x => x.percentage),
+    labels: rows.map(landMixLabel),
+    values: rows.map((x) => x.percentage),
     textinfo: 'none',
-    hoverinfo: reducedMotion ? 'skip' : 'label+percent',
-    hovertemplate: reducedMotion ? null : '%{label}: %{percent}<extra></extra>',
-    marker: { colors: rows.map((row, i) => landMixColor(row.label || row.type || 'Other/unclassified', i)) },
+    textposition: 'none',
+    // the labels beside the ring already say what a hover would
+    hoverinfo: 'skip',
+    marker: { colors: rows.map((row, i) => landMixColor(landMixLabel(row), i)) },
     sort: false,
-  }], {
-    margin: { t: 8, r: 4, b: 4, l: 4 },
-    showlegend: false,
-    paper_bgcolor: 'transparent',
-    plot_bgcolor: 'transparent',
-    font: { color: '#fff', family: '"Clarity City", sans-serif' },
-  }, {
+    direction: 'clockwise',
+  };
+  const plotConfig = {
     displayModeBar: false,
-    responsive: true,
+    responsive: false,
     staticPlot: reducedMotion,
-  }).then(() => host, () => {
+  };
+
+  let lastWidth = 0;
+  let disposed = false;
+
+  const draw = async (width, isUpdate = false) => {
+    const layout = computeDonutLayout(rows, width);
+    lastWidth = layout.width;
+    const plotLayout = {
+      width: layout.width,
+      height: layout.height,
+      margin: layout.margin,
+      showlegend: false,
+      paper_bgcolor: 'transparent',
+      plot_bgcolor: 'transparent',
+      font: { color: '#fff', family: '"Clarity City", sans-serif' },
+    };
+    if (isUpdate && typeof window.Plotly?.react === 'function') {
+      await window.Plotly.react(host, [trace], plotLayout, plotConfig);
+    } else {
+      await window.Plotly.newPlot(host, [trace], plotLayout, plotConfig);
+    }
+    if (disposed || !host.isConnected) return;
+    host.querySelector('.results-panel__chart-labels')?.remove();
+    if (typeof document.createElementNS === 'function') {
+      host.append(buildDonutLabelOverlay(layout));
+    }
+  };
+
+  try {
+    await draw(host.clientWidth);
+  } catch (_) {
     host.textContent = 'Chart unavailable. Land shares are listed below.';
     return host;
+  }
+
+  let resizeObserver = null;
+  if (typeof ResizeObserver === 'function') {
+    resizeObserver = new ResizeObserver(() => {
+      if (disposed || !host.isConnected) return;
+      const nextWidth = Math.round(host.clientWidth);
+      if (nextWidth > 0 && Math.abs(nextWidth - lastWidth) >= 2) {
+        draw(nextWidth, true).catch(() => {});
+      }
+    });
+    resizeObserver.observe(host);
+  }
+
+  // re-measure once web fonts finish loading so wrapped widths match the rendered font
+  document.fonts?.ready?.then(() => {
+    if (disposed || !host.isConnected) return;
+    draw(host.clientWidth || lastWidth, true).catch(() => {});
   });
+
+  host._cleanupDonut = () => {
+    disposed = true;
+    resizeObserver?.disconnect();
+    resizeObserver = null;
+    host.querySelector('.results-panel__chart-labels')?.remove();
+  };
+
+  return host;
 }
 
 // export overlay measurements are CSS pixels before canvas scaling
 const EXPORT_MARGIN = 16;
-const EXPORT_STATS_WIDTH = 360;
+// the results card is wider than the legend so its larger text keeps a readable line length
+const EXPORT_STATS_WIDTH = 460;
 const EXPORT_LEGEND_WIDTH = 320;
 
 // legend and results cards draw at this share of their design size so more of the map shows
@@ -1063,12 +1465,13 @@ const EXPORT_HEADING_FONT = '"Roboto Condensed", "Clarity City", "Segoe UI", san
 const EXPORT_LEGEND_SWATCH_SIZE = 20;
 const EXPORT_LEGEND_SWATCH_GAP = 10;
 const EXPORT_LEGEND_TEXT_OFFSET = EXPORT_LEGEND_SWATCH_SIZE + EXPORT_LEGEND_SWATCH_GAP;
-const EXPORT_LEGEND_COMPANION_GAP = 0;
 
 // selection rows carry place and camera names, which can outgrow one legend line
 const EXPORT_LEGEND_LABEL_CHARS = 30;
 const EXPORT_LEGEND_LINE_HEIGHT = 18;
 const EXPORT_PANEL_FILL = 'rgba(47, 46, 46, 0.9)';
+// the export's title follows the selection's name, as in "Mt. Hood National Forest Fire Camera Coverage"
+const EXPORT_TITLE = 'Fire Camera Coverage';
 
 // fallback visuals for integrations that provide labels without DOM swatches
 const EXPORT_LEGEND_VISUALS = Object.freeze({
@@ -1077,15 +1480,27 @@ const EXPORT_LEGEND_VISUALS = Object.freeze({
   'EnviroVision cameras': { type: 'icon', src: 'img/envirovision-camera-marker.svg' },
   'Camera viewsheds': { type: 'swatch', style: 'fill', color: '#F28D05' },
   'ALERTWest camera viewsheds': { type: 'swatch', style: 'fill', color: '#F28D05' },
-  'Pano AI camera viewsheds': { type: 'swatch', style: 'fill', color: '#3898ec' },
-  'EnviroVision camera viewsheds': { type: 'swatch', style: 'fill', color: '#4fa83d' },
+  'Pano AI camera viewsheds': { type: 'swatch', style: 'fill', color: '#4152d9' },
+  'EnviroVision camera viewsheds': { type: 'swatch', style: 'fill', color: '#0d8f7f' },
   'Standing lookouts': { type: 'swatch', style: 'circle', color: '#8154BD' },
   'National forests': { type: 'swatch', style: 'outline', color: '#3b7d4f' },
-  'BLM lands': { type: 'swatch', style: 'fill', color: '#f6d94a' },
-  'OR Burn probability (QWRA)': { type: 'swatch', style: 'burn-probability' },
+  'DOI lands': { type: 'swatch', style: 'fill', color: '#f6d94a' },
+  'State lands': { type: 'swatch', style: 'outline', color: '#348bb0' },
+  'Burn probability (QWRA)': { type: 'swatch', style: 'burn-probability' },
   'Transmission lines': { type: 'swatch', style: 'line', color: '#c2188f' },
   'Current fires (NIFC)': { type: 'icon', src: 'img/fire-marker.svg' },
   'Prescribed fires (Watch Duty)': { type: 'icon', src: 'img/prescribed-marker.svg' },
+});
+
+const EXPORT_FIRE_PERIMETER_ROW = Object.freeze({
+  label: 'Current fire perimeters (NIFC)',
+  visual: Object.freeze({
+    type: 'swatch',
+    style: 'outline',
+    color: CURRENT_FIRE_PERIMETER_STYLE.lineColor,
+    fillColor: CURRENT_FIRE_PERIMETER_STYLE.fillColor,
+    fillOpacity: CURRENT_FIRE_PERIMETER_STYLE.fillOpacity,
+  }),
 });
 
 // the export names viewsheds without repeating "camera" on every row
@@ -1121,6 +1536,8 @@ const EXPORT_VIEWSHED_OUTLINES = Object.freeze({
   outdoors: '#F28D05',
   satellite: '#F4F1EA',
 });
+// rings around dimmed samples fade and grey as much as the dimmed viewshed fill does on the map
+const EXPORT_DIMMED_VIEWSHED_ALPHA = 0.4;
 
 // partner logos sit left to right in the bottom-right corner, under the results card
 const EXPORT_LOGOS = Object.freeze([
@@ -1137,30 +1554,56 @@ const EXPORT_LOGO_TEXT_OFFSET = 4;
 async function loadExportFonts() {
   await Promise.all([
     document.fonts?.load(`600 16px ${EXPORT_HEADING_FONT}`),
+    document.fonts?.load(`400 16px ${EXPORT_HEADING_FONT}`),
+    document.fonts?.load(`300 16px ${EXPORT_HEADING_FONT}`),
     document.fonts?.ready,
   ]);
 }
 
-async function composeExport({ mapCanvas, map, basemap, legendItems, title, current, chart }) {
+async function composeExport({ mapCanvas, basemap, mapCrop, legendItems, title, current, chart }) {
   // fail early before creating a blank or misleading preview
   if (!mapCanvas || typeof mapCanvas.toDataURL !== 'function' || mapCanvas.width < 2 || mapCanvas.height < 2) {
     throw new Error('Map canvas unavailable');
   }
 
+  const assets = await loadOverlayAssets(chart);
+  const mapImage = await loadImage(mapCanvas.toDataURL('image/png'));
+
+  const source = exportMapSource(mapImage, mapCanvas, mapCrop);
+  const { width, height } = exportCanvasSize(source.width, source.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(mapImage, source.x, source.y, source.width, source.height, 0, 0, width, height);
+  await drawExportOverlays(ctx, width, height, { assets, legendItems, basemap, title, current });
+  return canvas.toDataURL('image/png');
+}
+
+// the export's size for a map raster of this size: its aspect ratio, at a readable minimum width
+function exportCanvasSize(sourceWidth, sourceHeight) {
+  const width = Math.max(1000, sourceWidth || 1000);
+  const height = Math.round((sourceHeight || 600) * width / (sourceWidth || width));
+  return { width, height };
+}
+
+// fonts, logos, and the land chart raster that the cards drawn over the map need
+async function loadOverlayAssets(chart) {
   await loadExportFonts();
   // a logo that fails to load is left out rather than failing the whole export
   const logos = (await Promise.all(EXPORT_LOGOS.map((src) => loadImage(src).catch(() => null)))).filter(Boolean);
-  const mapImage = await loadImage(mapCanvas.toDataURL('image/png'));
   let chartImage = null;
   if (chart && typeof window.Plotly?.toImage === 'function') {
     try {
       // rasterize Plotly separately so the canvas export does not depend on SVG internals
       // the panel titles the chart in HTML, so the raster needs its own title
+      // the export lists the shares beside the chart, so its slices go unlabelled
+      const { width: _w, height: _h, ...exportLayout } = chart.layout || {};
       const figure = chart.data ? {
-        data: chart.data,
+        data: chart.data.map((trace) => ({ ...trace, textposition: 'none' })),
         layout: {
-          ...chart.layout,
-          margin: { ...chart.layout?.margin, t: 36 },
+          ...exportLayout,
+          margin: { t: 36, r: 4, b: 4, l: 4 },
           title: {
             text: LAND_MIX_TITLE,
             x: 0.5,
@@ -1172,38 +1615,39 @@ async function composeExport({ mapCanvas, map, basemap, legendItems, title, curr
       chartImage = await loadImage(await window.Plotly.toImage(figure, { format: 'png', width: 500, height: 300, scale: 2 }));
     } catch (_) { /* text rows still carry the land shares when rasterization fails */ }
   }
+  return { logos, chartImage };
+}
 
-  // preserve the map aspect ratio while enforcing a readable minimum export width
-  const width = Math.max(1000, mapImage.width || 1000);
-  const height = Math.round((mapImage.height || 600) * width / (mapImage.width || width));
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  drawExportMap(ctx, mapImage, width, height, mapCanvas, map, current);
+// the legend and results cards, attribution, and logos, drawn over a map of this pixel size
+// the export draws them over the map; the framing step draws them alone over its window
+// returns where the cards landed and the margins kept clear around the map, as shares of the
+// export's width and height, so the map can be framed to keep the selection out from under them
+async function drawExportOverlays(ctx, width, height, { assets, legendItems, basemap, title, current }) {
+  const { logos, chartImage } = assets;
 
   // map canvas dimensions use device pixels while overlays use CSS pixels
   // 1200 CSS px is the overlay design width; larger map rasters scale the cards up
   const overlayScale = Math.max(1, width / 1200);
   const frameWidth = width / overlayScale;
   const frameHeight = height / overlayScale;
-  ctx.save();
-  ctx.scale(overlayScale, overlayScale);
 
   // resolve legend visuals before layout so loaded icons and labels share one pass
   const legendRows = await preloadLegendVisuals((legendItems || []).filter((row) => row?.label));
 
+  ctx.save();
+  ctx.scale(overlayScale, overlayScale);
+
   // reserve chart space only when Plotly produced a raster image
   const statsContent = exportStatsContent(current);
-  const statsLayout = layoutStatsPanel({
-    ctx,
+  const statsLayout = layoutStatsPanel(ctx, {
     width: EXPORT_STATS_WIDTH,
-    title,
     ...statsContent,
-    chartHeight: chartImage ? 180 : 0,
+    chartHeight: chartImage ? 200 : 0,
   });
 
-  const legendLayout = layoutLegendPanel({ ctx, width: EXPORT_LEGEND_WIDTH, rows: legendRows });
+  const legendLayout = layoutLegendPanel({ width: EXPORT_LEGEND_WIDTH, rows: legendRows });
+  // a long selection name wraps before it reaches the results card's column
+  const titleLayout = layoutTitle(ctx, title, (frameWidth - EXPORT_STATS_WIDTH * EXPORT_CARD_SCALE) / EXPORT_CARD_SCALE - EXPORT_MARGIN * 3);
   // logos are centered on the attribution line, so they reach higher than its text
   const footerHeight = Math.max(18, EXPORT_LOGO_TEXT_OFFSET + EXPORT_LOGO_HEIGHT / 2);
   const stackGap = 12;
@@ -1217,23 +1661,45 @@ async function composeExport({ mapCanvas, map, basemap, legendItems, title, curr
   const statsX = cardFrameWidth - cardMargin - EXPORT_STATS_WIDTH;
   const statsY = Math.max(cardMargin, maxPanelBottom - statsLayout.height);
   const legendX = cardMargin;
-  const legendY = Math.max(cardMargin, maxPanelBottom - legendLayout.height);
+  // a tall legend stops below the title card in the top left
+  const legendY = Math.max(cardMargin + titleLayout.height + stackGap, maxPanelBottom - legendLayout.height);
 
   ctx.save();
   ctx.scale(EXPORT_CARD_SCALE, EXPORT_CARD_SCALE);
+  drawTitle(ctx, cardMargin, cardMargin, titleLayout);
   drawLegendOverlay(ctx, legendX, legendY, legendLayout);
   drawStatsOverlay(ctx, statsX, statsY, statsLayout, chartImage);
   ctx.restore();
   drawExportAttribution(ctx, frameWidth, frameHeight, basemap);
   drawExportLogos(ctx, frameWidth, frameHeight, logos);
   ctx.restore();
-  return canvas.toDataURL('image/png');
+
+  const cardBox = (x, y, layout) => ({
+    left: x * EXPORT_CARD_SCALE / frameWidth,
+    top: y * EXPORT_CARD_SCALE / frameHeight,
+    right: (x + layout.width) * EXPORT_CARD_SCALE / frameWidth,
+    bottom: (y + layout.height) * EXPORT_CARD_SCALE / frameHeight,
+  });
+  return {
+    cards: [
+      // the title's box reaches its descenders, which hang below its last baseline
+      cardBox(cardMargin, cardMargin, { ...titleLayout, height: titleLayout.height + titleLayout.fontSize * 0.25 }),
+      cardBox(legendX, legendY, legendLayout),
+      cardBox(statsX, statsY, statsLayout),
+    ],
+    margins: {
+      top: EXPORT_MARGIN / frameHeight,
+      right: EXPORT_MARGIN / frameWidth,
+      bottom: (EXPORT_MARGIN + footerHeight) / frameHeight,
+      left: EXPORT_MARGIN / frameWidth,
+    },
+  };
 }
 
 async function createPdfFromImages(pngDataUrls) {
   // each composed image becomes one landscape letter page, fit inside the page
-  const pageWidth = 792;
-  const pageHeight = 612;
+  const pageWidth = REPORT_PAGE_WIDTH;
+  const pageHeight = REPORT_PAGE_HEIGHT;
   const encoder = new TextEncoder();
   const encode = (text) => encoder.encode(text);
   const joinBytes = (parts) => {
@@ -1281,7 +1747,7 @@ async function createPdfFromImages(pngDataUrls) {
         jpegBytes,
         encode('\nendstream\nendobj\n'),
       ]),
-      encode(`${pageId + 2} 0 obj\n<< /Length ${encoder.encode(imageCommand).length} >>\nstream\n${imageCommand}endstream\nendobj\n`),
+      encode(`${pageId + 2} 0 obj\n<< /Length ${encode(imageCommand).length} >>\nstream\n${imageCommand}endstream\nendobj\n`),
     );
   }
 
@@ -1404,7 +1870,7 @@ function drawReportTable(ctx, { heading, group, total, members, top, bottom }) {
   ctx.font = `11px ${EXPORT_FONT}`;
   if (coverage != null && covered != null && area != null) {
     ctx.fillText(
-      `${totalName(total, group)}: ${formatPercent(coverage)}% covered by fire detection cameras, ${formatNumber(covered * SQMI_PER_SQKM)} mi² of ${formatNumber(area * SQMI_PER_SQKM)} mi²`,
+      `${totalName(total, group)}: ${formatPercent(coverage)}% covered by fire detection cameras, ${formatSqMiles(covered)} mi² of ${formatSqMiles(area)} mi²`,
       REPORT_MARGIN, top + 22,
     );
   }
@@ -1475,8 +1941,8 @@ function drawReportTable(ctx, { heading, group, total, members, top, bottom }) {
     ctx.fillStyle = REPORT_TEXT;
     ctx.fillText(rowCoverage == null ? 'n/a' : `${formatPercent(rowCoverage)}%`, columns.bar + columns.barWidth + 8, textY);
     ctx.textAlign = 'right';
-    ctx.fillText(rowCovered == null ? '' : formatNumber(rowCovered * SQMI_PER_SQKM), columns.covered, textY);
-    ctx.fillText(rowArea == null ? '' : formatNumber(rowArea * SQMI_PER_SQKM), columns.total, textY);
+    ctx.fillText(rowCovered == null ? '' : formatSqMiles(rowCovered), columns.covered, textY);
+    ctx.fillText(rowArea == null ? '' : formatSqMiles(rowArea), columns.total, textY);
     ctx.textAlign = 'left';
   });
 }
@@ -1503,11 +1969,11 @@ function drawReportCards(ctx, { cards, top, bottom }) {
   ctx.fillStyle = REPORT_MUTED;
   ctx.font = `8px ${EXPORT_FONT}`;
   ctx.fillText(
-    'Covered area is land inside at least one fire detection camera viewshed. Land status shares come from mapped ownership parcels;',
+    'Covered area is land inside at least one fire detection camera viewshed. Land status shares are of the covered area,',
     REPORT_MARGIN, bottom - 12,
   );
 
-  ctx.fillText('unclassified includes unmapped private land. Shares under 1% are not shown.', REPORT_MARGIN, bottom - 2);
+  ctx.fillText('from mapped ownership parcels; unclassified includes unmapped private land. Shares under 1% are not shown.', REPORT_MARGIN, bottom - 2);
   if (split) drawProviderKey(ctx, REPORT_MARGIN, bottom - 28);
 }
 
@@ -1530,7 +1996,7 @@ function drawReportCard(ctx, x, y, width, height, properties) {
   if (covered != null && area != null) {
     ctx.fillStyle = REPORT_MUTED;
     ctx.font = `10px ${EXPORT_FONT}`;
-    ctx.fillText(`${formatNumber(covered * SQMI_PER_SQKM)} mi² covered of ${formatNumber(area * SQMI_PER_SQKM)} mi² total`, x + pad, y + 76);
+    ctx.fillText(`${formatSqMiles(covered)} mi² covered of ${formatSqMiles(area)} mi² total`, x + pad, y + 76);
   }
 
   const landMix = usableLandMix(properties.landMix);
@@ -1544,16 +2010,16 @@ function drawReportCard(ctx, x, y, width, height, properties) {
   const rowStep = 14;
   const maxRows = Math.floor((height - 118) / rowStep);
   landMix.slice(0, maxRows).forEach((item, index) => {
+    const label = landMixLabel(item);
     const rowY = y + 124 + index * rowStep;
-    ctx.fillStyle = landMixColor(item.label, index);
+    ctx.fillStyle = landMixColor(label, index);
     ctx.fillRect(rowsX, rowY - 8, 9, 9);
     ctx.fillStyle = REPORT_TEXT;
     ctx.font = `10px ${EXPORT_FONT}`;
-    ctx.fillText(`${formatPercent(item.percentage)}% ${item.label}`, rowsX + 15, rowY);
+    ctx.fillText(`${formatPercent(item.percentage)}% ${label}`, rowsX + 15, rowY);
   });
 }
 
-// one bar for total coverage; with a provider split it is cut into each provider's segment
 // the text as one line, or split at the last space that lets the first line fit
 function splitToWidth(ctx, text, maxWidth) {
   if (ctx.measureText(text).width <= maxWidth) return [text];
@@ -1563,6 +2029,74 @@ function splitToWidth(ctx, text, maxWidth) {
     if (ctx.measureText(first).width <= maxWidth) return [first, words.slice(count).join(' ')];
   }
   return [text];
+}
+
+// the text split into lines no wider than maxWidth in ctx's current font, breaking between words
+function wrapToWidth(ctx, text, maxWidth) {
+  const lines = [];
+  for (const word of String(text).split(/\s+/).filter(Boolean)) {
+    const line = lines.length ? `${lines[lines.length - 1]} ${word}` : word;
+    if (lines.length && ctx.measureText(line).width <= maxWidth) lines[lines.length - 1] = line;
+    else lines.push(word);
+  }
+  return lines;
+}
+
+// a results line's words, with its figures (areas like "1,122 mi²" and the camera total) bold
+// a figure's own spaces don't break, so its number and unit stay on one line, and punctuation
+// right after it stays attached, as in "18 cameras:"
+const EXPORT_FIGURE_PATTERN = /(?:\d[\d,.]*\s*mi²|^\d[\d,]*\s+cameras?\b)[:;,.]?/g;
+
+function figureWords(text) {
+  const words = [];
+  const pushWords = (part, bold) => {
+    for (const word of part.split(/\s+/).filter(Boolean)) words.push({ text: word, bold });
+  };
+  let last = 0;
+  for (const match of String(text).matchAll(EXPORT_FIGURE_PATTERN)) {
+    pushWords(text.slice(last, match.index), false);
+    words.push({ text: match[0].replace(/\s+/g, '\u00a0'), bold: true });
+    last = match.index + match[0].length;
+  }
+  pushWords(text.slice(last), false);
+  return words;
+}
+
+function wordFont(word, size) {
+  return `${word.bold ? '600 ' : ''}${size}px ${EXPORT_FONT}`;
+}
+
+function wordsWidth(ctx, words, size) {
+  ctx.font = `${size}px ${EXPORT_FONT}`;
+  const space = ctx.measureText(' ').width;
+  return words.reduce((width, word, index) => {
+    ctx.font = wordFont(word, size);
+    return width + (index ? space : 0) + ctx.measureText(word.text).width;
+  }, 0);
+}
+
+// lines of words no wider than maxWidth, breaking between words
+function wrapWordsToWidth(ctx, words, maxWidth, size) {
+  const lines = [];
+  for (const word of words) {
+    const line = lines[lines.length - 1];
+    if (line && wordsWidth(ctx, [...line, word], size) <= maxWidth) line.push(word);
+    else lines.push([word]);
+  }
+  return lines;
+}
+
+// draws a line of words from x along the baseline at y, each in its own weight
+function drawWords(ctx, words, x, y, size) {
+  ctx.font = `${size}px ${EXPORT_FONT}`;
+  const space = ctx.measureText(' ').width;
+  let cursor = x;
+  for (const word of words) {
+    ctx.font = wordFont(word, size);
+    ctx.fillText(word.text, cursor, y);
+    cursor += ctx.measureText(word.text).width + space;
+  }
+  ctx.font = `${size}px ${EXPORT_FONT}`;
 }
 
 // the largest font size from size down to minSize that fits the text in maxWidth
@@ -1576,6 +2110,7 @@ function fitFontSize(ctx, text, maxWidth, size, minSize, weight = '', font = EXP
   return fitted;
 }
 
+// one bar for total coverage; with a provider split it is cut into each provider's segment
 function drawCoverageBar(ctx, x, y, width, height, coverage, segments = null) {
   ctx.fillStyle = REPORT_BAR_TRACK;
   ctx.fillRect(x, y, width, height);
@@ -1620,7 +2155,7 @@ function drawLandMixDonut(ctx, cx, cy, radius, landMix) {
     ctx.moveTo(cx, cy);
     ctx.arc(cx, cy, radius, angle, angle + sweep);
     ctx.closePath();
-    ctx.fillStyle = landMixColor(item.label, index);
+    ctx.fillStyle = landMixColor(landMixLabel(item), index);
     ctx.fill();
     angle += sweep;
   });
@@ -1697,17 +2232,19 @@ function summaryCsv(selection, members) {
       `${label} coverage (%)`, `${label} covered area (sq mi)`, `${label} only (%)`, `${label} only (sq mi)`,
     ]),
     `${REPORT_OVERLAP_LABEL} (%)`, `${REPORT_OVERLAP_LABEL} (sq mi)`,
-    ...labels.flatMap((label) => [`${label} (%)`, `${label} (sq mi)`]),
+    // land shares measure the covered area, not the whole area
+    ...labels.flatMap((label) => [`${label} (% of covered)`, `${label} covered (sq mi)`]),
   ];
   const lines = rows.map((row) => {
     const mix = new Map((Array.isArray(row.landMix) ? row.landMix : []).map((item) => [item.label, item]));
     const covered = finite(row.cameraViewshedAreaSqKm);
     const area = finite(row.landAreaSqKm);
+    const overlap = overlapCoverage(row);
     return [
       row.name || row.label || '',
       csvNumber(coverageFor(row)),
-      csvNumber(covered == null ? null : covered * SQMI_PER_SQKM),
-      csvNumber(area == null ? null : area * SQMI_PER_SQKM),
+      csvNumber(sqMiles(covered)),
+      csvNumber(sqMiles(area)),
       csvNumber(covered),
       csvNumber(area),
       ...COVERAGE_PROVIDERS.flatMap(({ key }) => {
@@ -1718,13 +2255,13 @@ function summaryCsv(selection, members) {
           csvNumber(split?.exclusive), csvNumber(sqMiles(split?.exclusiveCovered)),
         ];
       }),
-      csvNumber(overlapCoverage(row)?.coverage), csvNumber(sqMiles(overlapCoverage(row)?.covered)),
+      csvNumber(overlap?.coverage), csvNumber(sqMiles(overlap?.covered)),
       ...labels.flatMap((label) => {
         const item = mix.get(label);
         const share = finite(item?.areaSqKm);
 
         // a category missing from an area's mix is none of its land, not unknown
-        return [csvNumber(finite(item?.percentage) ?? 0), csvNumber(share == null ? 0 : share * SQMI_PER_SQKM)];
+        return [csvNumber(finite(item?.percentage) ?? 0), csvNumber(sqMiles(share) ?? 0)];
       }),
     ];
   });
@@ -1749,100 +2286,75 @@ function capitalize(value) {
   return value ? value[0].toUpperCase() + value.slice(1) : '';
 }
 
-function drawExportMap(ctx, image, width, height, mapCanvas, map, current) {
-  // zoom in slightly and keep the selected feature near the center
-  const focus = exportFocusPoint(map, current, mapCanvas, image);
-  const scale = 1.18;
+// the part of the map raster the user framed, or all of it when the export was not framed
+function exportMapSource(image, mapCanvas, crop) {
+  const full = { x: 0, y: 0, width: image.width, height: image.height };
+  if (!crop || !(crop.width > 0) || !(crop.height > 0)) return full;
 
-  // use the same source crop ratio on both axes before stretching to the export frame
-  const cropWidth = image.width / scale;
-  const cropHeight = image.height / scale;
-  const cropX = Math.max(0, Math.min(image.width - cropWidth, focus.x - cropWidth / 2));
-  const cropY = Math.max(0, Math.min(image.height - cropHeight, focus.y - cropHeight / 2));
-  ctx.drawImage(image, cropX, cropY, cropWidth, cropHeight, 0, 0, width, height);
+  // the frame is measured in CSS pixels, the raster in device pixels
+  const scaleX = image.width / (mapCanvas.clientWidth || image.width);
+  const scaleY = image.height / (mapCanvas.clientHeight || image.height);
+  const x = Math.max(0, Math.round(crop.x * scaleX));
+  const y = Math.max(0, Math.round(crop.y * scaleY));
+  const width = Math.min(image.width - x, Math.round(crop.width * scaleX));
+  const height = Math.min(image.height - y, Math.round(crop.height * scaleY));
+  return width > 1 && height > 1 ? { x, y, width, height } : full;
 }
 
-function exportFocusPoint(map, current, mapCanvas, image) {
-  const fallback = { x: image.width / 2, y: image.height / 2 };
-  if (!map || typeof map.project !== 'function') return fallback;
-  let coordinates = null;
-  if (current?.kind === 'polygon') {
-    // polygon bounds avoid biasing the crop toward the first ring coordinate
-    const bounds = exportFeatureBounds(current);
-    if (bounds) coordinates = [(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2];
-  } else if (
-    Array.isArray(current?.geometry?.coordinates)
-    && current.geometry.coordinates.length >= 2
-    && current.geometry.coordinates.slice(0, 2).every(Number.isFinite)
-  ) {
-    // camera coordinates are already longitude and latitude
-    coordinates = current.geometry.coordinates;
-  } else if (typeof map.getCenter === 'function') {
-    // use the live viewport center when selection geometry is absent or malformed
-    coordinates = map.getCenter();
+function layoutTitle(ctx, name, maxWidth) {
+  const fontSize = 40;
+  const lineHeight = Math.round(fontSize * 1.15);
+  const text = [name?.trim(), EXPORT_TITLE].filter(Boolean).join(' ');
+  ctx.save();
+  ctx.font = `400 ${fontSize}px ${EXPORT_HEADING_FONT}`;
+  const lines = [];
+  for (const word of text.split(/\s+/)) {
+    const line = lines.length ? `${lines[lines.length - 1]} ${word}` : word;
+    if (lines.length && ctx.measureText(line).width <= maxWidth) lines[lines.length - 1] = line;
+    else lines.push(word);
   }
-
-  if (!coordinates) return fallback;
-  const point = map.project(coordinates);
-
-  // convert map-container CSS pixels to the captured canvas pixel grid
-  const clientWidth = mapCanvas.clientWidth || image.width;
-  const clientHeight = mapCanvas.clientHeight || image.height;
-  const x = point?.x * image.width / clientWidth;
-  const y = point?.y * image.height / clientHeight;
-  return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : fallback;
+  // capital height places the text so its top sits on the card margin
+  const capHeight = ctx.measureText('H').actualBoundingBoxAscent || fontSize * 0.72;
+  const width = Math.max(0, ...lines.map((line) => ctx.measureText(line).width));
+  ctx.restore();
+  return { height: capHeight + (lines.length - 1) * lineHeight, width, capHeight, fontSize, lineHeight, lines };
 }
 
-function exportFeatureBounds(current) {
-  if (Array.isArray(current.bbox) && current.bbox.length === 4 && current.bbox.every(Number.isFinite)) {
-    return current.bbox;
-  }
-
-  // walk nested GeoJSON coordinates without assuming geometry type
-  const bounds = [Infinity, Infinity, -Infinity, -Infinity];
-  const visit = (node) => {
-    if (!Array.isArray(node)) return;
-    if (typeof node[0] === 'number' && typeof node[1] === 'number') {
-      // GeoJSON positions begin with longitude and latitude; ignore later dimensions
-      bounds[0] = Math.min(bounds[0], node[0]);
-      bounds[1] = Math.min(bounds[1], node[1]);
-      bounds[2] = Math.max(bounds[2], node[0]);
-      bounds[3] = Math.max(bounds[3], node[1]);
-      return;
-    }
-
-    node.forEach(visit);
-  };
-
-  visit(current.geometry?.coordinates);
-  return bounds.every(Number.isFinite) ? bounds : null;
+// the title sits straight on the map, with a dark halo so it reads over any basemap
+function drawTitle(ctx, x, y, layout) {
+  ctx.save();
+  ctx.font = `400 ${layout.fontSize}px ${EXPORT_HEADING_FONT}`;
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.75)';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
+  ctx.shadowBlur = 8;
+  ctx.fillStyle = '#fff';
+  layout.lines.forEach((line, index) => {
+    const baseline = y + layout.capHeight + index * layout.lineHeight;
+    ctx.strokeText(line, x, baseline);
+    ctx.fillText(line, x, baseline);
+  });
+  ctx.restore();
 }
 
-function layoutLegendPanel({ ctx, width, rows }) {
+function layoutLegendPanel({ width, rows }) {
   const padX = 16;
   const padY = 14;
-  const padBottom = 30;
-  const titleHeight = 18;
+  const padBottom = 13;
   const rowHeight = 26;
   const labelLines = rows.map((row) => wrapExportLines([row.label], EXPORT_LEGEND_LABEL_CHARS));
   const extraLines = labelLines.reduce((total, lines) => total + lines.length - 1, 0);
 
-  // a row with a second icon widens the symbol column for every row so labels stay aligned
-  const companionWidth = rows.some((row) => row.visual?.companionImage)
-    ? EXPORT_LEGEND_SWATCH_SIZE + EXPORT_LEGEND_COMPANION_GAP
-    : 0;
-
   // leave room for the empty-legend fallback label
-  const contentHeight = titleHeight + Math.max(rows.length, 1) * rowHeight + extraLines * EXPORT_LEGEND_LINE_HEIGHT;
+  const contentHeight = Math.max(rows.length, 1) * rowHeight + extraLines * EXPORT_LEGEND_LINE_HEIGHT;
   return {
     width,
     height: padY + contentHeight + padBottom,
     padX,
     padY,
-    titleHeight,
     rowHeight,
-    textOffset: EXPORT_LEGEND_TEXT_OFFSET + companionWidth,
-    companionWidth,
+    textOffset: EXPORT_LEGEND_TEXT_OFFSET,
     rows,
     labelLines,
   };
@@ -1852,28 +2364,36 @@ function exportStatsContent(current) {
   const lines = exportSummary(current);
   return {
     leadLine: lines[0] || '',
-    bodyLines: wrapExportLines(lines.slice(1), 38),
+    bodyLines: lines.slice(1),
     landMixRows: exportLandMixRows(current),
   };
 }
 
-function layoutStatsPanel({ ctx, width, title, leadLine, bodyLines, landMixRows, chartHeight }) {
-  const padX = 16;
-  const padY = 16;
-  const titleSize = 18;
-  const leadSize = 16;
-  const bodySize = 14;
-  const lineGap = 4;
-  ctx.font = `600 ${titleSize}px ${EXPORT_HEADING_FONT}`;
-  const titleLines = wrapExportLines([title], 30);
-  ctx.font = `${bodySize}px ${EXPORT_FONT}`;
+// the selection's name is in the map's title, so the card opens with its coverage line; its text
+// runs larger than the legend's so the numbers read at a glance, wrapped on measured widths
+function layoutStatsPanel(ctx, { width, leadLine: lead, bodyLines: body, landMixRows, chartHeight }) {
+  const padX = 18;
+  const padY = 18;
+  const leadSize = 24;
+  const bodySize = 21;
+  const lineGap = 5;
+  const swatchSize = 16;
+  const textWidth = width - padX * 2;
 
-  // wrap land labels with the same width used when drawing the stats panel
+  ctx.save();
+  ctx.font = `600 ${leadSize}px ${EXPORT_FONT}`;
+  const leadLines = lead ? wrapToWidth(ctx, lead, textWidth) : [];
+  ctx.font = `${bodySize}px ${EXPORT_FONT}`;
+  const bodyLines = body.flatMap((line) => wrapWordsToWidth(ctx, figureWords(line), textWidth, bodySize));
+  // land labels sit beside their swatch, so they wrap in the narrower column
   const landLines = landMixRows.map((row) =>
-    wrapExportLines([`${formatPercent(row.percentage)}% ${row.label}`], 38));
+    wrapToWidth(ctx, `${formatPercent(row.percentage)}% ${row.label}`, textWidth - swatchSize - 8));
+  ctx.restore();
+
   // compute card height from the exact rows the draw pass will paint
-  let contentHeight = padY + titleLines.length * (titleSize + 4) + 8;
-  if (leadLine) contentHeight += leadSize + lineGap;
+  let contentHeight = padY + 4;
+  contentHeight += leadLines.length * (leadSize + lineGap);
+  if (leadLines.length) contentHeight += 2;
   contentHeight += bodyLines.length * (bodySize + lineGap);
   if (chartHeight) contentHeight += chartHeight + 12;
   if (landLines.length) {
@@ -1887,13 +2407,13 @@ function layoutStatsPanel({ ctx, width, title, leadLine, bodyLines, landMixRows,
     height: contentHeight,
     padX,
     padY,
-    titleLines,
-    leadLine,
+    leadLines,
     bodyLines,
+    swatchSize,
+    lineGap,
     landMixRows,
     landLines,
     chartHeight,
-    titleSize,
     leadSize,
     bodySize,
   };
@@ -1907,16 +2427,13 @@ function drawLegendOverlay(ctx, x, y, layout) {
     shadow: true,
   });
 
-  let textY = y + layout.padY + 18;
-  ctx.fillStyle = '#fff';
-  ctx.font = `600 18px ${EXPORT_HEADING_FONT}`;
-  ctx.fillText('Fire Camera Coverage', x + layout.padX, textY);
-  textY += layout.titleHeight - 8;
+  // each row adds rowHeight first, so this places the first baseline near the top padding
+  let textY = y + layout.padY - 8;
   ctx.font = `15px ${EXPORT_FONT}`;
   ctx.fillStyle = '#f0f0f0';
   if (!layout.rows.length) {
     ctx.fillStyle = '#c8c8c8';
-    ctx.fillText('No visible layers', x + layout.padX, textY + 17);
+    ctx.fillText('No visible layers', x + layout.padX, textY + layout.rowHeight);
     return;
   }
 
@@ -1926,8 +2443,7 @@ function drawLegendOverlay(ctx, x, y, layout) {
   // draw each visible layer with the same visual parsed from the map legend
   layout.rows.forEach((row, index) => {
     textY += layout.rowHeight;
-    // single symbols center in the column a two-icon row needs
-    const swatchX = x + layout.padX + (row.visual?.companionImage ? 0 : layout.companionWidth / 2);
+    const swatchX = x + layout.padX;
 
     // the swatch centers on the whole label, including wrapped lines
     const lineCount = layout.labelLines[index].length;
@@ -1963,12 +2479,8 @@ function drawLegendVisual(ctx, visual, x, y) {
   }
 }
 
-function drawExportLegendIcon(ctx, { image, companionImage, size = EXPORT_LEGEND_SWATCH_SIZE, outline }, x, y) {
+function drawExportLegendIcon(ctx, { image, size = EXPORT_LEGEND_SWATCH_SIZE, outline, outlineAlpha = 1 }, x, y) {
   if (!image) return;
-  if (companionImage) {
-    ctx.drawImage(companionImage, x + EXPORT_LEGEND_SWATCH_SIZE + EXPORT_LEGEND_COMPANION_GAP, y,
-      EXPORT_LEGEND_SWATCH_SIZE, EXPORT_LEGEND_SWATCH_SIZE);
-  }
 
   // larger icons grow evenly around the normal slot so centering holds
   const inset = (EXPORT_LEGEND_SWATCH_SIZE - size) / 2;
@@ -1979,15 +2491,33 @@ function drawExportLegendIcon(ctx, { image, companionImage, size = EXPORT_LEGEND
   if (!outline) return;
 
   // round outline follows the circular sample viewshed
+  ctx.save();
+  ctx.globalAlpha = outlineAlpha;
   ctx.strokeStyle = outline;
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.arc(x + EXPORT_LEGEND_SWATCH_SIZE / 2, y + EXPORT_LEGEND_SWATCH_SIZE / 2, size / 2 - 0.5, 0, Math.PI * 2);
   ctx.stroke();
+  ctx.restore();
 }
 
-function drawExportLegendSwatch(ctx, { style, color }, x, y) {
+function drawExportLegendSwatch(ctx, { style, color, split, lineWidth = 3, fillColor, fillOpacity = 0.24 }, x, y) {
   const size = EXPORT_LEGEND_SWATCH_SIZE;
+  if (split) {
+    // the second color is the same symbol clipped to the lower-right half
+    drawExportLegendSwatch(ctx, { style, color }, x, y);
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(x + size + 2, y - 2);
+    ctx.lineTo(x + size + 2, y + size + 2);
+    ctx.lineTo(x - 2, y + size + 2);
+    ctx.closePath();
+    ctx.clip();
+    drawExportLegendSwatch(ctx, { style, color: split }, x, y);
+    ctx.restore();
+    return;
+  }
+
   if (style === 'burn-probability') {
     // the map ramp runs from lower to higher burn probability
     const gradient = ctx.createLinearGradient(x, y, x + size, y);
@@ -2034,14 +2564,15 @@ function drawExportLegendSwatch(ctx, { style, color }, x, y) {
   }
 
   if (style === 'border') {
-    // a selected area is drawn as an outline with no fill
+    // an area is drawn as an outline with no fill: thick for the selection, thin for the others
     ctx.strokeStyle = color || '#777';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(x + 1.5, y + 1.5, size - 3, size - 3);
+    ctx.lineWidth = lineWidth;
+    ctx.strokeRect(x + lineWidth / 2, y + lineWidth / 2, size - lineWidth, size - lineWidth);
     return;
   }
 
-  ctx.fillStyle = colorToRgba(color || '#777', 0.24);
+  // an outline fills with its own color unless the layer fills with another
+  ctx.fillStyle = colorToRgba(fillColor || color || '#777', fillOpacity);
   ctx.fillRect(x, y, size, size);
   ctx.strokeStyle = color || '#777';
   ctx.lineWidth = 2;
@@ -2111,27 +2642,20 @@ function drawStatsOverlay(ctx, x, y, layout, chartImage) {
     shadow: true,
   });
 
-  let textY = y + layout.padY + layout.titleSize;
+  let textY = y + layout.padY + layout.leadSize;
   ctx.fillStyle = '#fff';
-  ctx.font = `600 ${layout.titleSize}px ${EXPORT_HEADING_FONT}`;
-  layout.titleLines.forEach((line) => {
+  ctx.font = `600 ${layout.leadSize}px ${EXPORT_FONT}`;
+  layout.leadLines.forEach((line) => {
     ctx.fillText(line, x + layout.padX, textY);
-    textY += layout.titleSize + 4;
+    textY += layout.leadSize + layout.lineGap;
   });
-
-  textY += 4;
-  if (layout.leadLine) {
-    ctx.fillStyle = '#fff';
-    ctx.font = `600 ${layout.leadSize}px ${EXPORT_FONT}`;
-    ctx.fillText(layout.leadLine, x + layout.padX, textY);
-    textY += layout.leadSize + 6;
-  }
+  if (layout.leadLines.length) textY += 2;
 
   ctx.font = `${layout.bodySize}px ${EXPORT_FONT}`;
   ctx.fillStyle = '#e8e8e8';
   layout.bodyLines.forEach((line) => {
-    ctx.fillText(line, x + layout.padX, textY);
-    textY += layout.bodySize + 4;
+    drawWords(ctx, line, x + layout.padX, textY, layout.bodySize);
+    textY += layout.bodySize + layout.lineGap;
   });
 
   if (layout.chartHeight && chartImage) {
@@ -2153,15 +2677,15 @@ function drawStatsOverlay(ctx, x, y, layout, chartImage) {
     textY += 14;
     layout.landMixRows.forEach((row, index) => {
       const swatchX = x + layout.padX;
-      const swatchY = textY - 9;
+      const swatchY = textY - layout.swatchSize + 1;
       ctx.fillStyle = landMixColor(row.label, index);
-      ctx.fillRect(swatchX, swatchY, 12, 12);
+      ctx.fillRect(swatchX, swatchY, layout.swatchSize, layout.swatchSize);
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-      ctx.strokeRect(swatchX, swatchY, 12, 12);
+      ctx.strokeRect(swatchX, swatchY, layout.swatchSize, layout.swatchSize);
       ctx.fillStyle = '#fff';
       ctx.font = `${layout.bodySize}px ${EXPORT_FONT}`;
       layout.landLines[index].forEach((line) => {
-        ctx.fillText(line, swatchX + 20, textY);
+        ctx.fillText(line, swatchX + layout.swatchSize + 8, textY);
         textY += layout.bodySize + 6;
       });
     });
@@ -2257,7 +2781,27 @@ function traceRoundedRect(ctx, x, y, width, height, radius) {
   ctx.closePath();
 }
 
-function exportSummary({ kind, type, properties, metrics, cameraCounts }) {
+function polygonSummaryLines(properties) {
+  const coverage = coverageFor(properties);
+  const covered = finite(properties?.cameraViewshedAreaSqKm);
+  const total = finite(properties?.landAreaSqKm);
+  const name = properties?.name || properties?.label || 'selected area';
+  const lines = [
+    coverage == null ? 'Coverage unavailable' : `${formatPercent(coverage)}% covered by fire detection cameras`,
+  ];
+
+  // area totals need valid source values; missing coverage must stay unavailable, not zero
+  if (coverage != null && covered != null && total != null) {
+    lines.push(
+      `${formatSqMiles(covered)} mi² of ${name} is covered by fire detection cameras, out of total ${formatSqMiles(total)} mi²`,
+    );
+  } else if (total != null) {
+    lines.push(`${formatSqMiles(total)} mi² total area`);
+  }
+  return lines;
+}
+
+function exportSummary({ kind, properties, metrics, cameraCounts }) {
   if (kind === 'camera') {
     // mirror the on-screen camera summary order and unavailable-state wording
     const lines = [];
@@ -2272,26 +2816,14 @@ function exportSummary({ kind, type, properties, metrics, cameraCounts }) {
     }
 
     const area = finite(metrics?.landAreaSqKm);
-    if (area != null) lines.push(`${formatNumber(area * SQMI_PER_SQKM)} mi² camera viewshed`);
+    if (area != null) lines.push(`${formatSqMiles(area)} mi² camera viewshed`);
     return lines;
   }
 
-  const coverage = coverageFor(properties);
-  const covered = finite(properties.cameraViewshedAreaSqKm);
-  const selected = finite(properties.landAreaSqKm);
-  const name = properties?.name || properties?.label || 'selected area';
-
   // the export legend names the approximate utility boundary instead of a line here
-  const lines = [];
-  lines.push(coverage == null ? 'Coverage unavailable' : `${formatPercent(coverage)}% covered by fire detection cameras`);
-  if (coverage != null && covered != null && selected != null) {
-    lines.push(`${formatNumber(covered * SQMI_PER_SQKM)} mi² of ${name} is covered by fire detection cameras, out of total ${formatNumber(selected * SQMI_PER_SQKM)} mi²`);
-  } else if (selected != null) {
-    lines.push(`${formatNumber(selected * SQMI_PER_SQKM)} mi² total area`);
-  }
+  const lines = polygonSummaryLines(properties);
   const cameras = cameraCountLine(cameraCounts);
   if (cameras) lines.push(cameras);
-
   return lines;
 }
 
@@ -2302,7 +2834,7 @@ function exportLandMixRows({ kind, type, properties, metrics }) {
   if (kind === 'camera' && !cameraCoverageAvailable(metrics)) return [];
   return usableLandMix(mix)
     .map((item) => ({
-      label: item.label || item.type || 'Other/unclassified',
+      label: landMixLabel(item),
       percentage: item.percentage,
     }));
 }
@@ -2321,14 +2853,17 @@ function usableLandMix(landMix) {
     : [];
 }
 
-// separates cameras that have no viewshed from viewsheds whose coverage failed
+function cameraCountHeading(total) {
+  return `${formatNumber(total)} ${total === 1 ? 'camera' : 'cameras'}`;
+}
+
 // e.g. "13 cameras: 11 EnviroVision, 2 ALERTWest", from [provider, count] pairs
 function cameraCountLine(cameraCounts, where = '') {
   if (!cameraCounts) return '';
   const total = cameraCounts.reduce((sum, [, count]) => sum + count, 0);
   if (total === 0) return `No fire detection cameras ${where || 'in this area'}`;
   const providers = cameraCounts.map(([provider, count]) => `${formatNumber(count)} ${provider}`).join(', ');
-  return `${formatNumber(total)} ${total === 1 ? 'camera' : 'cameras'}: ${providers}`;
+  return `${cameraCountHeading(total)}: ${providers}`;
 }
 
 // the panel version of cameraCountLine, each provider tinted with its map marker color
@@ -2337,8 +2872,7 @@ function cameraCountBadges(cameraCounts, where = '') {
   const total = cameraCounts.reduce((sum, [, count]) => sum + count, 0);
   if (total === 0) return selfLine(cameraCountLine(cameraCounts, where));
 
-  const label = `${formatNumber(total)} ${total === 1 ? 'camera' : 'cameras'}${where ? ` ${where}` : ''}:`;
-  const line = selfLine(label, 'results-panel__line results-panel__camera-counts');
+  const line = selfLine(`${cameraCountHeading(total)}${where ? ` ${where}` : ''}:`, 'results-panel__line results-panel__camera-counts');
   for (const [provider, count] of cameraCounts) {
     const badge = document.createElement('span');
     badge.className = 'results-panel__camera-count';
@@ -2350,6 +2884,7 @@ function cameraCountBadges(cameraCounts, where = '') {
   return line;
 }
 
+// separates cameras that have no viewshed from viewsheds whose coverage failed
 function cameraUnavailableMessage(properties, metrics) {
   if (!metrics && !properties?.viewshed_id) {
     return 'Coverage unavailable: no viewshed has been generated for this camera.';
@@ -2389,6 +2924,10 @@ function finite(value) {
 function formatNumber(value) {
   // number formatting is for already validated display values
   return numberFormat.format(Math.round(Number(value) || 0));
+}
+
+function formatSqMiles(sqKm) {
+  return formatNumber(sqKm * SQMI_PER_SQKM);
 }
 
 function formatPercent(value) {
@@ -2433,7 +2972,13 @@ function safeCameraFeedUrl(value, viewer) {
   }
 }
 
-async function resolveLegendRowsForExport(getLegendItems, basemap) {
+// true when the map draws at least one feature of the layer in the current view
+function layerRendered(map, layerId) {
+  if (!map?.getLayer?.(layerId)) return false;
+  return map.queryRenderedFeatures({ layers: [layerId] }).length > 0;
+}
+
+async function resolveLegendRowsForExport(getLegendItems, basemap, { dimViewsheds = false, firePerimeters = false } = {}) {
   // current DOM state wins so hidden and unchecked layers stay out of the image
   const domRows = readLegendRowsFromDom();
   const rows = domRows.length
@@ -2445,28 +2990,51 @@ async function resolveLegendRowsForExport(getLegendItems, basemap) {
 
   const viewshedIcon = EXPORT_VIEWSHED_ICONS[basemap] ?? EXPORT_VIEWSHED_ICONS.outdoors;
   const viewshedOutline = EXPORT_VIEWSHED_OUTLINES[basemap] ?? EXPORT_VIEWSHED_OUTLINES.outdoors;
-  return condensed.map((row) => {
-    // sites kept out of the ALERTWest API draw a slashed camera, shown beside the provider's own
-    if (row.label === LEGEND_LAYERS.alertWestCameras && row.visual?.type === 'icon') {
-      return { ...row, visual: { ...row.visual, companionSrc: MARKER_ICON_URLS.privateCamera } };
-    }
+  return condensed.flatMap((row) => {
+    // the current fires row turns on the perimeters too, so they follow the fire markers
+    if (row.label === LEGEND_LAYERS.fires && firePerimeters) return [row, EXPORT_FIRE_PERIMETER_ROW];
     if (EXPORT_SHARED_COLOR_VIEWSHED_LABELS.has(row.label)) {
-      return { ...row, visual: { type: 'icon', src: viewshedIcon, outline: viewshedOutline, size: 22 } };
+      return { ...row, visual: viewshedIconVisual(viewshedIcon, viewshedOutline, dimViewsheds) };
     }
     // the ring keeps the provider fill the layer list shows for this basemap
     const providerIcons = EXPORT_PROVIDER_VIEWSHED_ICONS[row.label];
     const providerIcon = providerIcons && (providerIcons[basemap] ?? providerIcons.outdoors);
     return providerIcon
-      ? { ...row, visual: { type: 'icon', src: providerIcon, outline: row.visual?.color, size: 22 } }
+      ? { ...row, visual: viewshedIconVisual(providerIcon, row.visual?.color, dimViewsheds) }
       : row;
   });
+}
+
+function viewshedIconVisual(src, outline, dimmed) {
+  return dimmed
+    ? {
+      type: 'icon',
+      src: dimmedViewshedImage(src),
+      outline: outline && greyedViewshedColor(outline),
+      outlineAlpha: EXPORT_DIMMED_VIEWSHED_ALPHA,
+      size: 22,
+    }
+    : { type: 'icon', src, outline, size: 22 };
+}
+
+// faded viewshed rows name everything but the selected camera, e.g. "Other viewsheds"
+function nameOtherViewshedRow(row) {
+  if (row.label === EXPORT_SHARED_VIEWSHED_LABEL) return { ...row, label: 'Other viewsheds' };
+  if (Object.values(EXPORT_PROVIDER_VIEWSHED_LABELS).includes(row.label)) {
+    return { ...row, label: `Other ${row.label}` };
+  }
+  return row;
+}
+
+function isSelectedViewshedRow({ label }) {
+  return label.endsWith(' viewshed');
 }
 
 // a selected camera's viewshed sits under the viewshed rows; other selection rows follow the layers
 function placeSelectedViewshedRow(layerRows, selectionRows) {
   const viewshedLabels = [EXPORT_SHARED_VIEWSHED_LABEL, ...Object.values(EXPORT_PROVIDER_VIEWSHED_LABELS)];
   const lastViewshedIndex = layerRows.findLastIndex(({ label }) => viewshedLabels.includes(label));
-  const selectedViewsheds = selectionRows.filter(({ label }) => label.endsWith(' viewshed'));
+  const selectedViewsheds = selectionRows.filter(isSelectedViewshedRow);
   if (lastViewshedIndex < 0 || !selectedViewsheds.length) return [...layerRows, ...selectionRows];
   return [
     ...layerRows.slice(0, lastViewshedIndex + 1),
@@ -2541,32 +3109,20 @@ function parseLegendRowFromDom(row) {
     || row.querySelector('.legend-label')?.textContent?.trim();
   if (!label) return null;
   const visualRoot = row.querySelector('.legend-visual');
-  const visual = visualRoot ? parseLegendVisualFromDom(visualRoot) : exportLegendVisualForLabel(label);
-  return { label, visual: visual || exportLegendVisualForLabel(label) };
+  const visual = (visualRoot && parseLegendVisualFromDom(visualRoot)) || exportLegendVisualForLabel(label);
+  return { label, visual };
 }
 
 function parseLegendVisualFromDom(visualRoot) {
   // prefer actual legend classes and colors so the PNG follows current styling
   const swatch = visualRoot.querySelector('.legend-swatch');
   if (swatch) {
-    const color = readCssColor(swatch, '--legend-swatch-color');
-    if (swatch.classList.contains('legend-swatch--burn-probability')) {
-      return { type: 'swatch', style: 'burn-probability' };
+    const visual = parseLegendSwatchFromDom(swatch);
+    // a split swatch draws its second color over the lower-right half
+    if (swatch.classList.contains('legend-swatch--split')) {
+      visual.split = readCssColor(swatch, '--legend-swatch-split-color');
     }
-
-    if (swatch.classList.contains('legend-swatch--line')) {
-      return { type: 'swatch', style: 'line', color };
-    }
-
-    if (swatch.classList.contains('legend-swatch--circle')) {
-      return { type: 'swatch', style: 'circle', color };
-    }
-
-    if (swatch.classList.contains('legend-swatch--fill')) {
-      return { type: 'swatch', style: 'fill', color };
-    }
-
-    return { type: 'swatch', style: 'outline', color };
+    return visual;
   }
 
   const icon = visualRoot.querySelector('.legend-icon');
@@ -2593,6 +3149,28 @@ function parseLegendVisualFromDom(visualRoot) {
   }
 
   return null;
+}
+
+function parseLegendSwatchFromDom(swatch) {
+  const color = readCssColor(swatch, '--legend-swatch-color');
+
+  if (swatch.classList.contains('legend-swatch--burn-probability')) {
+    return { type: 'swatch', style: 'burn-probability' };
+  }
+
+  if (swatch.classList.contains('legend-swatch--line')) {
+    return { type: 'swatch', style: 'line', color };
+  }
+
+  if (swatch.classList.contains('legend-swatch--circle')) {
+    return { type: 'swatch', style: 'circle', color };
+  }
+
+  if (swatch.classList.contains('legend-swatch--fill')) {
+    return { type: 'swatch', style: 'fill', color };
+  }
+
+  return { type: 'swatch', style: 'outline', color };
 }
 
 function normalizeLegendRows(items) {
@@ -2626,11 +3204,8 @@ async function preloadLegendVisuals(rows) {
   return Promise.all(rows.map(async (row) => {
     if (row.visual?.type !== 'icon' || !row.visual.src) return row;
     try {
-      const [image, companionImage] = await Promise.all([
-        loadImage(resolveAssetUrl(row.visual.src)),
-        row.visual.companionSrc ? loadImage(resolveAssetUrl(row.visual.companionSrc)) : null,
-      ]);
-      return { ...row, visual: { ...row.visual, image, companionImage } };
+      const image = await loadImage(resolveAssetUrl(row.visual.src));
+      return { ...row, visual: { ...row.visual, image } };
     } catch (_) {
       // retain the text row when its icon asset cannot be loaded
       return row;
@@ -2716,11 +3291,6 @@ function wrapExportLines(lines, maxChars) {
   });
 
   return wrapped;
-}
-
-function resolveCanvas(value) {
-  // callers can pass a canvas or a getter for a changing map
-  return typeof value === 'function' ? value() : value;
 }
 
 // resolves after image load or rejects on a browser load error

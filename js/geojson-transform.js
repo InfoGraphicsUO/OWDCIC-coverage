@@ -48,6 +48,13 @@ function cameraName(camera) {
   return source || stringValue(camera.name).replace(/^axis[-_\s]*/i, '') || 'Camera';
 }
 
+// the ODF unit name people use, e.g. Central Oregon District; associations already end in FPA
+function protectionDistrictName(value) {
+  const name = stringValue(value);
+  if (!name) return null;
+  return /\bFPA$/.test(name) ? name : `${name} District`;
+}
+
 // converts a provider sites file into camera points already linked to their viewsheds
 export function providerSitesToCameras(sites, operator) {
   const features = [];
@@ -73,6 +80,10 @@ export function providerSitesToCameras(sites, operator) {
         viewerName: properties.viewerName ?? null,
         county: properties.county ?? null,
         state: properties.state ?? null,
+        // ODF cameras belong to the protection district and unit ODF assigns them,
+        // which can differ from the district boundary the point falls in
+        protectionDistrict: protectionDistrictName(properties.protectionDistrict),
+        protectionUnit: stringValue(properties.protectionUnit) || null,
         // the site's own page on its owner's public viewer, when one is known
         feed: properties.feed ?? null,
         viewshed_id: (modeled && stringValue(properties.viewshedId)) || null,
@@ -112,7 +123,7 @@ export function outsideApiSitesToCameras(sites) {
 }
 
 // live cameras sit within this distance of the viewshed site they were modeled from
-export const VIEWSHED_MATCH_RADIUS_M = 250;
+const VIEWSHED_MATCH_RADIUS_M = 250;
 
 // links live camera points to viewshed ids from manifest
 // join order: explicit ALERTWest site id, then nearest viewshed site within
@@ -267,6 +278,35 @@ export function filterGeoJSONByBounds(geojson, bounds) {
   return { type: 'FeatureCollection', features };
 }
 
+// [west, south, east, north] from a feature's bbox, or from its coordinates when it has none
+export function featureBbox(feature) {
+  const bbox = feature?.bbox;
+  if (Array.isArray(bbox) && bbox.length === 4 && bbox.every((value) => Number.isFinite(Number(value)))) {
+    return bbox.map(Number);
+  }
+
+  const bounds = [Infinity, Infinity, -Infinity, -Infinity];
+  const visit = (node) => {
+    if (!Array.isArray(node) || node.length === 0) return;
+    // a numeric first item marks a position; deeper arrays hold rings or polygons
+    if (typeof node[0] === 'number') {
+      const [lng, lat] = node;
+      // invalid pairs should not poison the running extrema
+      if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
+      bounds[0] = Math.min(bounds[0], lng);
+      bounds[1] = Math.min(bounds[1], lat);
+      bounds[2] = Math.max(bounds[2], lng);
+      bounds[3] = Math.max(bounds[3], lat);
+      return;
+    }
+
+    node.forEach(visit);
+  };
+
+  visit(feature?.geometry?.coordinates);
+  return bounds.every(Number.isFinite) ? bounds : null;
+}
+
 /**
  * returns Point coordinates or the first coordinate from a MultiPoint
  */
@@ -290,9 +330,7 @@ export function featurePoint(feature) {
  * returns [key, count] pairs, largest count first
  */
 export function countPointsInGeometry(geojson, geometry, keyOf) {
-  const polygons = geometry?.type === 'Polygon' ? [geometry.coordinates]
-    : geometry?.type === 'MultiPolygon' ? geometry.coordinates
-    : [];
+  const polygons = geometryPolygons(geometry);
   const counts = new Map();
 
   for (const feature of getFeatures(geojson)) {
@@ -303,6 +341,36 @@ export function countPointsInGeometry(geojson, geometry, keyOf) {
   }
 
   return [...counts].sort((a, b) => b[1] - a[1]);
+}
+
+// orders outer rings clockwise and holes counterclockwise, in place, so the inside of every
+// ring is on its right; a positive Mapbox line-offset then always draws into the polygon
+export function windRingsInsideRight(features) {
+  for (const feature of features) {
+    for (const rings of geometryPolygons(feature?.geometry)) {
+      rings?.forEach((ring, index) => {
+        // shoelace sign: positive is counterclockwise in longitude and latitude
+        const counterclockwise = signedRingArea(ring) > 0;
+        if (counterclockwise === (index === 0)) ring.reverse();
+      });
+    }
+  }
+  return features;
+}
+
+// each polygon's rings, from a Polygon or MultiPolygon; other geometries have none
+function geometryPolygons(geometry) {
+  if (geometry?.type === 'Polygon') return [geometry.coordinates];
+  if (geometry?.type === 'MultiPolygon') return geometry.coordinates;
+  return [];
+}
+
+function signedRingArea(ring) {
+  let sum = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    sum += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+  }
+  return sum / 2;
 }
 
 // even-odd ray casting, so holes in the outer ring are excluded

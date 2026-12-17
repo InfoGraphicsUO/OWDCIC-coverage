@@ -54,7 +54,6 @@ class FakeNode {
   getAttribute(name) { return this.attributes[name] ?? null; }
   removeAttribute(name) {
     delete this.attributes[name];
-    if (name === 'aria-busy') delete this.attributes['aria-busy'];
     if (name === 'aria-hidden') this.hidden = false;
   }
   // attached nodes trace their parents back to the document body
@@ -127,7 +126,6 @@ class FakeNode {
       fillText: (value) => { (this.drawnText ??= []).push(value); },
       strokeText: noop,
       arc: noop,
-      closePath: noop,
       createLinearGradient() {
         return { addColorStop: noop };
       },
@@ -246,7 +244,7 @@ Object.defineProperty(globalThis, 'navigator', {
   configurable: true,
   value: { clipboard: { writeText: async (text) => { copiedLinks.push(text); } } },
 });
-globalThis.location = { href: 'https://example.test/?coverage=county&selection=or-lane' };
+globalThis.location = { href: 'https://example.test/?coverage=county&selection=or-lane', hostname: 'example.test' };
 globalThis.URL = URL;
 globalThis.requestAnimationFrame = (fn) => queueMicrotask(fn);
 
@@ -259,6 +257,10 @@ FakeNode.prototype.click = function click() {
 };
 
 const { initResultsPanel, condenseCameraLegendRows } = await import('../js/results-panel.js');
+const { setSetting } = await import('../js/settings.js');
+
+// the export checks below cover viewsheds drawn in the shared color
+setSetting('separateViewshedColors', false);
 
 // the export legend drops group rows and collapses viewsheds that share a color
 const mapLegendRows = [
@@ -297,14 +299,17 @@ assert.deepEqual(
 
 // fire history lists only its symbol rows, under their export labels
 assert.deepEqual(
-  condenseCameraLegendRows(['Fire history', 'Fire perimeters (2020)', 'Earlier fire perimeters (2016–2019)']
+  condenseCameraLegendRows(['Fire history', 'Fire perimeters (2017–2026)', 'Fire ignitions (2017–2026; grey: 2016)']
     .map((label) => ({ label }))).map(({ label }) => label),
-  ['Fire perimeters (2020)', 'Earlier fire perimeters (2016–2019)']);
+  ['Fire perimeters (2017–2026)', 'Fire ignitions (2017–2026; grey: 2016)']);
 
 // retain map and export canvas inputs so the crop math can be checked directly
 const canvas = new FakeNode('canvas');
 canvas.width = 1200;
 canvas.height = 720;
+// the map raster is twice its CSS size, like a 2x screen
+canvas.clientWidth = 200;
+canvas.clientHeight = 120;
 
 // keep generated export canvases available for size and crop assertions
 const exportCanvases = [];
@@ -315,25 +320,31 @@ globalThis.document.createElement = (tag) => {
   return node;
 };
 
-const projectedCoordinates = [];
+// the framing step's answer: a crop on the map canvas, or null when the user cancels
+let nextFraming = { crop: { x: 20, y: 10, width: 150, height: 75 } };
+let framingSteps = 0;
+let framingOptions = null;
 
 // member areas behind combined options, looked up the way the map's division data is
 const memberFeatures = new Map();
 const api = initResultsPanel({
   getMemberFeatures: (type, ids) => ids.map((id) => memberFeatures.get(id)).filter(Boolean),
+  configureMapExport: (options) => {
+    framingSteps += 1;
+    framingOptions = options;
+    return { close() {}, done: Promise.resolve(nextFraming) };
+  },
   getMap: () => ({
-    project: (coordinates) => {
-      // record the requested export center and keep its screen point stable
-      projectedCoordinates.push(coordinates);
-      return { x: 220, y: 120 };
-    },
+    // a current fire perimeter is in the exported view
+    getLayer: (id) => id === 'nifc-perimeters-fill',
+    queryRenderedFeatures: ({ layers }) => (layers.includes('nifc-perimeters-fill') ? [{ properties: {} }] : []),
   }),
   getMapCanvas: () => canvas,
-  getLegendItems: () => ['ALERTWest cameras', 'ALERTWest camera viewsheds'],
+  getLegendItems: () => ['ALERTWest cameras', 'ALERTWest camera viewsheds', 'Current fires (NIFC)'],
   // the map names selection symbols that have no layer row
   getSelectionLegendItems: (selection) => (selection.kind === 'polygon' ? [
     { label: `${selection.properties.name} border`, visual: { type: 'swatch', style: 'border', color: '#f8e109' } },
-    { label: 'Confederated Tribes Lookout Camera viewshed', visual: { type: 'swatch', style: 'fill', color: '#ffee00' } },
+    { label: 'Confederated Tribes Lookout Camera viewshed', visual: { type: 'icon', src: 'img/orange_portland_tower_viewshed.png', outline: '#F28D05', size: 22 } },
   ] : []),
 });
 
@@ -363,7 +374,8 @@ assert.match(textOf(content), /10% State land/);
 
 // the land status explanation lives in the heading's info tooltip
 assert.match(content.querySelector('[data-tooltip]')?.dataset.tooltip || '', /Unclassified includes unmapped private land/);
-assert.match(textOf(content), /Entries under 1% are not shown/);
+assert.match(content.querySelector('[data-tooltip]')?.dataset.tooltip || '', /Entries under 1% are not shown/);
+assert.doesNotMatch(textOf(content), /Entries under 1%/);
 
 content = show('showPolygon', 'us-house', { properties: { name: 'Congressional District 1', cameraViewshedCoveragePct: 7.2, landMix } });
 assert.ok(content.querySelector('[data-results-chart]'), 'US House should get a donut host');
@@ -442,14 +454,23 @@ const modal = body.querySelector('.results-export-modal');
 assert.ok(modal, 'Export as should open a modal');
 const exportCanvas = exportCanvases.at(-1);
 assert.ok(exportCanvas, 'export should allocate a canvas');
+assert.equal(framingSteps, 1, 'the map export should ask the user to frame the map first');
 assert.equal(exportCanvas.width, 1000, 'export canvas width should scale map to at least 1000px');
-assert.equal(exportCanvas.height, 600, 'export canvas height should match map aspect ratio without a bottom appendix');
+assert.equal(exportCanvas.height, 500, 'export canvas height should follow the framed aspect ratio');
 
-// polygon crop center comes from the bounds midpoint, not the ring's first vertex
-assert.deepEqual(projectedCoordinates[0], [10, 20], 'export should center its crop on the selected polygon');
-assert.ok(exportCanvas.drawImageCalls[0][3] < 400, 'export should crop the map for a closer view');
+// the export draws exactly the framed part of the map, converted from CSS to raster pixels
+assert.deepEqual(exportCanvas.drawImageCalls[0].slice(1), [40, 20, 300, 150, 0, 0, 1000, 500],
+  'export should crop the map to the frame the user set');
 assert.equal(exportCanvas.fills.filter((fill) => fill === 'rgba(47, 46, 46, 0.9)').length, 2,
   'legend and results should each use one translucent dark panel fill');
+
+// the framing step previews the same cards on their own, at the export's size for its frame
+const overlay = await framingOptions.renderOverlay({ sourceWidth: 300, sourceHeight: 150 });
+assert.deepEqual([overlay.width, overlay.height], [1000, 500], 'card preview should match the export size');
+assert.ok(overlay.drawnText.includes('State House District 1 border') && overlay.drawnText.includes('State House District 1'),
+  'card preview should draw the export legend and results card');
+assert.equal(overlay.drawImageCalls.filter(([image]) => image?._src === PNG).length, 0,
+  'card preview should leave the map out');
 
 // selection rows follow the layer rows, and long names wrap inside the legend card
 assert.ok(exportCanvas.drawnText.includes('State House District 1 border'),
@@ -457,13 +478,26 @@ assert.ok(exportCanvas.drawnText.includes('State House District 1 border'),
 assert.ok(exportCanvas.drawnText.includes('Confederated Tribes Lookout') &&
   exportCanvas.drawnText.includes('Camera viewshed'),
   'export legend should wrap a long highlighted viewshed label');
-assert.ok(exportCanvas.drawnText.indexOf('Viewsheds') < exportCanvas.drawnText.indexOf('State House District 1 border'),
+assert.ok(exportCanvas.drawnText.indexOf('Other viewsheds') < exportCanvas.drawnText.indexOf('State House District 1 border'),
   'selection rows should follow the layer rows');
 
+// perimeters in view get their own row right after the fire markers
+assert.ok(exportCanvas.drawnText.includes('Current fire perimeters (NIFC)') &&
+  exportCanvas.drawnText.indexOf('Current fires (NIFC)') < exportCanvas.drawnText.indexOf('Current fire perimeters (NIFC)'),
+  'export legend should list current fire perimeters after the fire markers');
+
 // the selected camera viewshed moves up under the viewshed rows while the border stays at the end
-assert.ok(exportCanvas.drawnText.indexOf('Viewsheds') < exportCanvas.drawnText.indexOf('Camera viewshed') &&
+assert.ok(exportCanvas.drawnText.indexOf('Other viewsheds') >= 0 &&
+  exportCanvas.drawnText.indexOf('Other viewsheds') < exportCanvas.drawnText.indexOf('Camera viewshed') &&
   exportCanvas.drawnText.indexOf('Camera viewshed') < exportCanvas.drawnText.indexOf('State House District 1 border'),
   'a selected camera viewshed should sit right after the viewshed rows');
+
+// the other viewsheds dim around the selected one, which keeps its full-strength sample
+const drawnIcons = exportCanvas.drawImageCalls.map(([image]) => String(image?._src ?? ''));
+assert.ok(drawnIcons.some((src) => src.endsWith('img/orange_portland_tower_viewshed_dimmed.png')),
+  'layer viewshed rows should use the dimmed sample while a camera is selected');
+assert.ok(drawnIcons.some((src) => src.endsWith('img/orange_portland_tower_viewshed.png')),
+  'the selected camera viewshed should keep the undimmed sample');
 
 // the preview is a modal dialog and its download reuses the exact composed PNG
 assert.equal(modal.querySelector('[role="dialog"]')?.getAttribute('aria-modal'), 'true');
@@ -478,11 +512,18 @@ assert.equal(body.querySelector('.results-export-modal'), null, 'close button sh
 api.showCamera({ name: 'Camera One' }, null, {
   geometry: { type: 'Point', coordinates: [-120, 44] },
 });
-// camera exports use the point geometry as the crop focus
+// cancelling the framing step opens no preview and hands the export button back
+nextFraming = null;
 await exportButton._listeners.click[0]();
-assert.deepEqual(projectedCoordinates.at(-1), [-120, 44], 'camera export should center on the camera point');
+assert.equal(body.querySelector('.results-export-modal'), null, 'a cancelled framing step should not open the preview');
+assert.equal(exportButton.disabled, false, 'a cancelled framing step should re-enable export');
 
-const modal2 = body.querySelector('.results-export-modal');
+// without a crop the whole map is drawn
+nextFraming = {};
+await exportButton._listeners.click[0]();
+assert.deepEqual(exportCanvases.at(-1).drawImageCalls[0].slice(1, 5), [0, 0, 400, 240],
+  'an unframed export should draw the whole map');
+
 const escHandler = globalThis.document._docListeners.keydown.at(-1);
 
 // escape key follows the same teardown path as the close button
@@ -562,8 +603,8 @@ assert.deepEqual(csvHeader.slice(6, 20), [
   'More than one provider (%)', 'More than one provider (sq mi)']);
 
 // land status columns keep the panel's category order
-assert.deepEqual(csvHeader.slice(20), ['U.S. Forest Service land (%)', 'U.S. Forest Service land (sq mi)',
-  'State land (%)', 'State land (sq mi)', 'Other/unclassified (%)', 'Other/unclassified (sq mi)']);
+assert.deepEqual(csvHeader.slice(20), ['U.S. Forest Service land (% of covered)', 'U.S. Forest Service land covered (sq mi)',
+  'State land (% of covered)', 'State land covered (sq mi)', 'Other/unclassified (% of covered)', 'Other/unclassified covered (sq mi)']);
 assert.equal(csvLines.length, odfMembers.length + 2, 'CSV should have a header, every district, and a total row');
 assert.match(csvLines[1], /^Alpha District,40,15\.44,38\.61,40,100,30,11\.58,20,7\.72,20,7\.72,10,3\.86,0,0,0,0,10,3\.86,40,0,10,0,50,0$/,
   'areas convert to sq mi; land shares without an area stay 0 sq mi');
@@ -610,7 +651,7 @@ assert.ok(!reportText.some((text) => /rank/i.test(text)), 'district cards should
 // coverage bars split by provider, so the tables and cards carry a key for the colors
 const providerKey = ['ALERTWest only', 'Pano AI only', 'EnviroVision only', 'More than one provider'];
 assert.ok(providerKey.every((label) => pageWith('Coverage by district').includes(label)), 'tables should key the provider colors');
-assert.ok(providerKey.every((label) => pageWith('unclassified includes unmapped private land. Shares under 1% are not shown.').includes(label)), 'cards should key the provider colors');
+assert.ok(providerKey.every((label) => pageWith('from mapped ownership parcels; unclassified includes unmapped private land. Shares under 1% are not shown.').includes(label)), 'cards should key the provider colors');
 assert.ok(!reportText.includes('Coverage by camera provider'), 'the split lives in the coverage bars, not its own page');
 assert.ok(reportText.includes('Page 5 of 5'));
 

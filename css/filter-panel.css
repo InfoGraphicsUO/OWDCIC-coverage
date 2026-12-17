@@ -5,14 +5,14 @@
     min-height: 0;
     height: 100%;
     padding: 0 0 8px;
-    color: var(--control-chrome-text, #fff);
+    color: var(--control-chrome-text);
 }
 
 .filter-panel__header {
     display: flex;
     grid-area: 1 / 1;
-    align-items: center;
-    gap: 8px;
+    flex-direction: column;
+    align-items: stretch;
     box-sizing: border-box;
     padding: 0 16px;
 }
@@ -27,29 +27,32 @@
 .filter-panel__back {
     display: none;
     flex: 0 0 auto;
+    align-self: flex-start;
     align-items: center;
-    justify-content: center;
-    width: 34px;
-    height: 34px;
-    padding: 0;
-    color: inherit;
+    gap: 6px;
+    margin: 12px 0 0;
+    padding: 2px 0;
+    color: var(--control-chrome-muted);
     background: transparent;
     border: 0;
     border-radius: var(--ui-radius-sm);
     cursor: pointer;
-    font-size: 18px;
-    line-height: 1;
+    font: 600 14px/1.2 "Clarity City", "Segoe UI", sans-serif;
+}
+
+.filter-panel__back.is-visible + .filter-panel__title {
+    padding-top: 4px;
 }
 
 .filter-panel__back.is-visible { display: inline-flex; }
 .filter-panel__back:hover,
-.filter-panel__back:focus-visible { color: var(--ohaz-yellow, #f8e109); }
+.filter-panel__back:focus-visible { color: var(--ohaz-yellow); }
 
 .filter-panel__status {
     grid-area: 2 / 1;
     min-height: 0;
     margin: 0 16px 8px;
-    color: var(--control-chrome-muted, rgba(255, 255, 255, .72));
+    color: var(--control-chrome-muted);
     font-size: 13px;
 }
 
@@ -73,6 +76,9 @@
     animation: sidebar-menu-out var(--menu-fade-duration) ease-in both;
     pointer-events: none;
 }
+
+/* a list of only further menus hides its search; the display rule below would otherwise win */
+.filter-panel__search[hidden] { display: none; }
 
 .filter-panel__search {
     display: block;
@@ -101,7 +107,7 @@
     min-height: 0;
     flex: 1;
     overflow: auto;
-    border-top: 1px solid var(--control-chrome-border, rgba(255, 255, 255, .18));
+    border-top: 1px solid var(--control-chrome-border);
     overscroll-behavior: contain;
 }
 
@@ -115,13 +121,16 @@
     color: inherit;
     background: transparent;
     border: 0;
-    border-bottom: 1px solid var(--control-chrome-border, rgba(255, 255, 255, .18));
+    border-bottom: 1px solid var(--control-chrome-border);
     cursor: pointer;
     text-align: left;
     font: var(--sidebar-row-font);
 }
 
-.filter-panel__item:hover { background: rgba(255, 255, 255, .08); }
+/* single areas sit a step in under their "All" option */
+.filter-panel__item--member { padding-left: 28px; }
+
+.filter-panel__item:hover,
 .filter-panel__item:focus-visible { background: rgba(255, 255, 255, .08); }
 
 .filter-panel__item[aria-selected="true"] {
@@ -131,7 +140,7 @@
 
 .filter-panel__item--step::after {
     content: "→";
-    color: var(--control-chrome-muted, rgba(255, 255, 255, .72));
+    color: var(--control-chrome-muted);
     font-weight: 400;
 }
 
@@ -140,7 +149,7 @@
 .filter-panel__item-meta {
     display: block;
     margin-top: 3px;
-    color: var(--control-chrome-muted, rgba(255, 255, 255, .72));
+    color: var(--control-chrome-muted);
     font-size: 12px;
     font-weight: 500;
 }
@@ -175,6 +184,20 @@
     .filter-panel__view.is-entering,
     .filter-panel__view.is-leaving {
         animation: none;
-        transition: none;
     }
 }
+
+/* "All" options open the full summary report, so they stand out with a PDF icon */
+.filter-panel__item--report {
+    justify-content: flex-start;
+    font-weight: 700;
+}
+
+.filter-panel__group .filter-panel__item--report { font-weight: 800; }
+
+.filter-panel__report-icon {
+    flex: none;
+    cursor: pointer;
+}
+
+.filter-panel__report-icon:hover { color: #b0b0b0; }
