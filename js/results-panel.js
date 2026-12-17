@@ -5,7 +5,7 @@ import {
 } from './config.js';
 import { attachInfoTooltip, createInfoButton } from './info-tooltip.js';
 import { shareUrl } from './anchor-links.js';
-import { getSetting, onSettingChange } from './settings.js';
+import { getSetting } from './settings.js';
 import { createDisclosure } from './disclosure.js';
 
 // only the land status donut uses Plotly, so it loads the first time a donut shows
@@ -21,13 +21,7 @@ const SQMI_PER_SQKM = 0.3861021585;
 // the utility filter switches this layer on, so its panel keys the line color too
 const TRANSMISSION_LINES_QUALIFIER = 'Transmission lines';
 
-// names the light yellow fill a selection draws over the part of its area that is measured,
-// for the types whose outline is the whole area (DIVISION_OUTLINE_URLS in js/config.js)
-const MEASURED_AREA_QUALIFIERS = Object.freeze({
-  'wildland-fire-unit': 'BLM, USFWS, and NPS federal land within the unit; coverage is measured on this land only',
-});
-
-// issue #227 mockups: names for the whole outlined area and the measured land inside it,
+// names for the whole outlined area and the measured land inside it,
 // one set for a single area and one for a combined option like "All USWFS units"
 const WHOLE_AREA_WORDING = Object.freeze({
   'wildland-fire-unit': Object.freeze({
@@ -52,8 +46,8 @@ const WHOLE_AREA_WORDING = Object.freeze({
   }),
 });
 
-// the collapsible sections remember whether they were open across redraws and selections
-const wholeAreaSectionsOpen = { whole: true, measured: true };
+// the measured land starts open and the whole area closed; both remember changes across redraws and selections
+const wholeAreaSectionsOpen = { measured: true, whole: false };
 
 // names what the yellow selection outline traces for each filter group
 const BOUNDARY_QUALIFIERS = Object.freeze({
@@ -70,7 +64,6 @@ const BOUNDARY_QUALIFIERS = Object.freeze({
   'odf-protection-district': 'ODF protection district boundary',
   rfpa: 'Rangeland fire protection association boundary',
   'wa-dnr-region': 'Washington DNR region boundary',
-  'wildland-fire-unit': 'US Wildland Fire Service unit boundary',
 });
 
 const MAP_ATTRIBUTION = 'Map attribution: Mapbox | OpenStreetMap contributors';
@@ -227,18 +220,11 @@ export function initResultsPanel({
     showPolygon(current.type, feature, cameraCounts, current.whole);
   }
 
-  // issue #227 mockups: the whole outlined area's coverage and cameras arrive after the panel opens
+  // the whole outlined area's coverage and cameras arrive after the panel opens
   function updatePolygonWholeArea(feature, whole) {
     if (current?.kind !== 'polygon' || current.properties !== (feature?.properties || feature)) return;
     showPolygon(current.type, feature, current.cameraCounts, whole);
   }
-
-  // switching the mockup layout in the developer settings redraws the open area
-  onSettingChange('resultsMockup', () => {
-    if (current?.kind !== 'polygon') return;
-    const { type, properties, cameraCounts, whole, geometry, bbox } = current;
-    showPolygon(type, { properties, geometry, bbox }, cameraCounts, whole);
-  });
 
   function showCamera(properties = {}, metrics = null, feature = null, { iconUrl = null } = {}) {
     // camera location comes from geometry while descriptive fields stay in properties
@@ -760,10 +746,7 @@ function selfLine(text, className = 'results-panel__line') {
 }
 
 function renderPolygon(type, properties, cameraCounts, whole = null) {
-  const layout = getSetting('resultsMockup');
-  if (WHOLE_AREA_WORDING[type] && (layout === 'grouped' || layout === 'combined')) {
-    return renderWholeAndMeasured(type, properties, cameraCounts, whole, layout);
-  }
+  if (WHOLE_AREA_WORDING[type]) return renderWholeAndMeasured(type, properties, cameraCounts, whole);
 
   const wrapper = document.createElement('div');
   const name = properties.name || properties.label || 'selected area';
@@ -780,12 +763,6 @@ function renderPolygon(type, properties, cameraCounts, whole = null) {
     ? 'This source boundary may include planning areas without federal fee ownership.'
     : BOUNDARY_QUALIFIERS[type];
   if (qualifier) wrapper.append(selfLine(qualifier, 'results-panel__qualifier'));
-  if (MEASURED_AREA_QUALIFIERS[type]) {
-    wrapper.append(selfLine(
-      MEASURED_AREA_QUALIFIERS[type],
-      'results-panel__qualifier results-panel__qualifier--measured-area',
-    ));
-  }
   if (type === 'utility') {
     wrapper.append(selfLine(
       TRANSMISSION_LINES_QUALIFIER,
@@ -800,48 +777,27 @@ function renderPolygon(type, properties, cameraCounts, whole = null) {
   return wrapper;
 }
 
-// issue #227 mockups: the whole outlined area beside the measured land inside it,
-// as two collapsible sections (grouped) or as two rows in one summary (combined)
-function renderWholeAndMeasured(type, properties, cameraCounts, whole, layout) {
+// the measured land and the whole outlined area around it, as two collapsible sections
+function renderWholeAndMeasured(type, properties, cameraCounts, whole) {
   const words = WHOLE_AREA_WORDING[type][properties.memberDivisionIds ? 'combined' : 'single'];
   const name = properties.name || properties.label || 'selected area';
   const wholeProperties = whole?.properties || null;
   const wholeCameras = whole?.cameraCounts || null;
   const wrapper = document.createElement('div');
-  wrapper.className = `results-panel__body results-panel__whole-area results-panel__whole-area--${layout}`;
-
-  if (layout === 'grouped') {
-    wrapper.append(
-      areaSection('whole', words.whole, 'boundary', wholeProperties, [
-        coverageLead(wholeProperties, `of ${name}`),
-        areaLine(wholeProperties, words.wholeLand),
-        cameraCountBadges(wholeCameras, words.wholeCameras),
-      ]),
-      areaSection('measured', words.measured, 'measured-area', properties, [
-        coverageLead(properties, `of ${words.measuredOf}`),
-        areaLine(properties, words.measuredLand),
-        cameraCountBadges(cameraCounts, words.measuredCameras),
-        offLandCamerasNote(cameraCounts, wholeCameras),
-      ]),
-    );
-    return wrapper;
-  }
-
-  wrapper.append(selfLine('Covered by fire detection cameras', 'results-panel__lead'));
-  const rows = document.createElement('div');
-  rows.className = 'results-panel__area-rows';
-  rows.append(
-    ...areaRow(words.whole, 'boundary', wholeProperties, words.wholeLand),
-    ...areaRow(words.measured, 'measured-area', properties, words.measuredLand),
+  wrapper.className = 'results-panel__body results-panel__whole-area';
+  wrapper.append(
+    areaSection('measured', words.measured, 'measured-area', properties, [
+      coverageLead(properties, `of ${words.measuredOf}`),
+      areaLine(properties, words.measuredLand),
+      cameraCountBadges(cameraCounts, words.measuredCameras),
+      offLandCamerasNote(cameraCounts, wholeCameras),
+    ]),
+    areaSection('whole', words.whole, 'boundary', wholeProperties, [
+      coverageLead(wholeProperties, `of ${name}`),
+      areaLine(wholeProperties, words.wholeLand),
+      cameraCountBadges(wholeCameras, words.wholeCameras),
+    ]),
   );
-  wrapper.append(rows);
-
-  const total = cameraTotal(wholeCameras);
-  const measuredTotal = cameraTotal(cameraCounts);
-  const where = total != null && measuredTotal != null
-    ? `${words.wholeCameras}, ${measuredTotal === 0 ? 'none' : formatNumber(measuredTotal)} ${words.measuredCameras}`
-    : words.wholeCameras;
-  wrapper.append(...[cameraCountBadges(wholeCameras, where), offLandCamerasNote(cameraCounts, wholeCameras)].filter(Boolean));
   return wrapper;
 }
 
@@ -860,16 +816,6 @@ function areaSection(key, label, swatch, properties, children) {
   toggle.replaceChildren(areaSwatch(swatch), name, areaPercent(properties));
   items.append(...children.filter(Boolean));
   return element;
-}
-
-// one summary row: swatch, name, coverage, then the areas under the name
-function areaRow(label, swatch, properties, land) {
-  const name = document.createElement('span');
-  name.className = 'results-panel__area-name';
-  name.textContent = label;
-  const detail = areaLine(properties, land, 'results-panel__area-detail')
-    || selfLine('Loading…', 'results-panel__area-detail');
-  return [areaSwatch(swatch), name, areaPercent(properties), detail];
 }
 
 // hollow square for the selection outline, light fill for the measured land, as in the map legend
@@ -898,15 +844,14 @@ function coverageLead(properties, of) {
 }
 
 // e.g. "1,096 mi² covered, out of 3,645 mi² of land inside the unit boundary"
-function areaLine(properties, land, className = 'results-panel__line') {
+function areaLine(properties, land) {
   const total = finite(properties?.landAreaSqKm);
   const covered = finite(properties?.cameraViewshedAreaSqKm);
   if (!properties) return null;
-  if (total == null) return selfLine('Area unavailable', className);
+  if (total == null) return selfLine('Area unavailable');
   return selfLine(covered == null
     ? `${formatNumber(total * SQMI_PER_SQKM)} mi² of ${land}`
-    : `${formatNumber(covered * SQMI_PER_SQKM)} mi² covered, out of ${formatNumber(total * SQMI_PER_SQKM)} mi² of ${land}`,
-  className);
+    : `${formatNumber(covered * SQMI_PER_SQKM)} mi² covered, out of ${formatNumber(total * SQMI_PER_SQKM)} mi² of ${land}`);
 }
 
 // coverage counts every camera that can see the land, which the camera count alone doesn't say

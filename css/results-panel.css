@@ -235,16 +235,7 @@
     border-top: 3px solid #c2188f;
 }
 
-/* light fill matches the map's measured-area fill and the export legend swatch:
-   SELECTED_MEASURED_FILL_OPACITY yellow over white, from js/map-layers.js */
-.results-panel__qualifier--measured-area::before {
-    border: 0;
-    background:
-        linear-gradient(rgba(248, 225, 9, 0.3), rgba(248, 225, 9, 0.3)),
-        #fff;
-}
-
-/* issue #227 mockups: the whole outlined area beside the measured land inside it */
+/* the measured land and the whole outlined area around it */
 .results-panel__swatch {
     flex: none;
     box-sizing: border-box;
@@ -253,7 +244,8 @@
     border: 2.5px solid var(--ohaz-yellow, #f8e109);
 }
 
-/* same light fill as .results-panel__qualifier--measured-area */
+/* light fill matches the map's measured-area fill and the export legend swatch:
+   SELECTED_MEASURED_FILL_OPACITY yellow over white, from js/map-layers.js */
 .results-panel__swatch--measured-area {
     border: 0;
     background:
@@ -278,7 +270,7 @@
 }
 
 /* collapsible sections: the first sits under the header, the next under a divider */
-.results-panel__whole-area--grouped {
+.results-panel__whole-area {
     padding-top: 0;
 }
 
@@ -306,34 +298,6 @@
 
 .results-panel__area-section .disclosure__items {
     padding-bottom: 2px;
-}
-
-/* single pane: one row per area, with its areas under the name */
-.results-panel__area-rows {
-    display: grid;
-    grid-template-columns: 14px minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 2px 10px;
-    margin: 0 0 16px;
-    font-size: 15px;
-    font-weight: 600;
-}
-
-.results-panel__area-rows .results-panel__area-percent {
-    font-size: 17px;
-}
-
-.results-panel__area-detail {
-    grid-column: 2 / -1;
-    margin: 0 0 10px;
-    color: #c8c8c8;
-    font-size: 12px;
-    font-weight: 400;
-    line-height: 1.4;
-}
-
-.results-panel__area-detail:last-child {
-    margin-bottom: 0;
 }
 
 .results-panel__line {

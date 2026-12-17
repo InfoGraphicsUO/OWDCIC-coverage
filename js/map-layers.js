@@ -1938,7 +1938,7 @@ function selectDivision(map, typeValue, divisionId) {
   if (!camerasLoaded) {
     cameraFeaturesReady.then(() => resultsControl.updatePolygonCameraCounts(feature, polygonCameraCounts(feature)));
   }
-  // issue #227 mockups: the whole outlined area's coverage and cameras, beside the measured land's
+  // the whole outlined area's coverage and cameras, beside the measured land's
   if (division.wholeMetricsUrl) {
     Promise.all([loadDivisionOutlines(division), loadWholeAreaMetrics(division), cameraFeaturesReady])
       .then(([outlines, metrics]) => resultsControl.updatePolygonWholeArea(feature, wholeArea(feature, outlines, metrics)))

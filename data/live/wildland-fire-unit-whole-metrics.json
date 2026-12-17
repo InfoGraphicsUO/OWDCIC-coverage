@@ -1,6 +1,6 @@
 {
   "metadata": {
-    "note": "whole unit boundary coverage for the issue #227 mockups",
+    "note": "whole unit boundary coverage for the results panel",
     "landFootprint": "regional coastal mask minus Census areal hydrography",
     "areaCrs": "EPSG:5070"
   },

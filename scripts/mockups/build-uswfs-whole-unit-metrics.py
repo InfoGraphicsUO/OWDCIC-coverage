@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""coverage across each whole USWFS unit, for the issue #227 results panel mockups
+"""coverage across each whole USWFS unit, for the results panel (issue #227)
 
 The unit divisions only measure the BLM, USFWS, and NPS land inside each unit.
 This measures the full unit boundary (wildland-fire-unit-outlines.geojson) the same
@@ -44,7 +44,7 @@ def main():
 
     OUT.write_text(json.dumps({
         'metadata': {
-            'note': 'whole unit boundary coverage for the issue #227 mockups',
+            'note': 'whole unit boundary coverage for the results panel',
             'landFootprint': 'regional coastal mask minus Census areal hydrography',
             'areaCrs': 'EPSG:5070',
         },
