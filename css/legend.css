@@ -25,7 +25,8 @@
 }
 
 .legend-group {
-    display: block;
+    /* keeps the children's bottom margin inside, so the dark background reaches the section's border */
+    display: flow-root;
     padding: 0;
     border-bottom: 1px solid var(--control-chrome-border);
 }
