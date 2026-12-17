@@ -278,6 +278,10 @@
         border-left-color: var(--control-chrome-border);
     }
 
+    .legend-group:has(input[type="checkbox"]:checked) .legend-group__child:has(> input[type="checkbox"]:not(:checked)) .legend-label {
+        color: var(--control-chrome-text);
+    }
+
     .legend-row input[type="checkbox"] {
         order: 10;
         position: relative;
