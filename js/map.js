@@ -303,7 +303,7 @@ async function initializeMap() {
   });
 
   // elevation and fog wait for the map load event because the DEM source is map-owned
-  // terrain uses a separate DEM source so its zoom exaggeration can be tuned
+  // terrain uses a separate DEM source so its exaggeration can be tuned
   map.on('load', () => {
     map.addSource('mapbox-dem', {
         'type': 'raster-dem',
@@ -312,15 +312,11 @@ async function initializeMap() {
         'maxzoom': 14
     });
 
-    map.setTerrain({ 
-        'source': 'mapbox-dem', 
-        'exaggeration': [
-          // fade relief in at regional zooms and strengthen it on close views
-          'interpolate', ['exponential', 0.5],
-          ['zoom'], 
-          5, 0.2,
-          12, 1.6
-        ]
+    // keep exaggeration constant: a zoom expression makes drag-pan zoom in and out
+    // with the cursor and snap back on release (#354)
+    map.setTerrain({
+        'source': 'mapbox-dem',
+        'exaggeration': 1.5
     });
 
     // tiles and labels past full fog are skipped, so a near fog cuts steep-pitch tile loads
