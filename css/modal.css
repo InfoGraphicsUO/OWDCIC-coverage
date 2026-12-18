@@ -65,6 +65,12 @@
     cursor: pointer;
 }
 
+/* the regular xmark keeps the close icon thin; the button's line height sets its box */
+.modal__close i {
+    display: block;
+    line-height: inherit;
+}
+
 .modal__close:hover,
 .modal__close:focus-visible {
     color: var(--ohaz-yellow);
