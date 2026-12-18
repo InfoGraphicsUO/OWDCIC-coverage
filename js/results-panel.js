@@ -354,7 +354,7 @@ export function initResultsPanel({
   async function downloadPdf(pages, filename, selection) {
     const modal = exportModal;
     const pdf = await createPdfFromImages(pages);
-    if (!modal?.overlay.isConnected || current !== selection) return false;
+    if (!modal?.isOpen() || current !== selection) return false;
     downloadBlob(pdf, filename);
     return true;
   }
@@ -578,7 +578,7 @@ export function initResultsPanel({
 function createExportModal({
   title = 'Export preview', previewSrcs, downloadName, onDownload, onDownloadPdf, onClose,
 }) {
-  const { overlay, dialog, closeButton, close } = openModal({
+  const { overlay, dialog, closeButton, close, isOpen } = openModal({
     id: 'results-export',
     title,
     closeLabel: `Close ${title.toLowerCase()}`,
@@ -623,19 +623,19 @@ function createExportModal({
     status.textContent = 'Preparing PDF…';
     try {
       const downloaded = await onDownloadPdf();
-      if (overlay.isConnected) status.textContent = downloaded ? 'PDF downloaded.' : '';
+      if (isOpen()) status.textContent = downloaded ? 'PDF downloaded.' : '';
     } catch (error) {
-      if (overlay.isConnected) status.textContent = 'PDF export failed. Try again after the map finishes loading.';
+      if (isOpen()) status.textContent = 'PDF export failed. Try again after the map finishes loading.';
       console.error('OWDCIC PDF export failed', error);
     } finally {
-      if (overlay.isConnected) {
+      if (isOpen()) {
         if (downloadButton) downloadButton.disabled = false;
         pdfDownloadButton.disabled = false;
       }
     }
   });
 
-  return { close, status, overlay };
+  return { close, status, overlay, isOpen };
 }
 
 // "All" options pick between the full report, its data, and the single map export
