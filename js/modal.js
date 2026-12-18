@@ -32,7 +32,10 @@ export function openModal({ id, title, closeLabel, className = '', onClose }) {
   closeButton.type = 'button';
   closeButton.className = 'modal__close';
   closeButton.setAttribute('aria-label', closeLabel);
-  closeButton.textContent = '×';
+  const closeIcon = document.createElement('i');
+  closeIcon.className = 'fa-regular fa-xmark';
+  closeIcon.setAttribute('aria-hidden', 'true');
+  closeButton.append(closeIcon);
 
   header.append(heading, closeButton);
 

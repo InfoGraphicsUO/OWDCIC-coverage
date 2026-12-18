@@ -470,7 +470,7 @@ function initZoomViewer(map) {
 }
 
 // a labelled button showing one Font Awesome icon
-function iconButton(className, title, iconClass) {
+function iconButton(className, title, iconClass, iconStyle = 'fa-solid') {
   const button = document.createElement('button');
   button.className = className;
   button.type = 'button';
@@ -478,7 +478,7 @@ function iconButton(className, title, iconClass) {
   button.setAttribute('aria-label', title);
 
   const icon = document.createElement('i');
-  icon.className = `fa-solid ${iconClass}`;
+  icon.className = `${iconStyle} ${iconClass}`;
   icon.setAttribute('aria-hidden', 'true');
   button.append(icon);
   return button;
@@ -562,7 +562,7 @@ function initLocationSearch(map) {
   button.setAttribute('aria-expanded', 'false');
 
   // an explicit close, since the magnifying glass alone doesn't read as a way out
-  const close = iconButton('location-search__close', 'Clear and close search', 'fa-xmark');
+  const close = iconButton('location-search__close', 'Clear and close search', 'fa-xmark', 'fa-regular');
   close.tabIndex = -1;
 
   let coordMarker = null;
