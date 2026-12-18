@@ -22,17 +22,21 @@ const MAP_USES_CLOSING = 'This project shows that different technologies and age
 // dated milestones shown down the left edge of the timeline section
 const TIMELINE = Object.freeze([
   Object.freeze({
-    date: 'Feb 2022',
+    date: '2022',
     text: 'In February 2022, Oregon launched the first Interoperability Committee. The Oregon Governor\'s Office, the Bureau of Land Management (BLM), and the U.S. Forest Service (USFS) asked agencies to join forces and form the Oregon Wildfire Detection Camera Interoperability Committee (OWDCIC). This was the first group like this in the country. OWDCIC brought together fire agencies, emergency managers, and electric utilities to coordinate detection efforts statewide.',
   }),
   Object.freeze({
     date: '2024',
     text: 'In 2024, the program expanded into Washington. Following Oregon\'s example, the USFS led the creation of a similar group in Washington to help coordinate camera networks in the region and share technical solutions between the two states.',
   }),
+   Object.freeze({
+    date: '2026',
+    text: 'The collaborative mapping effort expanded with the development and launch of an interactive web map in Dec 2026. The map brings together wildfire detection camera data across Oregon and Washington, models visibility using GIS viewsheds, and provides detailed coverage reports for a variety of geographic areas.',
+  }),
 ]);
 
 // follows gium's order: authors, year, title, link, last updated
-const CITATION = 'University of Oregon InfoGraphics Lab and Oregon Hazards Lab. 2026. Fire Camera Coverage Map: Oregon and Washington. https://infographics.uoregon.edu/fire-camera-coverage-orwa/ Last updated: ';
+const CITATION = 'University of Oregon InfoGraphics Lab and Oregon Hazards Lab. 2026. <i>Fire Camera Coverage Map: Oregon and Washington</i>. https://FireCamCoverage.uoregon.edu  Last updated: ';
 
 // last updated is the newest viewshed rebuild across the providers,
 // this date only shows if none of the manifests load
@@ -67,15 +71,15 @@ const PRIORITIES = Object.freeze([
 const DATA_PROCESS = Object.freeze([
   Object.freeze({
     title: 'What is a viewshed?',
-    text: 'A viewshed is the area of ground a camera can see from where it sits. Each shaded area on the map is the terrain we estimate is in a camera\'s line of sight, capped at 12 miles.',
+    text: 'A viewshed is the estimated area of ground that can be seen from a camera. The colored areas on the map show each camera\'s estimated viewshed.',
   }),
   Object.freeze({
     title: 'Why they matter',
-    text: 'Viewsheds show which ground each camera has a direct view of, where several cameras see the same ground, and where no camera can see the ground at all. This helps spot gaps in coverage and plan where new cameras would add the most.',
+    text: 'Viewsheds show where camera coverage is estimated to overlap and where gaps may exist. This helps identify where new cameras could improve coverage.',
   }),
   Object.freeze({
     title: 'How they are made',
-    text: 'Each camera provider shares where their cameras are and how high they are mounted. We place each camera on a detailed elevation map of the ground and look out in every direction from that height. Any land hidden behind a hill or ridge is left out, and what remains is the camera\'s viewshed.',
+    text: 'Each camera provider shares the location and mounting height of their cameras. We place each camera on a digital elevation map and calculate what ground is visible from that height in every direction, up to 12 miles away. We exclude ground hidden behind hills or ridges to determine each camera\'s viewshed.',
   }),
 ]);
 
