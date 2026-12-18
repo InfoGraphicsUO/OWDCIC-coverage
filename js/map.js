@@ -1,6 +1,7 @@
 import { restoreMarkerIcons } from './marker-icons.js';
 import { registerOutsideHatch } from './states-highlight.js';
 import { REGION_DATA_BOUNDS } from './config.js';
+import { addTerrain } from './terrain.js';
 import { hideTooltip, showTooltipFor } from './info-tooltip.js';
 import { COORD_ID_PREFIX, SEARCH_COORD_STATUS_EVENT } from './search-fetch-overrides.js';
 import { bindSettingsButton, onSettingChange, SETTINGS_ENABLED } from './settings.js';
@@ -305,19 +306,7 @@ async function initializeMap() {
   // elevation and fog wait for the map load event because the DEM source is map-owned
   // terrain uses a separate DEM source so its exaggeration can be tuned
   map.on('load', () => {
-    map.addSource('mapbox-dem', {
-        'type': 'raster-dem',
-        'url': 'mapbox://mapbox.mapbox-terrain-dem-v1',
-        'tileSize': 512,
-        'maxzoom': 14
-    });
-
-    // keep exaggeration constant: a zoom expression makes drag-pan zoom in and out
-    // with the cursor and snap back on release (#354)
-    map.setTerrain({
-        'source': 'mapbox-dem',
-        'exaggeration': 1.5
-    });
+    addTerrain(map);
 
     // tiles and labels past full fog are skipped, so a near fog cuts steep-pitch tile loads
     map.setFog({
