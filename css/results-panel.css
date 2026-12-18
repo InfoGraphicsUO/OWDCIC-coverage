@@ -71,10 +71,11 @@
     vertical-align: -3px;
 }
 
-/* match the title's line height so the close icon centers on its first line,
-   pushed down past the kicker (its 13px line, -2px margin and 4px row gap) */
+/* centered between the panel's top edge and the yellow rule rather than in the
+   header's content box, which sits a little lower */
 .results-panel__header .modal__close {
-    margin-top: 15px;
+    align-self: center;
+    margin-top: -3px;
     padding: 0 8px;
     font-size: 28px;
     line-height: 26.25px;
