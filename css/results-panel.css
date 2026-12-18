@@ -71,8 +71,10 @@
     vertical-align: -3px;
 }
 
-/* match the title's line height so the close icon centers on its first line */
+/* match the title's line height so the close icon centers on its first line,
+   pushed down past the kicker (its 13px line, -2px margin and 4px row gap) */
 .results-panel__header .modal__close {
+    margin-top: 15px;
     padding: 0 8px;
     font-size: 28px;
     line-height: 26.25px;
