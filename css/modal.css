@@ -133,6 +133,36 @@
     }
 }
 
+/* plays the opening in reverse, then js/modal.js removes the modal */
+.modal--closing {
+    pointer-events: none;
+}
+
+.modal--closing .modal__backdrop {
+    animation: modal-backdrop-out 180ms ease-in forwards;
+}
+
+.modal--closing .modal__dialog {
+    animation: modal-out 180ms ease-in forwards;
+}
+
+@keyframes modal-out {
+    from {
+        opacity: 1;
+        transform: translateY(0);
+    }
+
+    to {
+        opacity: 0;
+        transform: translateY(10px);
+    }
+}
+
+@keyframes modal-backdrop-out {
+    from { opacity: 1; }
+    to { opacity: 0; }
+}
+
 @media (max-width: 900px) {
     .modal {
         padding: 12px;
@@ -140,7 +170,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .modal__dialog {
+    .modal__dialog,
+    .modal--closing .modal__backdrop,
+    .modal--closing .modal__dialog {
         animation: none;
     }
 }

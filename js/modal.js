@@ -5,6 +5,9 @@
  * and restores focus to the opener when the dialog closes
  * callers append their own content to the returned dialog
  */
+// the fades in css/modal.css that close() waits for before removing the modal
+const CLOSING_ANIMATIONS = ['modal-out', 'modal-backdrop-out'];
+
 export function openModal({ id, title, closeLabel, className = '', onClose }) {
   // remember the opener before moving focus into the modal
   const previousFocus = document.activeElement;
@@ -48,10 +51,23 @@ export function openModal({ id, title, closeLabel, className = '', onClose }) {
     'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
   )].filter((node) => node.offsetParent !== null || node === dialog);
 
+  let open = true;
+
   function close() {
+    if (!open) return;
+    open = false;
     // remove the document key handler before returning to the page
     document.removeEventListener('keydown', onKeyDown);
-    overlay.remove();
+    // fade out, then remove; with reduced motion there is no animation to wait for
+    overlay.classList.add('modal--closing');
+    const fades = (overlay.getAnimations?.({ subtree: true }) ?? [])
+      .filter((animation) => CLOSING_ANIMATIONS.includes(animation.animationName));
+    if (fades.length) {
+      Promise.all(fades.map((animation) => animation.finished.catch(() => {})))
+        .then(() => overlay.remove());
+    } else {
+      overlay.remove();
+    }
     if (previousFocus && typeof previousFocus.focus === 'function') previousFocus.focus();
     onClose?.();
   }
@@ -89,7 +105,10 @@ export function openModal({ id, title, closeLabel, className = '', onClose }) {
   // defer focus until the dialog has been attached to the document
   requestAnimationFrame(() => dialog.focus());
 
-  return { overlay, backdrop, dialog, closeButton, close };
+  // the overlay stays in the page while it fades out, so callers check this rather than isConnected
+  const isOpen = () => open;
+
+  return { overlay, backdrop, dialog, closeButton, close, isOpen };
 }
 
 function classNames(...names) {

@@ -61,7 +61,7 @@ export function openExportConfig({
   let resolveDone;
   const done = new Promise((resolve) => { resolveDone = resolve; });
 
-  const { overlay, backdrop, dialog, close } = openModal({
+  const { overlay, backdrop, dialog, close, isOpen } = openModal({
     id: 'export-config',
     title: 'Edit map export',
     closeLabel: 'Cancel map export',
@@ -263,7 +263,7 @@ export function openExportConfig({
     if (typeof renderOverlay !== 'function') return;
     const request = ++cardsRequest;
     requestAnimationFrame(async () => {
-      if (request !== cardsRequest || !overlay.isConnected) return;
+      if (request !== cardsRequest || !isOpen()) return;
       const box = frame.getBoundingClientRect();
       const scale = canvas.width / (canvas.clientWidth || canvas.width);
       try {
@@ -289,7 +289,7 @@ export function openExportConfig({
   async function frameSelection({ cards: cardBoxes = [], margins = {} }) {
     // the frame is measured once the dialog has finished sliding in
     await Promise.all(dialog.getAnimations().map((animation) => animation.finished.catch(() => {})));
-    if (!overlay.isConnected || userFramed || map.isMoving()) return;
+    if (!isOpen() || userFramed || map.isMoving()) return;
     const box = frame.getBoundingClientRect();
     const canvasBox = canvas.getBoundingClientRect();
     const edges = {
