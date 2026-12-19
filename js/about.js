@@ -453,7 +453,8 @@ function pointList(points, modifier) {
 // the date starts as the fallback and swaps to the newest manifest date once they load
 function citation() {
   const date = element('span', '', CITATION_FALLBACK_DATE);
-  const node = element('p', '', CITATION);
+  const node = element('p', '');
+  node.innerHTML = CITATION;
   node.append(date, '.');
 
   latestViewshedDate().then((latest) => {
