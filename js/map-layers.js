@@ -494,6 +494,10 @@ const divisionLevelLoads = new Map();
 const divisionDrawnLevels = new Map();
 const divisionFeatures = new Map();
 let divisionOptionsIndex;
+// the type whose hover layers show only for a search result's preview, while the type itself is closed
+let previewedDivision = null;
+// counts division previews, so one that waited on its shapes can tell it was overtaken
+let divisionPreviewRequest = 0;
 
 let activeMap;
 let activeFilterType = null;
@@ -1809,6 +1813,8 @@ function showDivisionType(map, typeValue) {
     ? new Set(divisionSelectionLayerIds(selected))
     : null;
 
+  // every type's layers are set below, so a search result's preview no longer owns any
+  previewedDivision = null;
   // clear hidden categories too so switching back cannot reveal stale highlights
   for (const division of DIVISION_TYPES) {
     for (const layerId of divisionLayerIds(division)) {
@@ -2136,17 +2142,54 @@ function optionHovered(type, id, { chosen = false } = {}) {
   }
   if (!LIST_HOVER_TYPES.has(type)) return;
   const division = divisionType(type);
-  if (!division) return;
+  if (division) previewDivision(activeMap, division, id);
+}
+
+async function previewDivision(map, division, id) {
+  const request = ++divisionPreviewRequest;
   if (id == null) {
-    hoverDivision(activeMap, division, null);
+    hoverDivision(map, division, null);
+    endDivisionPreview(map);
     return;
   }
 
-  const feature = divisionFeatures.get(type)?.get(id);
+  // a search result can name a type that was never opened, so its shapes load the way opening it would
+  if (!divisionDrawnLevels.has(division.value)) {
+    try {
+      await loadFilterOptions(division.value);
+    } catch {
+      return;
+    }
+    if (request !== divisionPreviewRequest) return;
+  }
+  const feature = divisionFeatures.get(division.value)?.get(id);
   if (!feature) return;
+
+  // a closed type shows just its hover fill and outline, at the detail that fits the zoom
+  if (previewedDivision !== division && !divisionIsShown(map, division)) {
+    endDivisionPreview(map);
+    previewedDivision = division;
+    setDivisionHoverLayersVisible(map, division, true);
+    drawDivisionLevel(map, division);
+    drawLevelCopies(map, division);
+  }
   // a combined option glows every member, as selecting it does
-  hoverDivision(activeMap, division,
+  hoverDivision(map, division,
     isCombinedDivision(feature) ? feature.properties.memberDivisionIds : id);
+}
+
+// hides the closed type's hover layers again, leaving the map as it was before the preview
+function endDivisionPreview(map) {
+  if (!previewedDivision) return;
+  setDivisionHoverLayersVisible(map, previewedDivision, false);
+  previewedDivision = null;
+}
+
+function setDivisionHoverLayersVisible(map, division, visible) {
+  for (const layerId of [division.hoverLayerId, division.hoverLineLayerId]
+    .flatMap((id) => drawnLayerIds(division, id))) {
+    setLayerVisible(map, layerId, visible);
+  }
 }
 
 // one camera glows at a time; chosenId is the picked camera, which stays unlit while its
