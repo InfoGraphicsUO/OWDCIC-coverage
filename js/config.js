@@ -224,6 +224,7 @@ export const FILTER_LAYER_PRESETS = Object.freeze({
   'national-forest': Object.freeze({ layersOn: Object.freeze([LEGEND_LAYERS.nationalForests]) }),
   // federal land itself leaves layers alone; each land layer comes on inside its own nested report
   'wildland-fire-unit': Object.freeze({ layersOn: Object.freeze([LEGEND_LAYERS.doiLands]) }),
+  'tribal-land': Object.freeze({ layersOn: Object.freeze([LEGEND_LAYERS.tribalLands]) }),
 });
 
 // filter type -> whole-area outlines for a type whose shapes cover only part of each area
