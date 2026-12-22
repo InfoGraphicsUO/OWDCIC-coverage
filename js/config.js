@@ -107,6 +107,9 @@ export const LAYER_IDS = Object.freeze({
   stateLandsSource: 'state-lands-source',
   stateLandsFill: 'state-lands-fill',
   stateLandsLine: 'state-lands-line',
+  tribalLandsSource: 'tribal-lands-source',
+  tribalLandsFill: 'tribal-lands-fill',
+  tribalLandsLine: 'tribal-lands-line',
   burnProbabilitySource: 'burn-probability-source',
   burnProbability: 'burn-probability',
   transmissionLinesSource: 'transmission-lines-source',
@@ -181,6 +184,7 @@ export const LEGEND_LAYERS = Object.freeze({
   nationalForests: 'National forests',
   doiLands: 'DOI lands',
   stateLands: 'State lands',
+  tribalLands: 'Tribal lands',
   burnProbability: 'Burn probability (QWRA)',
   transmissionLines: 'Transmission lines',
   fires: 'Current fires (NIFC)',
@@ -220,6 +224,7 @@ export const FILTER_LAYER_PRESETS = Object.freeze({
   'national-forest': Object.freeze({ layersOn: Object.freeze([LEGEND_LAYERS.nationalForests]) }),
   // federal land itself leaves layers alone; each land layer comes on inside its own nested report
   'wildland-fire-unit': Object.freeze({ layersOn: Object.freeze([LEGEND_LAYERS.doiLands]) }),
+  'tribal-land': Object.freeze({ layersOn: Object.freeze([LEGEND_LAYERS.tribalLands]) }),
 });
 
 // filter type -> whole-area outlines for a type whose shapes cover only part of each area

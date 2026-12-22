@@ -216,6 +216,7 @@
 //   'National forests',
 //   'DOI lands',
 //   'State lands',
+//   'Tribal lands',
 //   'Burn probability (QWRA)',
 //   'Transmission lines',
 //   'Current fires (NIFC)',
@@ -258,6 +259,7 @@ export const VISIBLE_LAYERS = {
     'National forests',
     'DOI lands',
     'State lands',
+    'Tribal lands',
   ],
   'Infrastructure': [
     'Transmission lines',
