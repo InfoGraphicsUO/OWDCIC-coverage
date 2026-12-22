@@ -7,6 +7,7 @@ import {
   DATA_URLS,
   DIGITIZED_CAMERA_ICON_URLS,
   DIVISION_OUTLINE_URLS,
+  FILTER_TYPE_INFO,
   WHOLE_AREA_METRICS_URLS,
   LAYER_IDS,
   LEGEND_LAYERS,
@@ -774,7 +775,7 @@ const fireHistoryTimeline = initFireHistoryTimeline(document.querySelector('.map
 
 const filterControl = initFilterPanel({
   types: FILTER_TYPES.map(({ value, label, plural, group }) => ({
-    value, label, plural, group, parent: nestedFilterParent(value, FILTER_TYPES),
+    value, label, plural, group, parent: nestedFilterParent(value, FILTER_TYPES), info: FILTER_TYPE_INFO[value],
   })),
   loadOptions: loadFilterOptions,
   searchOptions: searchFilterOptions,

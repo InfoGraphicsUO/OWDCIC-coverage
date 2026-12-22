@@ -975,11 +975,18 @@ function setOptionLabel(button, label, item) {
   const text = document.createElement('span');
   text.className = 'filter-panel__item-label';
   text.textContent = label;
-  const icon = document.createElement('span');
-  icon.className = 'info-button filter-panel__report-icon';
-  icon.dataset.tooltip = 'You can print a full report of this coverage';
-  icon.innerHTML = '<i class="fa-solid fa-file-pdf" aria-hidden="true"></i>';
+  const icon = tooltipIcon('You can print a full report of this coverage', 'fa-solid fa-file-pdf');
+  icon.classList.add('filter-panel__report-icon');
   button.append(text, icon);
+}
+
+// an icon inside a row that shows `text` on hover; a span, since a button cannot hold a button
+function tooltipIcon(text, iconClass) {
+  const icon = document.createElement('span');
+  icon.className = 'info-button';
+  icon.dataset.tooltip = text;
+  icon.innerHTML = `<i class="${iconClass}" aria-hidden="true"></i>`;
+  return icon;
 }
 
 function createOptionButton({ id, selected, focusable, stepped = false, onClick }) {
@@ -1053,6 +1060,12 @@ function renderTypeTree(list, types, selectedValue, openFolders, onChoose) {
         });
         index += 1;
         button.textContent = entry.type.label;
+        if (entry.type.info) {
+          // the name and its (i) share a span so the step arrow stays at the far end
+          const label = document.createElement('span');
+          label.append(entry.type.label, ' ', tooltipIcon(entry.type.info, 'fa-regular fa-circle-info'));
+          button.replaceChildren(label);
+        }
         container.append(button);
         continue;
       }
