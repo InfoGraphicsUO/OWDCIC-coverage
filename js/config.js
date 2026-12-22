@@ -211,6 +211,13 @@ export const FILTER_TYPES = Object.freeze([
   ['camera', 'Camera', 'cameras'],
 ]);
 
+// filter type -> what its acronym stands for, shown behind an (i) next to the type in the coverage panel
+// types without an entry show no (i)
+export const FILTER_TYPE_INFO = Object.freeze({
+  rfpa: 'Rangeland Fire Protection Associations (RFPAs): landowner-run groups that fight '
+    + 'wildfire on private rangeland',
+});
+
 // filter type -> context to show when that type is picked
 // basemap: 'outdoors' | 'satellite' | 'simple', omit to keep the current basemap
 // layersOn / layersOff: LEGEND_LAYERS values; omit or leave empty to leave layers alone
