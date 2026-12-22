@@ -195,6 +195,10 @@ const DOI_LANDS_URL = 'data/live/map-divisions/federal-land.geojson';
 const DOI_LANDS_DIVISION_ID = 'federal-land:DOI';
 // the land mix's "State land" blue, so the layer and the export's land chart agree
 const STATE_LAND_COLOR = '#348bb0';
+// the land mix's tribal purple, so the layer and the coverage report agree
+const TRIBAL_LAND_COLOR = '#8154BD';
+// the tribal land filter's file, so the layer and the coverage numbers share one shape
+const TRIBAL_LANDS_URL = 'data/live/map-divisions/tribal-land.geojson';
 const BURN_PROBABILITY_COLOR = '#d7191c';
 const TRANSMISSION_LINE_COLOR = '#c2188f';
 
@@ -998,6 +1002,8 @@ function addContextLayers(map) {
     LAYER_IDS.nationalForestsLine, NATIONAL_FOREST_COLOR, beforeId);
   addLandLayers(map, LAYER_IDS.stateLandsSource, LAYER_IDS.stateLandsFill,
     LAYER_IDS.stateLandsLine, STATE_LAND_COLOR, beforeId);
+  addLandLayers(map, LAYER_IDS.tribalLandsSource, LAYER_IDS.tribalLandsFill,
+    LAYER_IDS.tribalLandsLine, TRIBAL_LAND_COLOR, beforeId);
 
   addGeoJSONSource(map, LAYER_IDS.transmissionLinesSource);
   map.addLayer({
@@ -1098,6 +1104,9 @@ function loadDeferredLayers(map, { preload = false } = {}) {
   );
   // the federal land filter's file holds the DOI feature, so the layer and the coverage numbers share one shape
   loadLayerWhenChecked(map, LEGEND_LAYERS.doiLands, LAYER_IDS.doiLandsSource, {}, loadDoiLands);
+  loadLayerWhenChecked(map, LEGEND_LAYERS.tribalLands, LAYER_IDS.tribalLandsSource, {}, () =>
+    fetchJson(TRIBAL_LANDS_URL, LEGEND_LAYERS.tribalLands)
+  );
 }
 
 async function loadDoiLands() {
@@ -2971,6 +2980,8 @@ function underLabelLayerIds() {
     LAYER_IDS.nationalForestsLine,
     LAYER_IDS.stateLandsFill,
     LAYER_IDS.stateLandsLine,
+    LAYER_IDS.tribalLandsFill,
+    LAYER_IDS.tribalLandsLine,
     LAYER_IDS.transmissionLines,
     LAYER_IDS.transmissionLinesHit,
     ...DIVISION_TYPES.map(({ fillLayerId }) => fillLayerId),
@@ -3706,6 +3717,16 @@ function legendItems() {
       layerIds: [
         LAYER_IDS.stateLandsFill,
         LAYER_IDS.stateLandsLine,
+      ],
+    },
+    {
+      label: LEGEND_LAYERS.tribalLands,
+      swatchColor: TRIBAL_LAND_COLOR,
+      visible: false,
+      infoText: 'Reservation and off-reservation trust land boundaries from U.S. Census TIGERweb',
+      layerIds: [
+        LAYER_IDS.tribalLandsFill,
+        LAYER_IDS.tribalLandsLine,
       ],
     },
     {
