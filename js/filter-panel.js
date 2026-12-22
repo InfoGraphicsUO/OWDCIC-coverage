@@ -15,8 +15,9 @@
  * instead of listing on its own, and its back button returns to the parent
  * going back always drops the picked option, so the list of every report never opens
  * with an area or camera still selected
- * onOptionHover(type, id) names the option row under the mouse or keyboard focus,
- * and gets a null id once no row is hovered, so the map can preview it; that null id
+ * onOptionHover(type, id) names the option row under the mouse or keyboard focus, in the
+ * open type's list or among the search results of every report, and gets a null id once
+ * no row is hovered, so the map can preview it; that null id
  * comes with { chosen: true } when the hovered row was just picked
  */
 import { bindBottomSheet, isPhoneLayout } from './bottom-sheet.js';
@@ -103,13 +104,20 @@ export function initFilterPanel({
   optionView.append(optionSearch.wrapper, optionList);
   const viewFade = createPanelFade([categoryView, optionView]);
 
-  // the option row the map is previewing, so repeat events do not restart its glow
-  let hoveredValue = null;
-  const reportHover = (value, details = {}) => {
-    if (value === hoveredValue) return;
-    hoveredValue = value;
-    if (activeType) onOptionHover(activeType.value, value, details);
+  // the row the map is previewing, as its type and option value, so repeat events do not
+  // restart its glow; search results span every type, so the type travels with the value
+  let hovered = null;
+  const previewOption = (type, value, details = {}) => {
+    const next = type && value != null ? { type, value } : null;
+    if (next?.type === hovered?.type && next?.value === hovered?.value) return;
+    const previous = hovered;
+    hovered = next;
+    // moving onto another type's row, or off every row, ends the old type's preview
+    if (previous && previous.type !== next?.type) onOptionHover(previous.type, null, details);
+    if (next) onOptionHover(next.type, next.value, details);
   };
+  // rows in the open type's list belong to that type
+  const reportHover = (value, details = {}) => previewOption(activeType?.value, value, details);
   const rowValue = (target) => target?.closest?.('.filter-panel__item[data-value]')?.dataset.value ?? null;
   // the picked row never previews: focus lands on it after a pick, and its rebuilt row comes
   // up under a still pointer, while the map already shows it as picked
@@ -129,6 +137,23 @@ export function initFilterPanel({
   optionList.addEventListener('focusin', (event) => previewRow(event.target));
   optionList.addEventListener('focusout', (event) => {
     if (!optionList.contains(event.relatedTarget)) reportHover(null);
+  });
+
+  // a search result names an option in any type, so its row carries both; type hits and
+  // the folder tree carry neither and clear the preview
+  const previewSearchRow = (target) => {
+    const row = target?.closest?.('.filter-panel__item[data-preview-type]');
+    previewOption(row?.dataset.previewType, row?.dataset.previewValue ?? null);
+  };
+  categoryList.addEventListener('pointerover', (event) => {
+    if (event.pointerType === 'mouse') previewSearchRow(event.target);
+  });
+  categoryList.addEventListener('pointerleave', (event) => {
+    if (event.pointerType === 'mouse') previewOption(null, null);
+  });
+  categoryList.addEventListener('focusin', (event) => previewSearchRow(event.target));
+  categoryList.addEventListener('focusout', (event) => {
+    if (!categoryList.contains(event.relatedTarget)) previewOption(null, null);
   });
 
   // use the page-level clear control when the layout already provides one
@@ -249,6 +274,8 @@ export function initFilterPanel({
   };
 
   const renderCategories = () => {
+    // the rows are about to be replaced, so the one being previewed goes with them
+    previewOption(null, null);
     const query = categorySearch.input.value.trim().toLowerCase();
     if (!query) {
       // a search still in flight must not fill the list once the box is empty
@@ -337,6 +364,8 @@ export function initFilterPanel({
       }
 
       // option hits skip the intermediate view and apply the exact matching option
+      // the preview ends as a pick, so a camera's glow fades instead of blinking out
+      previewOption(null, null, { chosen: true });
       // search hits come from the names-only list, so pick the loaded option with the same value
       const opening = chooseType(item.type, { focusSearch: false });
       const pick = pickId;
@@ -1124,6 +1153,11 @@ function renderSearchResults(list, items, selectedValue, onChoose) {
       stepped: item.kind === 'type',
       onClick: () => onChoose(item),
     });
+    // an option hit previews on the map like a row in its own type's list
+    if (item.kind === 'option') {
+      button.dataset.previewType = item.type.value;
+      button.dataset.previewValue = `${item.option.value}`;
+    }
 
     const label = document.createElement('span');
     label.className = 'filter-panel__item-label';
